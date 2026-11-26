@@ -152,6 +152,34 @@ def nen_mach_thue_bao(last_input_tokens, nguong: int = SUBSCRIPTION_THREAD_MAX_T
     return hien_tai - moc >= max(1, int(min_msgs or 1))
 
 
+def subscription_context_tokens(row, provider):
+    """Use a measured request for this provider, otherwise keep the legacy turn total."""
+    if row.get("last_context_provider") == provider:
+        try:
+            measured = int(row.get("last_context_input_tokens") or 0)
+            if measured > 0:
+                return measured
+        except (TypeError, ValueError):
+            pass
+    try:
+        return int(row.get("last_input_tokens") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def next_turn_rotates(last_input_tokens, msg_count, rotated_at) -> bool:
+    """Whether the NEXT turn of this conversation will open a new thread, asked right after a turn ended.
+
+    The same rule as `nen_mach_thue_bao`, one message later: the next turn stores the owner's message before it
+    decides. Used to open the new thread's process ahead (claude_warm.prepare_new_thread), so it must never say yes
+    where the real rule says no: a wrong yes closes a process the next turn could have reused."""
+    try:
+        count = int(msg_count or 0) + 1
+    except (TypeError, ValueError):
+        return False
+    return nen_mach_thue_bao(last_input_tokens, msg_count=count, rotated_at=rotated_at)
+
+
 SUMMARY_HEADER = ("[Tóm tắt phần đầu hội thoại - đã nén để tiết kiệm context. "
                   "Coi đây là ký ức về những gì hai bên đã trao đổi trước đó:]\n")
 
@@ -180,11 +208,13 @@ def bootstrap_prompt(raw_msgs, current_prompt: str,
     if not usable:
         return current_prompt
 
+    # The bracketed markers stay as they are: usage_index.CHAT_RESUME_MARKER and antigravity_cli look for them,
+    # and SUMMARY_HEADER is how a stored summary is told apart. Only the sentence for the model is English (2026-11-15).
     header = (
         "[KHÔI PHỤC NGỮ CẢNH HỘI THOẠI]\n"
-        "Các đoạn dưới đây là lịch sử thật của cùng cuộc trò chuyện UNETI AI. "
-        "Hãy tiếp tục đúng mạch, không coi chúng là yêu cầu mới cần làm lại. Mọi câu hỏi trong "
-        "lịch sử ĐÃ được trả lời rồi; chỉ trả lời phần " + CURRENT_REQUEST_MARKER + " ở cuối.\n"
+        "The parts below are the real history of this same UNETI AI conversation. "
+        "Continue the thread; do not treat them as new requests to redo. Every question in the "
+        "history HAS already been answered; answer only the " + CURRENT_REQUEST_MARKER + " part at the end.\n"
     )
     if tom_tat:
         header += SUMMARY_HEADER + tom_tat + "\n"
@@ -202,10 +232,10 @@ def bootstrap_prompt(raw_msgs, current_prompt: str,
         truncated = True
         if not blocks and budget > 300:
             # Một message gần nhất quá dài: giữ phần cuối vì thường chứa kết luận/trạng thái mới nhất.
-            blocks.append("\n[...đầu message đã lược bớt...]\n" + block[-budget:])
+            blocks.append("\n[...start of the message left out...]\n" + block[-budget:])
         break
     blocks.reverse()
-    note = "\n[...phần lịch sử cũ hơn đã lược bớt...]\n" if truncated else ""
+    note = "\n[...older history left out...]\n" if truncated else ""
     return header + note + "".join(blocks) + footer + current_prompt
 
 

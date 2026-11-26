@@ -266,6 +266,26 @@ def _la_het_gio_luot(loi: str) -> bool:
         "timeout" in l and "turn in progress" in l)
 
 
+# What UNETI AI hands `agy --print-timeout` when there is no cap. Left unset, agy cuts itself off at minute 5, so
+# "no cap" still has to pass a number: 30 days is far past any real turn. Go duration syntax, like "900s".
+NO_CAP_PRINT_TIMEOUT = "720h"
+# The suggest mode does not auto-approve tools, and nobody has measured whether headless agy then stops to ask (which
+# would hang forever), so with no cap set that mode alone keeps the old 15-minute safety net.
+SUGGEST_MODE_CAP = 900.0
+
+
+def turn_cap_seconds() -> float:
+    """The time cap for one `agy` turn from UNETI_AGY_TIMEOUT, in seconds; 0 means no cap (the default).
+
+    Owner, 2026-11-07: heavy tool work kept hitting the old 15-minute default and stopping half way. Claude Code
+    and Codex have no wall-clock cap either; the Stop button still ends a turn at any moment.
+    """
+    try:
+        return max(0.0, float(os.environ.get("UNETI_AGY_TIMEOUT") or 0))
+    except ValueError:
+        return 0.0
+
+
 def _la_loi_tam_thoi(loi: str) -> bool:
     """Câu lỗi này có phải kiểu CHỜ MỘT NHỊP LÀ HẾT không (nhà cung cấp gãy, không phải ta sai).
 
@@ -315,19 +335,25 @@ def _cau_bao_tam_thoi(loi: str, so_lan: int = len(_NHIP_THU_LAI)) -> str:
 
 def _cau_bao_het_gio(loi: str, giay: float) -> str:
     """Say what really happened when `agy` stops a turn at its time cap (see `_la_het_gio_luot`)."""
-    phut = max(1, int(round(giay / 60)))
+    if giay and giay > 0:
+        phut = str(max(1, int(round(giay / 60))))
+        vi_luot, en_luot = "Lượt này chạy quá " + phut + " phút", "This turn ran over " + phut + " minutes"
+    else:
+        vi_luot, en_luot = "Lượt này chạy quá lâu", "This turn ran too long"
     return localefmt.chu(
-        "Lượt này chạy quá " + str(phut) + " phút nên Antigravity CLI tự dừng. Đây là trần thời gian "
+        vi_luot + " nên Antigravity CLI tự dừng. Đây là trần thời gian "
         "UNETI AI đặt cho một lượt, không phải lỗi của Google hay cấu hình của bạn. Các bước đã chạy xong "
         "vẫn giữ kết quả.\n\n"
         "Nhắn \"làm tiếp\" để làm nốt phần còn lại, hoặc giao việc dài như vậy thành việc nền ở trang "
-        "Việc. Cần trần dài hơn thì đặt biến môi trường UNETI_AGY_TIMEOUT (tính bằng giây).\n\n"
+        "Việc. Trần này đến từ biến môi trường UNETI_AGY_TIMEOUT (tính bằng giây): xoá biến đó hoặc đặt "
+        "bằng 0 để bỏ trần.\n\n"
         "_Nguyên văn:_ " + (loi or "")[:400],
-        "This turn ran over " + str(phut) + " minutes, so Antigravity CLI stopped it. That is the time "
+        en_luot + ", so Antigravity CLI stopped it. That is the time "
         "cap UNETI AI sets for one turn, not a Google error or your configuration. Steps that finished keep "
         "their results.\n\n"
         "Send \"continue\" to finish the rest, or give a job this long to the background queue on the "
-        "Work page. For a longer cap, set the environment variable UNETI_AGY_TIMEOUT (in seconds).\n\n"
+        "Work page. The cap comes from the environment variable UNETI_AGY_TIMEOUT (in seconds): remove it "
+        "or set it to 0 for no cap.\n\n"
         "_Raw message:_ " + (loi or "")[:400])
 
 
@@ -859,6 +885,11 @@ def _tach_model(doc) -> list[str]:
     return ra
 
 
+# cli path -> the binary signature (`_chu_ky_cli`) that refused `models --output-format json`.
+# An upgrade changes the signature, so a newer agy is asked again.
+_MODELS_JSON_REFUSED: dict = {}
+
+
 def list_models() -> Optional[list]:
     """Danh sách model hỏi thẳng CLI. None = chưa cài CLI (phía trên còn biết mà nói lý do).
 
@@ -870,7 +901,9 @@ def list_models() -> Optional[list]:
     if not cli:
         return None
     # Bản >= 1.1.12 có --output-format cho `models`; bản cũ thì chỉ in chữ. Thử JSON trước.
-    if co_co("--output-format"):
+    # 1.5.15 dropped the flag from `models` again ("flags provided but not defined"), so every
+    # refresh paid for a failing process first. A binary that refused it once is not asked again.
+    if co_co("--output-format") and _MODELS_JSON_REFUSED.get(cli) != _chu_ky_cli(cli):
         try:
             r = subprocess.run([cli, "models", "--output-format", "json"], capture_output=True,
                                text=True, encoding="utf-8", errors="replace", timeout=30,
@@ -879,6 +912,8 @@ def list_models() -> Optional[list]:
                 ds = _tach_model(json.loads(r.stdout))
                 if ds:
                     return ds
+            elif "not defined" in ((r.stderr or "") + (r.stdout or "")):
+                _MODELS_JSON_REFUSED[cli] = _chu_ky_cli(cli)
         except Exception:
             pass
     try:
@@ -1341,6 +1376,46 @@ def trang_thai_mcp(vault_root=None) -> dict:
 # ---------------------------------------------------------------------------
 # Một lượt chạy
 # ---------------------------------------------------------------------------
+# How long agy may take to exit on its own once its `result` line is in. It needs 2-3 s to close
+# its language server, SQLite and file watchers (agy 1.5.15); a kill in the middle of that could
+# leave its conversation database half written.
+EXIT_GRACE_S = 20.0
+
+
+def end_engine_only(held: dict) -> None:
+    """Past the exit grace: stop agy itself, never its process group.
+
+    A command agy started in the background (a render, a build) lives in that group, belongs to the
+    owner and is adopted after the turn (tien_trinh_nen). `_kill_tree` would take it down with agy.
+    """
+    proc = held.get("proc") if isinstance(held, dict) else None
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=3)
+    except Exception:  # noqa: BLE001
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def is_success_result(ev) -> bool:
+    """A raw agy line that closes the turn without an error (`{"event":"result","result":{"status":"SUCCESS"}}`).
+
+    An error result is not one: its details may still come on stderr and in the exit code, which
+    the retry logic in `query()` reads, so that turn waits for the process as before.
+    """
+    if not isinstance(ev, dict):
+        return False
+    kind = str(ev.get("type") or ev.get("event") or "").lower()
+    if kind != "result":
+        return False
+    sub = ev.get(kind) if isinstance(ev.get(kind), dict) else ev
+    return str(sub.get("status") or "SUCCESS").upper() == "SUCCESS"
+
+
 class AntigravityCLI:
     """Một lượt chạy `agy` headless. Cùng hợp đồng sự kiện với ClaudeSDK/CodexCLI/GeminiCLI."""
 
@@ -1359,18 +1434,89 @@ class AntigravityCLI:
         # nhận file cấu hình (hỏi `co_co` trước khi truyền). Có thì hết cảnh hai brain chạy cùng
         # lúc ghi đè header X-Uneti-Vault của nhau trong file HOME dùng chung.
         self.mcp_config: Optional[str] = None
+        # The hub entry main wrote for this turn (`_apply_antigravity_hub`). `agy acp` does not read the workspace
+        # mcp_config, so agy_acp passes this one to the session itself.
+        self.hub_entry: Optional[dict] = None
         self.extra_args: list[str] = []
         # Độ sâu suy nghĩ (`main._cli_do_sau_khac` đặt). None = không truyền cờ nào.
         # Chỉ tới được dòng lệnh khi `co_effort` thấy bản CLI này khai đủ cờ lẫn giá trị.
         self.effort = None
         self.include_dirs: list[str] = []
-        # Trần thời gian một lượt. Gemini CLI không cần vì `--approval-mode` chặn mọi câu hỏi;
-        # ở đây mức suggest/auto CHƯA ĐO được là CLI có dừng hỏi không, mà headless dừng hỏi là
-        # treo vĩnh viễn. Thà cắt và báo còn hơn để một việc nền ngậm tiến trình cả đêm.
-        self.timeout = float(os.environ.get("UNETI_AGY_TIMEOUT") or 900)
+        # The stream path (agy_warm.py, 2026-11-24). main sets these for the owner's dashboard chat only:
+        #   stream_turns  - run the turn on a long-lived agy that can resume `session_id`;
+        #   warm_key      - the conversation, so the process stays in warm_pool for the next turn;
+        #   resume_prompt - what to send when the thread really continues (per-turn facts + the new
+        #                   message); `query(prompt)` then carries the whole context for a new thread.
+        # After the turn `session_id` is the thread agy ran and `resumable` says it may be stored.
+        self.stream_turns = False
+        self.warm_key = ""
+        self.resume_prompt: Optional[str] = None
+        self.resumable = False
+        self.retry_one_shot = False
+        # Time cap for one turn in seconds, 0 = none (the default since 2026-11-07, see `turn_cap_seconds`). The old
+        # 900s default stopped heavy tool work half way. Read it through `turn_cap()`, which adds the suggest-mode net.
+        self.timeout = turn_cap_seconds()
+
+    def turn_cap(self) -> float:
+        """The cap this turn really runs under, in seconds; 0 = none.
+
+        full/auto pass --dangerously-skip-permissions, so agy never stops to ask and an uncapped turn ends on its own,
+        on Stop, or on a server restart. suggest keeps SUGGEST_MODE_CAP unless UNETI_AGY_TIMEOUT sets one.
+        """
+        if self.timeout and self.timeout > 0:
+            return float(self.timeout)
+        return 0.0 if str(self.mode or "").strip().lower() in ("full", "auto") else SUGGEST_MODE_CAP
 
     def is_available(self) -> bool:
         return self.cli_path is not None
+
+    def engine_env(self):
+        """The environment agy starts with (None = the server's own)."""
+        try:   # what agy's shell leaves running is adopted after the turn (tien_trinh_nen.ENV_MARK)
+            import tien_trinh_nen
+            env = tien_trinh_nen.mark_env(None, self.tag)
+        except Exception:  # noqa: BLE001
+            env = None
+        # An extra Google account (plan_accounts, Linux only): agy runs with that account's own HOME and keeps
+        # its token in a file there instead of the machine's one keyring login.
+        if getattr(self, "agy_home", None):
+            env = dict(env if env is not None else os.environ)
+            env["HOME"] = self.agy_home
+            env["GEMINI_FORCE_FILE_STORAGE"] = "true"
+        return env
+
+    def stream_args(self, conversation_id: str = "") -> list[str]:
+        """argv of an agy that stays up and takes one turn per stdin line (agy_warm.py).
+
+        Same model, permission, effort, MCP and folder flags as `_build_args`, but no `-p` and no
+        `--print-timeout`: in this mode the timeout would cap the life of the whole process, so
+        agy_warm keeps its own deadline per turn.
+        """
+        args = [self.cli_path]
+        if self.model and co_co("--model"):
+            args += ["--model", self.model]
+        args += co_quyen_cho_mode(self.mode)
+        if not model_khoa_effort(self.model):
+            args += co_effort(self.effort)
+        if self.mcp_config and co_co("--mcp-config", "--mcp-config-file"):
+            args += ["--mcp-config", self.mcp_config]
+        args += ["--input-format", "stream-json", "--output-format", "stream-json"]
+        if conversation_id:
+            args += ["--conversation", conversation_id]
+        if co_co("--add-dir"):
+            for d in self.include_dirs:
+                args += ["--add-dir", str(d)]
+        args += list(self.extra_args)
+        return args
+
+    def acp_args(self) -> list[str]:
+        """argv of `agy acp`, the Agent Client Protocol server (agy_acp.py). It takes no --model or --effort: those
+        are set on the session. The permission and folder flags are the same as on the other paths."""
+        args = [self.cli_path, "acp"] + co_quyen_cho_mode(self.mode)
+        if co_co("--add-dir"):
+            for d in self.include_dirs:
+                args += ["--add-dir", str(d)]
+        return args
 
     def _build_args(self, prompt_argv: Optional[str], noi_mach: bool = True,
                     them: Optional[list] = None, ct_stdin: str = "") -> list[str]:
@@ -1396,7 +1542,8 @@ class AntigravityCLI:
         # nền dài bị chính CLI cắt ở phút thứ 5 trong khi UNETI AI còn ngồi đợi tới 15 - và cắt kiểu
         # đó trả về câu trả lời dở dang chứ không báo lỗi, nên rất khó đoán ra.
         if co_co("--print-timeout"):
-            args += ["--print-timeout", f"{int(self.timeout)}s"]
+            cap = self.turn_cap()
+            args += ["--print-timeout", f"{int(cap)}s" if cap > 0 else NO_CAP_PRINT_TIMEOUT]
         args += list(self.extra_args)
         # Cờ prompt PHẢI nằm CUỐI CÙNG. `agy` bỏ qua mọi cờ đứng sau `-p`, nên chèn thêm cờ ở
         # dưới là `--output-format stream-json` bị rơi, CLI in chữ thuần, bộ đọc stream không
@@ -1437,6 +1584,34 @@ class AntigravityCLI:
                        f"running UNETI AI:\n\n`{lenh_cai()}`\n\nThen type `agy` once to sign "
                        f"in to Google.")}
             return
+        self.resumable = False
+        import agy_warm
+        if self.stream_turns and agy_warm.enabled():
+            # A warm process that resumes the conversation: `agy acp` first (it streams the model's thinking,
+            # agy_acp.py), then the stream-json mode (agy_warm.py). Either one raises Fallback before it yields
+            # anything when it cannot start, and the turn moves on to the next way.
+            import agy_acp
+            ways = []
+            if agy_acp.enabled() and agy_acp.available():
+                ways.append(("acp", agy_acp.run))
+            if co_co("--input-format"):
+                ways.append(("stream-json", agy_warm.run))
+            self.retry_one_shot = False
+            for label, way in ways:
+                try:
+                    async for ev in way(self, prompt):
+                        yield ev
+                    if not self.retry_one_shot:
+                        return
+                    print(f"[antigravity] {label} turn failed before any work, one-shot turn instead",
+                          file=sys.stderr)
+                    break
+                except agy_warm.Fallback as e:
+                    print(f"[antigravity] {label} path unavailable ({e})", file=sys.stderr)
+            if ways:
+                # The one-shot turn opens a new thread carrying the whole context, never stored for a resume.
+                self.session_id = None
+                self.resumable = False
         full = (self.instructions.strip() + "\n\n" + prompt) if self.instructions else prompt
         # Ba đường đưa prompt cho CLI, xếp theo mức trung thực giảm dần:
         #   argv  - nhét thẳng vào dòng lệnh. Nguyên vẹn, nhưng đụng trần của hệ điều hành.
@@ -1541,7 +1716,7 @@ class AntigravityCLI:
                 # LỖI PHÍA GOOGLE và UNETI AI đã tự thử lại rồi, chứ không phải một câu tiếng Anh
                 # sáu dòng nghe như mình cấu hình sai (chủ repo gửi đúng ảnh đó, 2026-09-08).
                 if _la_het_gio_luot(_l):
-                    _noi = _cau_bao_het_gio(_l, self.timeout)
+                    _noi = _cau_bao_het_gio(_l, self.turn_cap())
                 elif _la_loi_tam_thoi(_l):
                     _noi = _cau_bao_tam_thoi(_l, _da_thu)
                 else:
@@ -1631,10 +1806,15 @@ class AntigravityCLI:
         stop_requested = threading.Event()
         reader_finished = threading.Event()
         deadline_expired = threading.Event()
+        # Set once agy itself has exited (not its children). Adoption of left-behind work waits on it.
+        agy_gone = threading.Event()
+        held: dict = {}
 
         # agy stops itself at --print-timeout and still prints a partial answer; the watchdog only steps in after
         # that, so it does not win the race and lose the partial output (its clock starts earlier, at Popen).
-        deadline = self.timeout + (60 if co_co("--print-timeout") else 0)
+        # No cap means no watchdog deadline: wait(None) returns only when the turn ends or is stopped.
+        cap = self.turn_cap()
+        deadline = (cap + (60 if co_co("--print-timeout") else 0)) if cap > 0 else None
 
         def publish(event):
             # Cancellation can close the consumer's loop before the reader exits.
@@ -1646,17 +1826,7 @@ class AntigravityCLI:
         def doc_luong():
             proc = None
             try:
-                try:   # what agy's shell leaves running is adopted after the turn (tien_trinh_nen.ENV_MARK)
-                    import tien_trinh_nen
-                    _env = tien_trinh_nen.mark_env(None, self.tag)
-                except Exception:  # noqa: BLE001
-                    _env = None
-                # An extra Google account (plan_accounts, Linux only): agy runs with that account's own HOME and keeps
-                # its token in a file there instead of the machine's one keyring login.
-                if getattr(self, "agy_home", None):
-                    _env = dict(_env if _env is not None else os.environ)
-                    _env["HOME"] = self.agy_home
-                    _env["GEMINI_FORCE_FILE_STORAGE"] = "true"
+                _env = self.engine_env()
                 proc = subprocess.Popen(
                     args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     cwd=self.cwd, text=True, encoding="utf-8", errors="replace", bufsize=1,
@@ -1664,6 +1834,17 @@ class AntigravityCLI:
                 )
                 with _PROC_LOCK:
                     _ACTIVE_PROCS[proc] = self.tag
+                held["proc"] = proc
+
+                def watch_exit(p=proc):
+                    try:
+                        p.wait()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    agy_gone.set()
+
+                threading.Thread(target=watch_exit, daemon=True,
+                                 name=f"uneti-agy-exit-{self.tag}").start()
 
                 def watch_stop():
                     # Keep cleanup independent of the cancelled asyncio task, including
@@ -1711,22 +1892,22 @@ class AntigravityCLI:
                         publish(json.loads(line))
                     except json.JSONDecodeError:
                         publish({"_raw": line})
-                ma = proc.wait(timeout=self.timeout)
+                ma = proc.wait(timeout=cap or None)
                 luong_loi.join(timeout=5)
                 err = "".join(phan_loi).strip()
                 if deadline_expired.is_set():
                     # Reuse the existing time-cap classification: never retry a turn
                     # that may already have performed outside actions.
                     publish({"_exit": -1, "_err":
-                             f"[agy] print timeout after {self.timeout:g}s with turn in progress"})
+                             f"[agy] print timeout after {cap:g}s with turn in progress"})
                 elif ma != 0 or err:
                     publish({"_exit": ma, "_err": err})
             except subprocess.TimeoutExpired:
                 publish({"_exit": -1, "_err": localefmt.chu(
-                        f"Antigravity CLI chạy quá {int(self.timeout)}s nên bị "
+                        f"Antigravity CLI chạy quá {int(cap)}s nên bị "
                         f"cắt. Nếu việc thật sự dài thì nâng biến môi trường "
                         f"UNETI_AGY_TIMEOUT.",
-                        f"Antigravity CLI ran over {int(self.timeout)}s and was cut off. "
+                        f"Antigravity CLI ran over {int(cap)}s and was cut off. "
                         f"If the job really is long, raise the environment variable "
                         f"UNETI_AGY_TIMEOUT.")})
             except OSError as e:
@@ -1759,6 +1940,8 @@ class AntigravityCLI:
                         os.unlink(tep_ngu_canh)
                     except Exception:
                         pass
+                if proc is None:
+                    agy_gone.set()
                 reader_finished.set()
                 publish(HET)
 
@@ -1788,11 +1971,15 @@ class AntigravityCLI:
         co_json = False
         qua_tran_argv = False
         co_tool = False
+        sau_tool = False   # a tool call came since the last text: the next text starts a new paragraph
+        finished_early = False
+        import text_breaks
         try:
             while True:
                 ev = await hang.get()
                 if ev is HET:
                     break
+                result_line = is_success_result(ev)
                 if ev.get("_qua_tran"):
                     qua_tran_argv = True      # query() sẽ chạy lại bằng stdin/file
                 if duong == "file" and not doc_duoc:
@@ -1807,22 +1994,44 @@ class AntigravityCLI:
                 for ra in self._doi_su_kien(ev, cac_manh, chan):
                     if ra.get("type") == "tool_call":
                         co_tool = True      # đã đụng thế giới bên ngoài -> KHÔNG được chạy lại
+                        sau_tool = True
                     if ra.get("type") == "error":
                         da_loi = True
                         cac_loi.append(str(ra.get("content") or ""))
                         if giu_loi:
                             continue      # lượt này còn có thể thử lại bằng đường khác
                     yield ra
+                # 2026-11-16: text before and after a tool call used to reach the chat glued together.
+                if sau_tool and len(cac_manh) > _n and "_raw" not in ev:
+                    text_breaks.break_after_tool(cac_manh, _n)
+                    sau_tool = False
                 # 0.438.6: chữ xem trước, ra ngay từng mẩu. Câu trả lời thật vẫn là `final` cuối lượt
                 # (đã qua `_chot_van`); nơi nào không biết `delta` thì bỏ qua. Dòng `_raw` không hiện trước.
                 if len(cac_manh) > _n and "_raw" not in ev:
                     for _m in cac_manh[_n:]:
                         if _m:
                             yield {"type": "delta", "content": _m}
+                if result_line:
+                    # The answer is complete. agy still spends 2-3 s shutting its language server
+                    # down before it exits (measured on 1.5.15), and the chat used to wait for that
+                    # with the answer already in hand. Close the turn now; the reader thread lets
+                    # agy finish on its own and only steps in after EXIT_GRACE_S.
+                    finished_early = True
+                    break
         finally:
-            stop_requested.set()
-            # A second Stop may interrupt this wait; the worker still owns cleanup.
-            await asyncio.to_thread(reader_finished.wait, 5)
+            if finished_early:
+                _t = threading.Timer(EXIT_GRACE_S, end_engine_only, args=(held,))
+                _t.daemon = True
+                _t.start()
+                try:   # adoption of left-behind work waits for agy itself to be gone (tien_trinh_nen)
+                    import tien_trinh_nen
+                    tien_trinh_nen.note_engine_exiting(self.tag, agy_gone)
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                stop_requested.set()
+                # A second Stop may interrupt this wait; the worker still owns cleanup.
+                await asyncio.to_thread(reader_finished.wait, 5)
         ket.update(text=_chot_van("".join(cac_manh).strip(), chan.get("toan_van", "")),
                    loi=da_loi, cac_loi=cac_loi,
                    ten_ngu_canh=ten_ngu_canh, qua_tran_argv=qua_tran_argv,
@@ -1875,6 +2084,19 @@ class AntigravityCLI:
             _gop.update({k: v for k, v in ev.items() if k != t})
             ev = _gop
 
+        # Usage per model call rides on the agent_response steps (agy 1.5.15): input_tokens leaves the
+        # cached part out, so one call's context is input + cache_read. The `result` total is the sum
+        # for a one-shot process but the RUNNING TOTAL of the whole process in stream mode, so the
+        # turn's own numbers are summed here and the last call gives the thread's size.
+        if isinstance(chan, dict) and str(ev.get("step_type") or "").lower() == "agent_response":
+            _u = ev.get("usage")
+            if isinstance(_u, dict) and _u:
+                _tot = chan.setdefault("_turn_usage", {"input_tokens": 0, "output_tokens": 0,
+                                                       "cache_read_tokens": 0})
+                for _k in _tot:
+                    _tot[_k] += int(_u.get(_k) or 0)
+                chan["_context_tokens"] = int(_u.get("input_tokens") or 0) + int(_u.get("cache_read_tokens") or 0)
+
         # LOẠI bước thật nằm ở `step_type`, không phải ở tầng ngoài. Đo trên agy 1.2.8: mọi
         # bước đều đi chung một tên sự kiện `step_update`, và bước gọi công cụ là
         #   {"step_type":"tool","tool_name":"run_command","state":"ACTIVE"|"DONE",
@@ -1889,14 +2111,19 @@ class AntigravityCLI:
             kho = chan if isinstance(chan, dict) else {}
             da_bao = kho.setdefault("_buoc_tool", set())
             idx = str(ev.get("step_index") or ev.get("tool_id") or ev.get("id") or "")
-            ten = str(ev.get("tool_name") or (ev.get("tool_info") or {}).get("name") or "")
+            info = ev.get("tool_info") if isinstance(ev.get("tool_info"), dict) else {}
+            name = str(ev.get("tool_name") or info.get("name") or "")
+            params = info.get("parameters") if isinstance(info.get("parameters"), dict) else {}
+            name, params = unwrap_mcp_call(name, params)
             ra = []
             if idx not in da_bao:
                 da_bao.add(idx)
-                ra.append({"type": "tool_call", "name": ten, "id": idx,
-                           "input": (ev.get("tool_info") or {}).get("parameters") or {}})
+                ra.append({"type": "tool_call", "name": name, "id": idx, "input": params})
             if str(ev.get("state") or "").upper() == "DONE":
-                ra.append({"type": "tool_result", "id": idx, "status": "", "content": ""})
+                # The DONE line carries the tool's output in tool_info.output (agy 1.5.15). The chat
+                # shows a short tail of it under the step, as it does for Claude Code and Codex.
+                ra.append({"type": "tool_result", "id": idx, "status": "",
+                           "content": str(info.get("output") or "")[:2000]})
             return ra
 
         # Mở mạch: nhặt id hội thoại để lượt sau nối lại được.
@@ -1933,14 +2160,25 @@ class AntigravityCLI:
         ra = []
         if t in ("result", "final", "done", "complete"):
             st = ev.get("stats") or ev.get("usage") or {}
+            # Only a stream turn (agy_warm) sums its steps: there `result` is the process's running total. A one-shot
+            # process reports the turn's own numbers in `result` already.
+            _steps = chan.get("_turn_usage") if isinstance(chan, dict) and chan.get("stream_turn") else None
+            if _steps:
+                st = dict(_steps, total_tokens=_steps["input_tokens"] + _steps["output_tokens"])
             if isinstance(st, dict) and st:
+                _cached = int(st.get("cache_read_tokens") or st.get("cached") or 0)
                 ra.append({"type": "usage",
+                           # the thread's size at the turn's last model call (0 = not reported)
+                           "context_tokens": int((chan or {}).get("_context_tokens") or 0)
+                           or int(st.get("input_tokens") or 0) + _cached,
                            "input_tokens": int(st.get("input_tokens")
                                                or st.get("prompt_tokens") or 0),
                            "output_tokens": int(st.get("output_tokens")
                                                 or st.get("completion_tokens") or 0),
                            "total_tokens": int(st.get("total_tokens") or 0),
-                           "cached": int(st.get("cached") or 0)})
+                           # agy names it cache_read_tokens (1.5.15), and its input_tokens leaves
+                           # the cached part out.
+                           "cached": int(st.get("cache_read_tokens") or st.get("cached") or 0)})
             if str(ev.get("status") or "").lower() == "error":
                 e = ev.get("error") or {}
                 tin = str(e.get("message") if isinstance(e, dict) else e) or ""
@@ -1978,6 +2216,46 @@ class AntigravityCLI:
                         cac_manh.append(vv)
                         break
         return ra
+
+
+_MCP_CALL = "call_mcp_tool"
+_HUB_RUN_TOOL = "uneti_run_tool"
+
+
+def unwrap_mcp_call(name: str, params: dict) -> tuple[str, dict]:
+    """agy's `call_mcp_tool` step -> the tool really called, with its own arguments.
+
+    agy reaches every MCP tool through one native tool (measured on agy 1.5.15):
+
+        {"ServerName": "uneti", "ToolName": "uneti_run_tool",
+         "Arguments": {"name": "uneti_workflow", "args": {"op": "runs"}},
+         "toolAction": "Calling uneti_workflow", "toolSummary": "List workflow runs"}
+
+    and UNETI AI's hub wraps once more behind `uneti_run_tool` (the lazy tool tier). Shown as is, the
+    chat read "call_mcp_tool" for every hub call and nothing else. The model's own `toolSummary`
+    rides along so the step label stays readable. Anything else comes back untouched.
+    """
+    if name != _MCP_CALL or not isinstance(params, dict):
+        return name, params if isinstance(params, dict) else {}
+    lowered = {str(k).lower(): v for k, v in params.items()}
+    tool = lowered.get("toolname")
+    args = lowered.get("arguments")
+    if isinstance(args, str) and args.strip()[:1] == "{":
+        try:
+            args = json.loads(args)
+        except Exception:  # noqa: BLE001 - a label must never break a turn
+            args = None
+    if not isinstance(tool, str) or not tool.strip():
+        return name, params
+    tool = tool.strip()
+    args = args if isinstance(args, dict) else {}
+    if tool == _HUB_RUN_TOOL and isinstance(args.get("name"), str) and args["name"].strip():
+        tool = args["name"].strip()
+        args = args.get("args") if isinstance(args.get("args"), dict) else {}
+    summary = lowered.get("toolsummary")
+    if isinstance(summary, str) and summary.strip() and "toolSummary" not in args:
+        args = {**args, "toolSummary": summary.strip()}
+    return tool, args
 
 
 def _chot_van(gom: str, toan_van: str) -> str:

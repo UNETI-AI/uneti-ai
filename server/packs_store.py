@@ -109,9 +109,9 @@ def _upstream(v) -> dict:
             "synced": synced if re.match(r"^\d{4}-\d{2}-\d{2}$", synced) else ""}
 
 
-def _ten_ban_nay(v):
+def _this_copy_name(v):
     if isinstance(v, dict):
-        return {k: _ten_ban_nay(x) for k, x in v.items()}
+        return {k: _this_copy_name(x) for k, x in v.items()}
     return re.sub(r"\bJavis(?: OS)?\b", "UNETI AI", v)
 
 
@@ -122,10 +122,10 @@ def _lam_sach(m: dict) -> dict:
     tai = m.get("download") or {}
     return {
         "id": _chuoi(m.get("id"), 64),
-        "name": _ten_ban_nay(_map_nn(m.get("name"))),
-        "description": _ten_ban_nay(_map_nn(m.get("description"), MAX_MO_TA)),
+        "name": _this_copy_name(_map_nn(m.get("name"))),
+        "description": _this_copy_name(_map_nn(m.get("description"), MAX_MO_TA)),
         "version": _chuoi(m.get("version"), 32),
-        "author": {"name": _ten_ban_nay(_chuoi((m.get("author") or {}).get("name"), 64))},
+        "author": {"name": _this_copy_name(_chuoi((m.get("author") or {}).get("name"), 64))},
         "kind": _chuoi(m.get("kind"), 16) if _chuoi(m.get("kind"), 16) in LOAI else "bundle",
         # Id connector gói này cấp. Kho dùng nó để không hiện HAI thẻ cho cùng một dịch vụ khi
         # app vẫn còn bản của mình. Cắt cả số lượng lẫn độ dài như mọi trường khác: đây vẫn là
@@ -137,7 +137,7 @@ def _lam_sach(m: dict) -> dict:
         "replaces": [_chuoi(x, 64) for x in (m.get("replaces") or [])[:10]
                      if isinstance(m.get("replaces"), list) and _chuoi(x, 64)],
         "category": _chuoi(m.get("category"), 32),
-        "category_label": _ten_ban_nay(_map_nn(m.get("category_label"), 40)),
+        "category_label": _this_copy_name(_map_nn(m.get("category_label"), 40)),
         # `tier` là thứ người phát hành KHAI, chỉ để lọc và để hiện nhãn. Bậc THẬT do trình cài
         # tự tính từ tệp đã tải về - xem `pack_install.soi`. Khai một đằng đóng gói một nẻo thì
         # màn hình xác nhận vẫn nói đúng sự thật.
@@ -229,7 +229,7 @@ async def lay(lam_moi: bool = False) -> dict:
             else:
                 tuyet_doi = urljoin(u, ic)
                 g["icon"] = tuyet_doi if urlparse(tuyet_doi).netloc == urlparse(u).netloc else ""
-        store = {"name": _ten_ban_nay(_chuoi((d.get("store") or {}).get("name"), 80)),
+        store = {"name": _this_copy_name(_chuoi((d.get("store") or {}).get("name"), 80)),
                  "url": _chuoi((d.get("store") or {}).get("url"), 300)}
         _ghi_cache({"fetched_at": time.time(), "packs": goi, "store": store, "url": u})
         return {"ok": True, "packs": goi, "store": store, "stale": False,

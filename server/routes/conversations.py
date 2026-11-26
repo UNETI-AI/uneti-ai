@@ -12,6 +12,8 @@ Không nhận `import main` - mọi thứ cần từ main đi qua `deps`.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import mimetypes
 import time
 import sys
@@ -19,8 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from fastapi import APIRouter, Form, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, File, Form, Query, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 import channel_accounts
 import channels
@@ -31,6 +34,8 @@ import localefmt
 import routes.channels as channels_routes
 
 router = APIRouter()
+# Streamed "A.I. reply" turns still running: kept here so a page that leaves does not let the task be collected.
+_AI_REPLY_JOBS: set = set()
 
 
 @dataclass
@@ -50,6 +55,9 @@ class ConversationsDeps:
     drop_pending: Callable = None
     # `manual_meta(conv, last) -> meta`: the turn meta for a stored conversation, to record a sent draft as the bot's words.
     manual_meta: Callable = None
+    # `learn_owner(conv, msgs, sent, instruction, draft) -> {"learned", "path", "reason"}` (2026-11-19): a draft the
+    # owner ordered or rewrote, once sent, joins the Agent's knowledge (`chatbot_runtime.learn_from_owner`). Blocking.
+    learn_owner: Callable = None
 
 
 # Ảnh và file khách gửi chỉ được phát từ hai thư mục mà các kênh tự tải về: `inbox/` (Telegram, Zalo Bot, Slack, WhatsApp,
@@ -62,59 +70,273 @@ _DUOI_XEM_THANG = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".
 _DEPS: "ConversationsDeps" = None   # type: ignore
 
 
+# After the owner leaves a group, its platform posts "X left the group" there a moment later. That notice (and anything
+# else of the same minutes) must not reopen the chat the leave just removed from UNETI AI.
+LEAVE_QUIET_S = 120
+
+
 def _404(msg: str = ""):
     msg = msg or localefmt.chu("không có hội thoại nào id đó", "no conversation with that id")
     return JSONResponse({"ok": False, "error": msg}, status_code=404)
 
 
+def _tk_goc(c: dict) -> str:
+    key = str(c.get("channel_account_id") or "")
+    return key.split(":", 1)[1] if ":" in key else key
+
+
+# Images and files the owner sends from the inbox (+ button, 2026-11-24): kept here so the chat can show them, one
+# folder per conversation, and served by /conversations/<id>/media like what customers send.
+SENT_DIR_NAME = "inbox_sent"
+MAX_SENT_FILE = 25 * 1024 * 1024      # Messenger's limit, the lowest of the channels that take files
+_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
+
+
+def _sent_dir(conv_id: int) -> Path:
+    from config import STATE_DIR
+    return Path(STATE_DIR) / SENT_DIR_NAME / str(int(conv_id))
+
+
+def _store_sent_file(dest: Path, data: bytes) -> None:
+    """Write a sent file into its conversation's folder. Disk work, so the route runs it in a thread."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+
+
+def _safe_name(name: str) -> str:
+    """A file name kept as the customer will see it, minus path parts and characters a file system refuses."""
+    base = Path(str(name or "").replace("\\", "/")).name.strip()
+    base = "".join(ch for ch in base if ch not in '<>:"|?*' and ord(ch) >= 32).strip(" .")
+    return base[:120] or "file"
+
+
+MAX_CAPTION = 1000      # the words that ride with a sent file
+
+
+def is_image_name(name: str) -> bool:
+    return Path(str(name or "")).suffix.lower() in _IMAGE_SUFFIXES
+
+
+def file_refusal(c: dict, name: str) -> Optional[dict]:
+    """Why conversation `c` cannot take the file `name`, asked before anything is stored or sent; None when it can.
+
+    A Facebook comment takes an image only, an Instagram comment no file at all, and the channel must carry files
+    (`channels.can_send_file`). Shared by the inbox route and the `inbox_reply` tool, which checks every file first."""
+    channel, chat = str(c.get("channel") or ""), str(c.get("external_chat_id") or "")
+    if chat.startswith("igc:") or (chat.startswith("cmt:") and not is_image_name(name)):
+        return {"ok": False, "code": "comment_text_only", "error": localefmt.chu(
+            "Bình luận Instagram chỉ nhận chữ, bình luận Facebook chỉ nhận ảnh",
+            "An Instagram comment takes text only, a Facebook comment an image only")}
+    if not channels.can_send_file(channel):
+        label = channels.nhan_giao_dien(channel)
+        return {"ok": False, "code": "unsupported", "error": localefmt.chu(
+            f"{label} chưa gửi được ảnh hay file từ UNETI AI", f"{label} cannot send images or files from UNETI AI yet")}
+    return None
+
+
+# Conversation ids whose post card is being read, and when a read last came back empty (2026-11-24).
+_POST_FILLING: set = set()
+_POST_MISSED: dict = {}
+POST_RETRY_S = 3600
+
+
+def _post_card_due(c: dict, now: Optional[float] = None) -> bool:
+    """A Facebook or Instagram comment thread whose card is missing or old enough for its image link to have expired,
+    and that is not being read now nor came back empty within the last hour."""
+    import messenger_bot
+    chat = str(c.get("external_chat_id") or "")
+    if c.get("channel") != "messenger" or not chat.startswith((messenger_bot.COMMENT_PREFIX, messenger_bot.IG_COMMENT_PREFIX)):
+        return False
+    cid = int(c.get("id") or 0)
+    now = time.time() if now is None else now
+    if not cid or cid in _POST_FILLING or now - _POST_MISSED.get(cid, 0) < POST_RETRY_S:
+        return False
+    card = (c.get("metadata") or {}).get("post")
+    return not isinstance(card, dict) or now - float(card.get("at") or 0) >= messenger_bot.POST_CARD_TTL
+
+
+async def _fill_post_card(c: dict) -> None:
+    """Read the post a comment thread sits under and keep it on the conversation. Threads recorded before cards existed
+    get theirs the first time they are opened; the open itself never waits for it."""
+    cid = int(c.get("id") or 0)
+    _POST_FILLING.add(cid)
+    try:
+        import messenger_bot
+        bot = messenger_bot.MessengerBot(channel_accounts.get_token(_tk_goc(c)), "", None, giau_trang_thai=True)
+        old = (c.get("metadata") or {}).get("post")
+        card = await bot.post_card(str(c.get("external_chat_id") or ""),
+                                   str(old.get("id") or "") if isinstance(old, dict) else "")
+        if card:
+            conversations.set_post_card(cid, card)
+            _POST_MISSED.pop(cid, None)
+        else:
+            _POST_MISSED[cid] = time.time()
+    except Exception as e:      # noqa: BLE001 - a missing card never breaks the inbox
+        _POST_MISSED[cid] = time.time()
+        print(f"[inbox post card] {type(e).__name__}: {e}", file=sys.stderr)
+    finally:
+        _POST_FILLING.discard(cid)
+
+
+async def _gui_tin(c: dict, txt: str, tieng_vong: bool = False, reply_to: Optional[dict] = None):
+    """Gửi một tin chữ vào cuộc chat qua năng lực `gui` của kênh. Trả (ok, lỗi). Dùng chung cho chủ gõ tay và cho lượt
+    nhờ bot trả lời (0.65.5), để hai đường không lệch nhau ở cách dựng tài khoản gửi.
+
+    `tieng_vong=True`: trên Zalo cá nhân phải nhớ câu vừa gửi TRƯỚC khi gửi, y như `Transport._gui`, không thì vòng đọc thấy nó
+    quay về như tin của chính chủ (bot tưởng chủ vừa nhắn tay nên im cả quãng) hoặc như tin của một khách (bot tự trả lời chính
+    mình trong nhóm). Câu CHỦ gõ ở Hộp thư cũng bật cờ này (0.108.0): UNETI AI đã tự ghi câu đó, và từ javis-zalo 1.3.0 tin của
+    chính tài khoản quay về vòng đọc kèm `isSelf`, nên không nhớ thì Hộp thư hiện câu chủ gõ HAI lần.
+
+    `reply_to` (tin khách bot đang trả lời): trong nhóm Zalo cá nhân, câu của bot tag đúng người gửi tin đó, y như bot tự trả lời."""
+    kenh = str(c.get("channel") or "")
+    raw = _tk_goc(c)
+    if tieng_vong and kenh == "zalo_personal":
+        try:
+            import zalo_personal_channel as zc
+            zc.ghi_da_gui(raw, str(c.get("external_chat_id") or ""), txt)
+        except Exception:      # noqa: BLE001 - không nhớ được tiếng vọng thì vẫn gửi, tệ nhất là một dòng trùng trong Hộp thư
+            pass
+    s = channels.spec(kenh)
+    if not s:
+        return False, localefmt.chu(f"kênh '{kenh}' không có trong sổ đăng ký",
+                                    f"channel '{kenh}' is not in the registry")
+    tk = _send_account(c)
+    extra = {}
+    if tieng_vong and kenh == "zalo_personal" and reply_to and str(c.get("chat_type") or "") == "group":
+        extra["mention"] = {"uid": reply_to.get("sender_id"), "name": reply_to.get("sender_name")}
+    kq = await channels.gui(kenh, tk, str(c.get("external_chat_id") or ""), txt, str(c.get("chat_type") or "private"), **extra)
+    if tieng_vong and kq and kq[0]:
+        _mark_owner_answered(c)
+    return kq
+
+
+def _send_account(c: dict) -> dict:
+    """The account a message into chat `c` goes out from, as a channel's `gui` and `send_file` take it: the raw id,
+    plus the label, external id and token of a bot account."""
+    channel, raw = str(c.get("channel") or ""), _tk_goc(c)
+    account = {"id": raw, "channel": channel}
+    s = channels.spec(channel)
+    if s and s.kind == "bot":
+        a = channel_accounts.get_account(raw) or {}
+        account.update({k: a.get(k) for k in ("label", "external_id")})
+        account["token"] = channel_accounts.get_token(raw)
+    return account
+
+
+def _mark_owner_answered(c: dict) -> None:
+    """Personal Zalo: the inbox (or an engine through it) just answered chat `c`. The echo of that send is filtered in
+    the read loop, so it does not count as the owner writing by hand; say it here, or 10 minutes later the bot answers
+    a customer message someone already answered (0.136.0). Other channels hold no such wait."""
+    if str(c.get("channel") or "") != "zalo_personal":
+        return
+    raw = _tk_goc(c)
+    try:
+        import zalo_personal_channel as zc
+        zc.bo_cho_chu(raw, str(c.get("external_chat_id") or ""))
+    except Exception:      # noqa: BLE001
+        pass
+
+
+async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: str = "",
+                      take_over: bool = True) -> dict:
+    """Send `text` into conversation `conv_id` as the owner, on whatever channel it lives (Messenger, Instagram,
+    Telegram, Zalo...), the same path as typing in the inbox. Records it as a `human` message and takes the chat over
+    from its bot. `via` marks who sent it (`"tool"` when an engine called `inbox_reply`). `take_over=False` (the
+    `inbox_reply` tool) leaves the bot running: the owner asked UNETI AI to pass on one message, not to mute the bot for
+    that customer. Returns a dict with `ok`."""
+    c = conversations.chi_tiet(int(conv_id or 0))
+    if not c:
+        return {"ok": False, "code": "not_found",
+                "error": localefmt.chu("không có hội thoại nào id đó", "no conversation with that id")}
+    txt = str(text or "").strip()
+    if not txt:
+        return {"ok": False, "code": "empty", "error": localefmt.chu("tin rỗng", "empty message")}
+    if len(txt) > conversations.MAX_CHU:
+        return {"ok": False, "code": "too_long",
+                "error": localefmt.chu(f"tin dài quá {conversations.MAX_CHU} ký tự",
+                                       f"message longer than {conversations.MAX_CHU} characters")}
+    kenh = str(c.get("channel") or "")
+    ok, loi = await _gui_tin(c, txt, tieng_vong=True)
+    if not ok:
+        return {"ok": False, "code": "send_failed", "error": loi or localefmt.chu("không gửi được", "could not send")}
+    meta = {"tu_uneti": True}
+    if via:
+        meta["via"] = via
+    r = conversations.ghi_su_kien({
+        "channel": kenh, "account_id": _tk_goc(c), "account_name": c.get("account_name") or "",
+        "bot_id": c.get("bot_id") or "",
+        "external_chat_id": c.get("external_chat_id"), "chat_type": c.get("chat_type"),
+        "chat_title": c.get("title") if c.get("chat_type") == "group" else "",
+        "sender_type": "human", "sender_name": sender_name, "message_type": "text", "text": txt,
+        "metadata": meta,
+    })
+    tiep_quan = False
+    if take_over and c.get("bot_id") and str(c.get("mode") or "ai") == "ai":
+        conversations.dat_che_do(c["id"], "human")
+        tiep_quan = True
+    # The owner answered by hand: an A.I. draft still waiting is no longer needed (Chatbot v5).
+    conversations.clear_draft(c["id"])
+    return {"ok": True, "message_id": r.get("message_id"), "tiep_quan": tiep_quan,
+            "conversation": conversations.chi_tiet(c["id"])}
+
+
+async def owner_send_file(conv_id: int, name: str, data: bytes, caption: str = "", sender_name: str = "Bạn",
+                          via: str = "", take_over: bool = True) -> dict:
+    """Send one image or file (`data`, shown to the customer as `name`) into conversation `conv_id` as the owner, with
+    an optional `caption`, on the conversation's own channel. The one send path behind the inbox + button (2026-11-24)
+    and the `inbox_reply` tool's `files` (issue #1802).
+
+    The file is kept under the state folder so the chat shows it like a customer's photo, sent through the channel's
+    `send_file`, then recorded as the owner's image or file message (`metadata.sent_file`). The platform's own rules
+    apply as for a text reply (Messenger's 24-hour window: Meta refuses and the error says so). A failed send records
+    nothing and keeps no file. `via` and `take_over` as in `owner_reply`. Returns a dict with `ok`, else `code` and
+    `error` (not_found, comment_text_only, unsupported, empty, too_big, send_failed)."""
+    c = conversations.chi_tiet(int(conv_id or 0))
+    if not c:
+        return {"ok": False, "code": "not_found",
+                "error": localefmt.chu("không có hội thoại nào id đó", "no conversation with that id")}
+    channel, chat = str(c.get("channel") or ""), str(c.get("external_chat_id") or "")
+    name = _safe_name(name)
+    refused = file_refusal(c, name)
+    if refused:
+        return refused
+    if not data:
+        return {"ok": False, "code": "empty", "error": localefmt.chu("file rỗng", "empty file")}
+    if len(data) > MAX_SENT_FILE:
+        return {"ok": False, "code": "too_big", "error": localefmt.chu(
+            f"file lớn quá {MAX_SENT_FILE // 1048576} MB", f"file larger than {MAX_SENT_FILE // 1048576} MB")}
+    import uuid
+    dest = _sent_dir(c["id"]) / f"{uuid.uuid4().hex[:8]}_{name}"
+    await run_in_threadpool(_store_sent_file, dest, data)
+    caption = str(caption or "").strip()[:MAX_CAPTION]
+    ok, err = await channels.send_file(channel, _send_account(c), chat, str(dest), caption,
+                                       str(c.get("chat_type") or "private"))
+    if not ok:
+        await run_in_threadpool(dest.unlink, True)
+        return {"ok": False, "code": "send_failed", "error": err or localefmt.chu("không gửi được", "could not send")}
+    _mark_owner_answered(c)
+    meta = {"tu_uneti": True, "sent_file": {"p": str(dest), "name": name, "size": len(data)}}
+    if via:
+        meta["via"] = via
+    r = conversations.ghi_su_kien({
+        "channel": channel, "account_id": _tk_goc(c), "account_name": c.get("account_name") or "",
+        "bot_id": c.get("bot_id") or "", "external_chat_id": chat, "chat_type": c.get("chat_type"),
+        "chat_title": c.get("title") if c.get("chat_type") == "group" else "",
+        "sender_type": "human", "sender_name": sender_name, "message_type": "image" if is_image_name(name) else "file",
+        "text": caption or f"[{name}]", "metadata": meta,
+    })
+    took_over = False
+    if take_over and c.get("bot_id") and str(c.get("mode") or "ai") == "ai":
+        conversations.dat_che_do(c["id"], "human")
+        took_over = True
+    conversations.clear_draft(c["id"])
+    return {"ok": True, "message_id": r.get("message_id"), "tiep_quan": took_over,
+            "conversation": conversations.chi_tiet(c["id"])}
+
+
 def register(app, deps: ConversationsDeps):
     global _DEPS
     _DEPS = deps
-
-    def _tk_goc(c: dict) -> str:
-        key = str(c.get("channel_account_id") or "")
-        return key.split(":", 1)[1] if ":" in key else key
-
-    async def _gui_tin(c: dict, txt: str, tieng_vong: bool = False, reply_to: Optional[dict] = None):
-        """Gửi một tin chữ vào cuộc chat qua năng lực `gui` của kênh. Trả (ok, lỗi). Dùng chung cho chủ gõ tay và cho lượt
-        nhờ bot trả lời (0.65.5), để hai đường không lệch nhau ở cách dựng tài khoản gửi.
-
-        `tieng_vong=True`: trên Zalo cá nhân phải nhớ câu vừa gửi TRƯỚC khi gửi, y như `Transport._gui`, không thì vòng đọc thấy nó
-        quay về như tin của chính chủ (bot tưởng chủ vừa nhắn tay nên im cả quãng) hoặc như tin của một khách (bot tự trả lời chính
-        mình trong nhóm). Câu CHỦ gõ ở Hộp thư cũng bật cờ này (0.108.0): UNETI AI đã tự ghi câu đó, và từ javis-zalo 1.3.0 tin của
-        chính tài khoản quay về vòng đọc kèm `isSelf`, nên không nhớ thì Hộp thư hiện câu chủ gõ HAI lần.
-
-        `reply_to` (tin khách bot đang trả lời): trong nhóm Zalo cá nhân, câu của bot tag đúng người gửi tin đó, y như bot tự trả lời."""
-        kenh = str(c.get("channel") or "")
-        raw = _tk_goc(c)
-        if tieng_vong and kenh == "zalo_personal":
-            try:
-                import zalo_personal_channel as zc
-                zc.ghi_da_gui(raw, str(c.get("external_chat_id") or ""), txt)
-            except Exception:      # noqa: BLE001 - không nhớ được tiếng vọng thì vẫn gửi, tệ nhất là một dòng trùng trong Hộp thư
-                pass
-        s = channels.spec(kenh)
-        if not s:
-            return False, localefmt.chu(f"kênh '{kenh}' không có trong sổ đăng ký",
-                                        f"channel '{kenh}' is not in the registry")
-        tk = {"id": raw, "channel": kenh}
-        if s.kind == "bot":
-            a = channel_accounts.get_account(raw) or {}
-            tk.update({k: a.get(k) for k in ("label", "external_id")})
-            tk["token"] = channel_accounts.get_token(raw)
-        extra = {}
-        if tieng_vong and kenh == "zalo_personal" and reply_to and str(c.get("chat_type") or "") == "group":
-            extra["mention"] = {"uid": reply_to.get("sender_id"), "name": reply_to.get("sender_name")}
-        kq = await channels.gui(kenh, tk, str(c.get("external_chat_id") or ""), txt, str(c.get("chat_type") or "private"), **extra)
-        if tieng_vong and kenh == "zalo_personal" and kq and kq[0]:
-            # Hộp thư vừa trả lời chat này: tiếng vọng của câu này bị lọc ở vòng đọc nên không tính là chủ nhắn tay,
-            # phải tự báo kẻo 10 phút sau bot trả lời lại tin khách đã có người đáp (0.136.0).
-            try:
-                import zalo_personal_channel as zc
-                zc.bo_cho_chu(raw, str(c.get("external_chat_id") or ""))
-            except Exception:      # noqa: BLE001
-                pass
-        return kq
 
     def _hesitant() -> list:
         """Nhóm bot vừa cân nhắc nói rồi im trong 24 giờ qua (kho bộ phán xử). Kho hỏng hay chưa có thì rỗng: bộ lọc
@@ -216,7 +438,8 @@ def register(app, deps: ConversationsDeps):
                                  status: str = "", chat_type: str = "", tag: int = 0, has_contact: int = 0,
                                  sort: str = "", account_ids: str = "", who: str = "", tags_any: str = "",
                                  tags_none: str = "", date_from: str = Query("", alias="from"),
-                                 date_to: str = Query("", alias="to"), last_by: str = "", pinned: int = 0):
+                                 date_to: str = Query("", alias="to"), last_by: str = "", pinned: int = 0,
+                                 brain: str = "", kind: str = "", has_phone: int = 0):
         """Danh sách hội thoại mới nhất trước, kèm vài con số đầu trang (cùng bộ lọc).
 
         0.65.3: thêm `status` (unread | need_reply | human) và `chat_type` (group | private); mỗi hàng có `bot_name`;
@@ -235,25 +458,64 @@ def register(app, deps: ConversationsDeps):
 
         2026-10-25 (row menu): hidden conversations stay out of the list unless `status=hidden` asks for exactly them;
         a search (`q`) finds them too, so a customer the owner hid can always be looked up. `facets.status.hidden`
-        counts them."""
+        counts them.
+
+        #1243: `brain` leaves out the conversations of channel accounts assigned to another brain, in the list, the
+        counts and the facets, by the same rule as the Channels tab (`channel_accounts.keys_of_other_brains`). Without
+        it, every brain's conversations come back, as before (internal callers and "all brains").
+
+        The quick row (owner, 2026-11-24): `kind` (message | comment, see `conversations._COMMENT_SQL`) and
+        `has_phone=1` (the customer left a phone number; `has_contact` still means phone or email). The first page also
+        returns `quick_counts` {message, comment, phone}: how many rows each choice would show with every other filter,
+        `who` included, so a number on the row is what tapping it lists."""
+        # The store work runs in a worker thread (owner, 2026-11-07: the Chatbot page loaded slowly): this list is asked
+        # every 5 seconds, and done on the event loop it held up every other request of the server while it counted.
+        others = channel_accounts.keys_of_other_brains(brain) if str(brain or "").strip() else []
+        rows = await run_in_threadpool(_list_rows, channel, bot_id, account_id, q, mode, limit, offset, status, chat_type,
+                                       tag, has_contact, sort, account_ids, who, tags_any, tags_none, date_from, date_to,
+                                       last_by, pinned, others, kind, has_phone)
+        items, who_counts, total, hesitant, extra, ctx, quick_counts = rows
+        if offset > 0:
+            return {"ok": True, "items": items}
+        phone_lookup = None
+        if q and conversations.chuan_hoa_sdt(q) and channel in ("", "zalo_personal") \
+                and (not account_id or account_id.startswith("zalo_personal:")):
+            items, phone_lookup = await _tim_sdt_tren_zalo(items, q, dict(
+                channel=channel, bot_id=bot_id, account_id=account_id, q=q, mode=mode, limit=limit,
+                status=status, chat_type=chat_type, hesitant=hesitant, **extra))
+            await run_in_threadpool(_attach_state, items, ctx)
+        head = await run_in_threadpool(_first_page_extras, items, hesitant, bot_id, channel, account_id, others)
+        return {"ok": True, "items": items, "who_counts": who_counts, "quick_counts": quick_counts, "total": total, **head,
+                "phone_lookup": phone_lookup}
+
+    def _list_rows(channel, bot_id, account_id, q, mode, limit, offset, status, chat_type, tag, has_contact, sort,
+                   account_ids, who, tags_any, tags_none, date_from, date_to, last_by, pinned, others=(), kind="",
+                   has_phone=0) -> tuple:
+        """The blocking part of GET /conversations: `(items, who_counts, total, hesitant, extra, ctx, quick_counts)`.
+        From the second page on the rows already carry `bot_name` and `need_reply`."""
         hesitant = _hesitant()
         hidden = "only" if status == "hidden" else ("" if q.strip() else "exclude")
         since, until = _day_range(date_from, date_to)
+        kind = kind if kind in conversations.KINDS else ""
         extra = dict(tag=tag, has_contact=bool(has_contact), sort=sort, hidden=hidden,
                      account_ids=_ids_param(account_ids), tags_any=_ids_param(tags_any), tags_none=_ids_param(tags_none),
-                     since=since, until=until, last_by=last_by, pinned=bool(pinned))
+                     since=since, until=until, last_by=last_by, pinned=bool(pinned),
+                     exclude_account_ids=list(others or []), kind=kind, has_phone=bool(has_phone))
         ctx = _StateCtx(hesitant)
         who = who if who in inbox_state.WHO else ""
-        who_counts, total = None, None
+        who_counts, total, quick_counts = None, None, None
         if who or offset == 0:
             # The state needs the bot record, so it is worked out here rather than in SQL: every matching row once,
-            # then one page of the ids that kept the wanted `who`.
-            base = dict(extra)
+            # then one page of the ids that kept the wanted `who`. The quick row's two filters are applied here, on the
+            # same rows: its numbers need the rows of the other kind, so no second query is asked for them.
+            base = dict(extra, kind="", has_phone=False)
             if account_id:
                 base["account_ids"] = (base["account_ids"] or []) + [account_id]
-            light = conversations.state_rows(channel=channel, bot_id=bot_id, q=q, status=status, chat_type=chat_type,
-                                             hesitant=hesitant, **base)
-            states = [(r["id"], ctx.of(r)["who"]) for r in light]
+            rows_all = conversations.state_rows(channel=channel, bot_id=bot_id, q=q, status=status, chat_type=chat_type,
+                                                hesitant=hesitant, **base)
+            pairs = [(r, ctx.of(r)["who"]) for r in rows_all]
+            quick_counts = _quick_counts(pairs, who, kind, bool(has_phone))
+            states = [(r["id"], w) for r, w in pairs if conversations.quick_match(r, kind, bool(has_phone))]
             who_counts = inbox_state.count({"who": w} for _, w in states)
             # Every row the filters match (the Channels tab pages through an account's chats with it).
             total = len(states)
@@ -262,10 +524,12 @@ def register(app, deps: ConversationsDeps):
             narrowed = bool(channel or bot_id or account_id or q or status or chat_type or tag or has_contact
                             or base["account_ids"] or base["tags_any"] or base["tags_none"] or since or until
                             or base["last_by"] or pinned)
-            every = conversations.state_rows(hesitant=hesitant, hidden="exclude") if narrowed else light
+            every = ([(r, ctx.of(r)["who"]) for r in conversations.state_rows(
+                         hesitant=hesitant, hidden="exclude", exclude_account_ids=base["exclude_account_ids"])]
+                     if narrowed else pairs)
             by_acc, you_total = {}, 0
-            for r in every:
-                if ctx.of(r)["who"] == "you":
+            for r, w in every:
+                if w == "you":
                     k = str(r.get("channel_account_id") or "")
                     by_acc[k] = by_acc.get(k, 0) + 1
                     you_total += 1
@@ -288,25 +552,37 @@ def register(app, deps: ConversationsDeps):
             for it in items:
                 it["bot_name"] = _ten_bot(str(it.get("bot_id") or ""))
                 it["need_reply"] = conversations.can_tra_loi(it, hesitant)
-            return {"ok": True, "items": items}
-        phone_lookup = None
-        if q and conversations.chuan_hoa_sdt(q) and channel in ("", "zalo_personal") \
-                and (not account_id or account_id.startswith("zalo_personal:")):
-            items, phone_lookup = await _tim_sdt_tren_zalo(items, q, dict(
-                channel=channel, bot_id=bot_id, account_id=account_id, q=q, mode=mode, limit=limit,
-                status=status, chat_type=chat_type, hesitant=hesitant, **extra))
-            _attach_state(items, ctx)
-        facets = conversations.dem_bo_loc(hesitant)
+        return items, who_counts, total, hesitant, extra, ctx, quick_counts
+
+    def _quick_counts(pairs: list, who: str, kind: str, has_phone: bool) -> dict:
+        """The numbers on the quick row: `message` and `comment` under the phone choice, `phone` under the kind choice,
+        all under `who`. `pairs`: (row, who) of the rows matching every other filter. Each number is what the list shows
+        once that choice is tapped."""
+        out = {"message": 0, "comment": 0, "phone": 0}
+        for r, w in pairs:
+            if who and w != who:
+                continue
+            comment = conversations.is_comment_chat(r)
+            phone = conversations.is_phone_contact(r.get("contact"))
+            if phone or not has_phone:
+                out["comment" if comment else "message"] += 1
+            if phone and (not kind or comment == (kind == "comment")):
+                out["phone"] += 1
+        return out
+
+    def _first_page_extras(items: list, hesitant, bot_id: str, channel: str, account_id: str, others=()) -> dict:
+        """What only the first page carries (counts, filter options, tags, channels); also names each row's bot."""
+        facets = conversations.dem_bo_loc(hesitant, exclude_account_ids=list(others or []))
         ten = {bid: _ten_bot(bid) for bid in facets["bots"] if bid}
         for it in items:
             it["bot_name"] = ten.get(str(it.get("bot_id") or "")) or _ten_bot(str(it.get("bot_id") or ""))
             it["need_reply"] = conversations.can_tra_loi(it, hesitant)
-        return {"ok": True, "items": items, "who_counts": who_counts, "total": total,
-                "stats": conversations.thong_ke(bot_id=bot_id, channel=channel, account_id=account_id),
+        return {"stats": conversations.thong_ke(bot_id=bot_id, channel=channel, account_id=account_id,
+                                                exclude_account_ids=list(others or [])),
                 "facets": facets,
                 "bots": [{"id": bid, "name": ten[bid], **facets["bots"][bid]} for bid in ten],
                 "tags": conversations.list_tags(),
-                "channels": channels.cho_giao_dien(), "phone_lookup": phone_lookup}
+                "channels": channels.cho_giao_dien()}
 
     async def _tim_sdt_tren_zalo(items: list, q: str, loc: dict) -> tuple:
         """0.216.0: ô tìm kiếm là một số điện thoại đầy đủ mà chưa khách nào trong hòm thư mang số đó: hỏi Zalo của các
@@ -346,10 +622,14 @@ def register(app, deps: ConversationsDeps):
             lt = time.localtime()
             midnight = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
             since, until = midnight - (n - 1) * 86400, now
+        # Counted in a worker thread: a month of a busy inbox takes a while, and the rest of the server must not wait on it.
+        return await run_in_threadpool(_insights, since, until, n, account)
+
+    def _insights(since: float, until: float, n: int, account: str) -> dict:
         accounts = conversations.stats_accounts()
         account = account if any(a["id"] == account for a in accounts) else ""
-        cur = conversations.insights(since, until, account)
-        prev = conversations.insights(since - n * 86400, since, account)
+        cur = conversations.insights_cached(since, until, account)
+        prev = conversations.insights_cached(since - n * 86400, since, account)
         ctx = _StateCtx(_hesitant())
         you = sum(1 for r in conversations.state_rows(hesitant=ctx.hesitant, hidden="exclude", account_ids=[account] if account else None)
                   if ctx.of(r)["who"] == "you")
@@ -432,14 +712,23 @@ def register(app, deps: ConversationsDeps):
             return _404()
         _attach_state([d], _StateCtx(_hesitant()))
         moi = after > 0
+        # Only when the chat is opened (the first page), never on the 5-second poll (`after`) or scrolling up (`before`).
+        if not moi and not before and _post_card_due(d):
+            asyncio.create_task(_fill_post_card(dict(d)))
         msgs = conversations.tin_nhan(conv_id, limit=limit, before_id=before, after_id=after)
         d["bot_name"] = _ten_bot(str(d.get("bot_id") or ""))
         bot_id = str(d.get("bot_id") or "")
+        # The agent's own icon, so its messages carry it (owner, 2026-11-22). A message keeps the icon it was sent with
+        # (`metadata.bot_icon`); this covers older messages written before that field existed.
+        d["bot_icon"] = str((chatbot_store.get_bot(bot_id) or {}).get("icon") or "") if bot_id else ""
         # Lý do bot im gắn với tin khách CUỐI của cuộc chat, không phải cuối phần trả về: nhịp chỉ hỏi tin mới có thể trả rỗng, và
         # kéo lên xem tin cũ thì phần trả về không chứa tin cuối.
         cuoi = msgs if (not moi and not before) else conversations.tin_nhan(conv_id, limit=1)
         # `bot_running`: giao diện cần biết bot có đang chạy để bật hay nói lý do tắt nút "Trả lời giúp tin này".
-        return {"ok": True, "conversation": d, "messages": msgs, "bot_silence": _bot_silence(d, cuoi),
+        # Pinned messages ride along (2026-11-24) so a pin made in another tab shows on the next beat; a chat with none
+        # costs nothing more.
+        pins = conversations.pins_of(conv_id) if d.get("pin_ids") else []
+        return {"ok": True, "conversation": d, "messages": msgs, "pins": pins, "bot_silence": _bot_silence(d, cuoi),
                 "has_more": (False if moi else (bool(msgs) and conversations.co_tin_cu(conv_id, msgs[0]["id"]))),
                 "bot_running": bool(bot_id and (_DEPS.bot_status(bot_id) or {}).get("running"))}
 
@@ -465,6 +754,27 @@ def register(app, deps: ConversationsDeps):
         ok = conversations.dat_ghim(conv_id, str(pinned).strip().lower() not in ("0", "false", ""))
         return {"ok": True, "conversation": conversations.chi_tiet(conv_id)} if ok else _404()
 
+    @router.get("/conversations/{conv_id}/pins")
+    async def conversations_pins(conv_id: int):
+        """The messages pinned in this conversation, first = the one the bar above the messages shows."""
+        if not conversations.chi_tiet(conv_id):
+            return _404()
+        return {"ok": True, "pins": conversations.pins_of(conv_id), "max": conversations.MAX_PINS}
+
+    @router.post("/conversations/{conv_id}/pins")
+    async def conversations_pin_message(conv_id: int, message_id: int = Form(...), action: str = Form("pin")):
+        """Pin a message of this conversation (`action=pin`, it goes to the top), unpin it (`unpin`) or move it to the
+        top (`top`). UNETI AI only: nothing is pinned on the channel itself."""
+        action = str(action or "").strip().lower()
+        if action not in ("pin", "unpin", "top"):
+            return JSONResponse({"ok": False, "error": "bad action"}, status_code=400)
+        pins, err = conversations.set_message_pin(conv_id, message_id, action)
+        if err == "too_many":
+            return JSONResponse({"ok": False, "error": "too_many", "max": conversations.MAX_PINS}, status_code=409)
+        if err:
+            return _404()
+        return {"ok": True, "pins": pins}
+
     @router.post("/conversations/{conv_id}/tags")
     async def conversations_set_tag(conv_id: int, tag_id: int = Form(...), on: str = Form("1")):
         """Put a tag on this conversation (on=1) or take it off (on=0). Returns the conversation's tags."""
@@ -481,37 +791,10 @@ def register(app, deps: ConversationsDeps):
         `human`): người vừa nhắn tay mà bot chen vào câu sau là khách đọc hai giọng một lúc.
         Trả `tiep_quan: true` để giao diện nói ra điều đó.
         """
-        c = conversations.chi_tiet(conv_id)
-        if not c:
-            return _404()
-        txt = str(text or "").strip()
-        if not txt:
-            return JSONResponse({"ok": False, "error": localefmt.chu("tin rỗng", "empty message")}, status_code=400)
-        if len(txt) > conversations.MAX_CHU:
-            return JSONResponse({"ok": False, "error": localefmt.chu(f"tin dài quá {conversations.MAX_CHU} ký tự",
-                                                                   f"message longer than {conversations.MAX_CHU} characters")}, status_code=400)
-        kenh = str(c.get("channel") or "")
-        ok, loi = await _gui_tin(c, txt, tieng_vong=True)
-        if not ok:
-            return JSONResponse({"ok": False, "error": loi or localefmt.chu("không gửi được", "could not send")},
-                                status_code=400)
-        raw = _tk_goc(c)
-        r = conversations.ghi_su_kien({
-            "channel": kenh, "account_id": raw, "account_name": c.get("account_name") or "",
-            "bot_id": c.get("bot_id") or "",
-            "external_chat_id": c.get("external_chat_id"), "chat_type": c.get("chat_type"),
-            "chat_title": c.get("title") if c.get("chat_type") == "group" else "",
-            "sender_type": "human", "sender_name": "Bạn", "message_type": "text", "text": txt,
-            "metadata": {"tu_uneti": True},
-        })
-        tiep_quan = False
-        if c.get("bot_id") and str(c.get("mode") or "ai") == "ai":
-            conversations.dat_che_do(conv_id, "human")
-            tiep_quan = True
-        # The owner answered by hand: an A.I. draft still waiting is no longer needed (Chatbot v5).
-        conversations.clear_draft(conv_id)
-        return {"ok": True, "message_id": r.get("message_id"), "tiep_quan": tiep_quan,
-                "conversation": conversations.chi_tiet(conv_id)}
+        r = await owner_reply(conv_id, text)
+        if r.get("ok"):
+            return r
+        return JSONResponse(r, status_code=404 if r.get("code") == "not_found" else 400)
 
     def _private_target(msgs: list, wanted: str = "") -> tuple:
         """The comment a private message answers (0.446.0): `wanted` when it is one of the customer's comments in this
@@ -596,8 +879,21 @@ def register(app, deps: ConversationsDeps):
         r = await ca.profile(c)
         return r if r.get("ok") else JSONResponse(r, status_code=400)
 
+    @router.post("/conversations/{conv_id}/send-file")
+    async def conversations_send_file(conv_id: int, file: UploadFile = File(...), text: str = Form("")):
+        """The owner sends one image or file from the inbox (+ button, 2026-11-24), with an optional caption.
+        See `owner_send_file`: the chat is taken over from its bot as when the owner types."""
+        data = await file.read(MAX_SENT_FILE + 1)
+        r = await owner_send_file(conv_id, file.filename or "", data, text)
+        if r.get("ok"):
+            return r
+        code = r.get("code")
+        return JSONResponse(r, status_code=404 if code == "not_found" else 413 if code == "too_big" else 400)
+
     @router.post("/conversations/{conv_id}/block")
     async def conversations_block(conv_id: int):
+        """Block on the platform where it allows it (Messenger, a Zalo personal chat), else in UNETI AI only. Either way
+        the bot stays quiet here, the chat leaves the inbox and new messages from it stay out of sight."""
         import conversation_actions as ca
         c = conversations.chi_tiet(conv_id)
         if not c:
@@ -605,10 +901,45 @@ def register(app, deps: ConversationsDeps):
         r = await ca.block(c)
         if not r.get("ok"):
             return JSONResponse(r, status_code=400)
-        # Nobody to answer any more: the bot stays quiet here, and the chat says why.
+        # Remember who answered before, so Unblock gives the chat back as it was.
+        conversations._set_meta_key(conv_id, "blocked_prev_mode", str(c.get("mode") or "ai"))
         conversations.dat_che_do(conv_id, "human")
         conversations._set_meta_key(conv_id, "blocked", True)
-        return {"ok": True, "conversation": conversations.chi_tiet(conv_id)}
+        conversations.set_hidden(conv_id, True)
+        return {"ok": True, "remote": bool(r.get("remote")), "conversation": conversations.chi_tiet(conv_id)}
+
+    @router.post("/conversations/{conv_id}/unblock")
+    async def conversations_unblock(conv_id: int):
+        import conversation_actions as ca
+        c = conversations.chi_tiet(conv_id)
+        if not c:
+            return _404()
+        r = await ca.unblock(c)
+        if not r.get("ok"):
+            return JSONResponse(r, status_code=400)
+        meta = c.get("metadata") or {}
+        prev = str(meta.get("blocked_prev_mode") or "")
+        if prev and prev != "human":
+            conversations.dat_che_do(conv_id, prev)
+        conversations._set_meta_key(conv_id, "blocked", None)
+        conversations._set_meta_key(conv_id, "blocked_prev_mode", None)
+        conversations.set_hidden(conv_id, False)
+        return {"ok": True, "remote": bool(r.get("remote")), "conversation": conversations.chi_tiet(conv_id)}
+
+    @router.post("/conversations/{conv_id}/leave")
+    async def conversations_leave(conv_id: int):
+        """Leave the group on its platform (a Zalo group), then remove the chat from UNETI AI for good (owner, 2026-11-21:
+        "rời khỏi một nhóm thì tự động xoá luôn đoạn chat đấy trên database của UNETI AI"; before that it stayed, marked
+        and hidden). When the platform refuses, nothing is deleted here either."""
+        import conversation_actions as ca
+        c = conversations.chi_tiet(conv_id)
+        if not c:
+            return _404()
+        r = await ca.leave(c)
+        if not r.get("ok"):
+            return JSONResponse(r, status_code=400)
+        conversations.delete_conversation(conv_id, quiet_s=LEAVE_QUIET_S)
+        return {"ok": True, "deleted": True}
 
     @router.post("/conversations/{conv_id}/delete")
     async def conversations_delete(conv_id: int):
@@ -625,7 +956,43 @@ def register(app, deps: ConversationsDeps):
         return {"ok": True, "remote": bool(r.get("remote"))}
 
     @router.post("/conversations/{conv_id}/ai-reply")
-    async def conversations_ai_reply(conv_id: int, mode: str = Form("send"), instruction: str = Form("")):
+    async def conversations_ai_reply(conv_id: int, mode: str = Form("send"), instruction: str = Form(""),
+                                     stream: str = Form("")):
+        """See `_ai_reply`. `stream=1` (the inbox, 2026-11-18): a `text/event-stream` of `{"type": "stage", "stage":
+        code}` lines while the A.I. works, then one `{"type": "done", "status": <http status>, "body": <the JSON
+        answer>}`. A draft takes many seconds; without the stages the owner stared at a still button and wondered
+        whether it had broken. The work is never cancelled when the page leaves: the draft is still saved."""
+        if str(stream).strip() not in ("1", "true"):
+            status, body = await _ai_reply(conv_id, mode, instruction, None)
+            return body if status == 200 else JSONResponse(body, status_code=status)
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def progress(code):
+            await queue.put({"type": "stage", "stage": str(code or "")})
+
+        async def run():
+            try:
+                status, body = await _ai_reply(conv_id, mode, instruction, progress)
+            except Exception as e:      # noqa: BLE001 - the error must reach the page, not hang it
+                status, body = 500, {"ok": False, "code": "engine", "error": f"{type(e).__name__}: {str(e)[:200]}"}
+            await queue.put({"type": "done", "status": status, "body": body})
+            await queue.put(None)
+
+        job = asyncio.create_task(run())
+        _AI_REPLY_JOBS.add(job)
+        job.add_done_callback(_AI_REPLY_JOBS.discard)
+
+        async def events():
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    async def _ai_reply(conv_id: int, mode: str, instruction: str, progress) -> tuple:
         """Chủ nhờ BOT trả lời ngay từ Hộp thư (0.65.5). `mode=send`: bot trả lời tin khách cuối và câu đó được gửi luôn; cuộc chat
         vẫn ở chế độ Tự động. `mode=draft`: bot chỉ soạn, trả chữ về để đổ vào ô nhập, không gửi và không để lại dấu vết.
 
@@ -637,51 +1004,53 @@ def register(app, deps: ConversationsDeps):
         if str(instruction or "").strip():
             mode = "draft"
         if mode not in ("send", "draft"):
-            return JSONResponse({"ok": False, "code": "bad_mode", "error": localefmt.chu("mode phải là send hoặc draft",
-                                                                                         "mode must be send or draft")}, status_code=400)
+            return 400, {"ok": False, "code": "bad_mode", "error": localefmt.chu("mode phải là send hoặc draft",
+                                                                                         "mode must be send or draft")}
         if _DEPS.manual_answer is None:
-            return JSONResponse({"ok": False, "code": "unavailable", "error": localefmt.chu("Chưa nối bot vào Hộp thư",
-                                                                                            "Bots are not wired to the Inbox yet")}, status_code=503)
+            return 503, {"ok": False, "code": "unavailable", "error": localefmt.chu("Chưa nối bot vào Hộp thư",
+                                                                                            "Bots are not wired to the Inbox yet")}
         c = conversations.chi_tiet(conv_id)
         if not c:
-            return _404()
+            return 404, {"ok": False, "error": localefmt.chu("không có hội thoại nào id đó", "no conversation with that id")}
         bot_id = str(c.get("bot_id") or "")
         if not bot_id:
-            return JSONResponse({"ok": False, "code": "no_bot", "error": localefmt.chu("Cuộc chat này không có bot trực",
-                                                                                           "No bot is on duty in this chat")}, status_code=400)
+            return 400, {"ok": False, "code": "no_bot", "error": localefmt.chu("Cuộc chat này không có bot trực",
+                                                                                           "No bot is on duty in this chat")}
         msgs = conversations.tin_nhan(conv_id, limit=30)
         send = mode == "send"
         if send:
             # Tin cuối phải là của khách: bot đã đáp (hay bạn đã đáp) rồi thì "trả lời giúp" là nói lần hai.
             if not msgs or msgs[-1].get("sender_type") != "customer":
-                return JSONResponse({"ok": False, "code": "already_answered", "error": localefmt.chu("Tin cuối không phải của khách",
-                                                                                                         "The last message is not from the customer")}, status_code=409)
+                return 409, {"ok": False, "code": "already_answered", "error": localefmt.chu("Tin cuối không phải của khách",
+                                                                                                         "The last message is not from the customer")}
             if str(c.get("mode") or "ai") != "ai":
-                return JSONResponse({"ok": False, "code": "human", "error": localefmt.chu("Bạn đang tiếp quản cuộc chat này",
-                                                                                              "You have taken over this chat")}, status_code=409)
+                return 409, {"ok": False, "code": "human", "error": localefmt.chu("Bạn đang tiếp quản cuộc chat này",
+                                                                                              "You have taken over this chat")}
             if not (_DEPS.bot_status(bot_id) or {}).get("running"):
-                return JSONResponse({"ok": False, "code": "bot_off", "error": localefmt.chu("Bot đang tắt", "The bot is off")}, status_code=409)
+                return 409, {"ok": False, "code": "bot_off", "error": localefmt.chu("Bot đang tắt", "The bot is off")}
         lenh = str(instruction or "").strip()
-        r = await (_DEPS.manual_answer(c, msgs, not send, lenh) if lenh else _DEPS.manual_answer(c, msgs, not send))
+        # `progress` only when the page streams: a caller (or a stand-in) without it keeps the old call.
+        kw = {"progress": progress} if progress else {}
+        r = await (_DEPS.manual_answer(c, msgs, not send, lenh, **kw) if lenh else _DEPS.manual_answer(c, msgs, not send, **kw))
         if not r.get("ok"):
             status = 409 if r.get("code") == "busy" else 400 if r.get("code") in ("no_bot", "no_message") else 502
-            return JSONResponse({"ok": False, "code": r.get("code") or "engine", "error": r.get("error") or localefmt.chu("Bot không soạn được", "The bot could not draft a reply")},
-                                status_code=status)
+            return status, {"ok": False, "code": r.get("code") or "engine", "error": r.get("error") or localefmt.chu("Bot không soạn được", "The bot could not draft a reply")}
         if r.get("silent"):
-            return {"ok": True, "silent": True, "text": ""}
+            return 200, {"ok": True, "silent": True, "text": ""}
         if not send:
             # Kept as the chat's waiting draft (Chatbot v5), so it survives a reload and is sent or dropped through
             # /draft like a draft the bot wrote in "drafts" mode.
             conversations.save_draft(conv_id, r["text"], conversations.last_customer_message_id(conv_id), lenh)
-            return {"ok": True, "silent": False, "text": r["text"], "draft": True,
+            return 200, {"ok": True, "silent": False, "text": r["text"], "draft": True,
                     "conversation": _detail_with_state(conv_id)}
+        if progress:
+            await progress("send")
         ok, loi = await _gui_tin(c, r["text"], tieng_vong=True, reply_to=msgs[-1])
         if not ok:
             # Không gửi được thì trả chữ đã soạn để chủ dán vào ô nhập gửi tay, khỏi mất công soạn lại.
-            return JSONResponse({"ok": False, "code": "send_failed", "error": loi or localefmt.chu("không gửi được", "could not send"), "text": r["text"]},
-                                status_code=400)
+            return 400, {"ok": False, "code": "send_failed", "error": loi or localefmt.chu("không gửi được", "could not send"), "text": r["text"]}
         done = _DEPS.manual_done(c, msgs, r["text"], r["meta"]) if _DEPS.manual_done else {}
-        return {"ok": True, "silent": False, "text": r["text"], "taught": bool((done or {}).get("taught")),
+        return 200, {"ok": True, "silent": False, "text": r["text"], "taught": bool((done or {}).get("taught")),
                 "conversation": conversations.chi_tiet(conv_id)}
 
     def _detail_with_state(conv_id: int) -> Optional[dict]:
@@ -746,9 +1115,12 @@ def register(app, deps: ConversationsDeps):
         return {"ok": True, "conversation": _detail_with_state(conv_id)}
 
     @router.post("/conversations/{conv_id}/draft")
-    async def conversations_draft(conv_id: int, action: str = Form(...), text: str = Form("")):
+    async def conversations_draft(conv_id: int, action: str = Form(...), text: str = Form(""), learn: str = Form("")):
         """The A.I.'s waiting draft (Chatbot v5): `action=send` sends `text` (the owner may have edited it) as the bot's
-        reply and records it in the inbox as the bot's words; `action=discard` drops it. Both clear the stored draft."""
+        reply and records it in the inbox as the bot's words; `action=discard` drops it. Both clear the stored draft.
+
+        `learn=1` (the ticked "Bot học câu này", 2026-11-19): when the draft carried the owner's order or the owner
+        rewrote it, the sent reply joins the Agent's knowledge; the answer says `learned`."""
         c = conversations.chi_tiet(conv_id)
         if not c:
             return _404()
@@ -785,8 +1157,17 @@ def register(app, deps: ConversationsDeps):
                 "sender_type": "ai", "sender_name": "Bot", "message_type": "text", "text": txt,
                 "metadata": {"tu_uneti": True, "draft": True},
             })
+        learned = False
+        if str(learn).strip().lower() in ("1", "true", "on") and c.get("bot_id") and _DEPS.learn_owner:
+            dr = conversations.draft_of(c) or {}
+            try:
+                res = await asyncio.to_thread(_DEPS.learn_owner, c, msgs, txt, str(dr.get("instruction") or ""),
+                                              str(dr.get("text") or ""))
+                learned = bool((res or {}).get("learned"))
+            except Exception:      # noqa: BLE001 - the message went out; learning is extra
+                learned = False
         conversations.clear_draft(conv_id)
-        return {"ok": True, "conversation": _detail_with_state(conv_id)}
+        return {"ok": True, "learned": learned, "conversation": _detail_with_state(conv_id)}
 
     def _goc_media(c: dict) -> list:
         """Các thư mục được phép phát media của hội thoại này: inbox/ và attachments/ trong brain của bot trực nó, và
@@ -811,6 +1192,10 @@ def register(app, deps: ConversationsDeps):
             except Exception:      # noqa: BLE001
                 continue
             goc += [root / d for d in _THU_MUC_MEDIA]
+        try:
+            goc.append(_sent_dir(int(c.get("id") or 0)).resolve())
+        except Exception:      # noqa: BLE001
+            pass
         return goc
 
     @router.get("/conversations/{conv_id}/media")

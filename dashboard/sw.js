@@ -54,6 +54,18 @@ self.addEventListener("fetch", (event) => {
   })());
 });
 
+// Which chat a tab shows (push.js answers). null = no answer within 600 ms.
+function askSession(client) {
+  return new Promise((resolve) => {
+    let done = false;
+    const ch = new MessageChannel();
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    ch.port1.onmessage = (ev) => finish(String((ev.data && ev.data.session_id) || ""));
+    setTimeout(() => finish(null), 600);
+    try { client.postMessage({ type: "uneti-which-session" }, [ch.port2]); } catch (e) { finish(null); }
+  });
+}
+
 self.addEventListener("push", (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch (e) { d = { body: (event.data && event.data.text()) || "" }; }
@@ -65,7 +77,7 @@ self.addEventListener("push", (event) => {
     // tag: thông báo cùng tag thì cái mới ĐÈ cái cũ thay vì xếp chồng. Server đặt tag theo
     // id mẩu thư nên mỗi kết quả đúng một dòng, gửi lại không nhân đôi.
     tag: d.tag || "uneti",
-    data: { url: d.url || "/" },
+    data: { url: d.url || "/", nid: d.nid || "" },
     renotify: true,
   };
   event.waitUntil((async () => {
@@ -73,16 +85,37 @@ self.addEventListener("push", (event) => {
     // just ended). A device where UNETI AI is open and in front of them needs no notification: the answer is on screen.
     if (d.quiet_if_visible) {
       const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      if (list.some((c) => c.visibilityState === "visible" && c.focused)) return;
+      const front = list.filter((c) => c.visibilityState === "visible" && c.focused);
+      if (front.length) {
+        // session_id (2026-11-17): only a tab showing THAT chat counts as watching; another chat open on screen still
+        // gets the notice. A tab that does not answer (an older page) keeps the old rule: in front = watching.
+        if (!d.session_id) return;
+        const shown = await Promise.all(front.map(askSession));
+        if (shown.some((sid) => sid === null || sid === d.session_id)) return;
+      }
     }
     await self.registration.showNotification(title, opts);
   })());
+});
+
+// What the owner did with a push (owner, 2026-11-23): a tap or a swipe teaches UNETI AI which kinds are worth a buzz
+// (server/push_policy.py). Fire and forget: a lost report only means one data point less.
+function engage(notification, ev) {
+  const nid = notification && notification.data && notification.data.nid;
+  if (!nid) return Promise.resolve();
+  return fetch("/push/engage", { method: "POST", headers: { "Content-Type": "application/json" },
+                                 body: JSON.stringify({ nid: nid, ev: ev }) }).catch(() => {});
+}
+
+self.addEventListener("notificationclose", (event) => {
+  event.waitUntil(engage(event.notification, "close"));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || "/";
   event.waitUntil((async () => {
+    await engage(event.notification, "open");
     const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     // Đã mở UNETI AI ở đâu đó thì FOCUS đúng tab đó rồi nhắn cho nó mở mẩu thư, chứ đừng mở
     // thêm một tab thứ hai - người dùng sẽ có hai bản UNETI AI chạy song song, mỗi bản một

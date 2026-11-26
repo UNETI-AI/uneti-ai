@@ -8,6 +8,10 @@ the CLI at it (`CODEX_HOME`, `GROK_HOME`, `CLAUDE_CONFIG_DIR`). The CLI keeps an
 Rotation is sequential: the first account switched on, signed in and not resting runs; one out of quota rests
 (model_routing.mark_rest) and the next takes over; a rested account comes back first once its reset time passes.
 All accounts of a card are used before the next card in the usage order.
+Chat turns, background work, team turns and workflow steps all pick the account this way (team turns and workflow
+steps since 10/11/2026: before, they always ran on account 1, so a team kept answering "You've hit your weekly limit"
+while the card's other account had quota). The ChatGPT model list asks the same account (`current`, 23/11/2026), so the
+picker shows the models of the account that will answer.
 
 What an extra account does NOT carry (stated plainly in the guide): the plan usage meters, image generation and
 the HTTP-only ChatGPT paths (chat without tools, bots) still read account 1. ChatGPT Live calls DO rotate (06/11/2026):
@@ -47,6 +51,10 @@ _SHARED = {"codex": ("*.toml",), "grok": ("config.toml",), "claude": ("settings.
 # Claude keeps user-scope MCP servers (added through Claude Code's own MCP, `--scope user`) in `.claude.json` NEXT TO the
 # config folder, together with that login's account data. Only its `mcpServers` list is carried over (0.355.0).
 _MARK = ".uneti-signed-in"
+# 2026-11-22 (owner): an extra Claude account signs in with a long-lived token from `claude setup-token`, like account 1
+# (claude_auth.TOKEN), so its sign-in never runs out midway. The token lives in the account's own folder, encrypted, so
+# it goes with the folder when the account is removed.
+_CLAUDE_TOKEN = ".uneti-claude-token.json"
 
 
 def supported(provider: str) -> bool:
@@ -165,6 +173,57 @@ def mark_signed_in(provider: str, folder) -> None:
         pass
 
 
+def claude_token(folder) -> str:
+    """The long-lived token an extra Claude account signed in with, "" when it has none (or it cannot be read)."""
+    if not folder:
+        return ""
+    try:
+        d = json.loads((Path(folder) / _CLAUDE_TOKEN).read_text(encoding="utf-8")) or {}
+        import secrets_store
+        return str(secrets_store.decrypt(d.get("token") or "") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def save_claude_token(folder, token: str) -> bool:
+    """Keep an extra Claude account's token in its folder, encrypted, readable by this user only. True when saved."""
+    if not folder or not token:
+        return False
+    import secrets_store
+    f = Path(folder) / _CLAUDE_TOKEN
+    tmp = f.with_name(f.name + ".tmp")
+    try:
+        tmp.write_text(json.dumps({"token": secrets_store.encrypt(str(token).strip()), "at": int(time.time())}),
+                       encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, f)
+        return True
+    except OSError:
+        return False
+
+
+def claude_token_info(folder, now: float = None) -> dict:
+    """The card's view of an extra account's token (never the token): set, saved, expires, days left."""
+    tok = claude_token(folder)
+    if not tok:
+        return {}
+    try:
+        at = float((json.loads((Path(folder) / _CLAUDE_TOKEN).read_text(encoding="utf-8")) or {}).get("at") or 0)
+    except (OSError, ValueError, AttributeError):
+        at = 0.0
+    import claude_auth
+    out = {"token_set": True}
+    if at:
+        now = time.time() if now is None else now
+        exp = at + claude_auth.TOKEN_DAYS * 86400
+        out.update(token_expires_at=int(exp), token_days_left=claude_auth.token_days_left(exp, now),
+                   token_expired=exp <= now)
+    return out
+
+
 def signed_in(provider: str, account_id: str) -> bool:
     """Whether an account can run. Account 1 counts as signed in: its own card already says when it is not."""
     if account_id == MAIN:
@@ -187,6 +246,8 @@ def signed_in(provider: str, account_id: str) -> bool:
             return False
     if kind == "agy":
         return bool(agy_token_file(folder))
+    if claude_token(folder):
+        return True
     if (folder / ".credentials.json").exists():
         return True
     # Only macOS keeps the Claude token in the Keychain, where no file proves it; elsewhere a missing credentials
@@ -287,13 +348,73 @@ def remove_folder(provider: str, account_id: str) -> None:
         pass
 
 
+def identity(provider: str, account_id: str) -> dict:
+    """{'email', 'plan'} of an EXTRA account, as its own CLI recorded them in its folder; a value is "" when unknown.
+
+    The card's status line names the account a turn runs on now. It used to show account 1's e-mail and plan whatever
+    account was in use, so a card running on a Max account still read "Pro" (owner's video, 10/11/2026). Account 1 is
+    the card's own login, which the card already reads, so it gets {}. No CLI is started and nothing is guessed."""
+    out = {"email": "", "plan": ""}
+    if account_id == MAIN:
+        return {}
+    folder = home(provider, account_id, create=False)
+    if not folder or not folder.exists():
+        return out
+    try:
+        import plan_limits
+        kind = KIND[provider]
+        if kind == "claude":
+            # `.claude.json` holds the profile Claude Code fetched for this login (no token in it).
+            for f in plan_limits._file_claude_json(folder):
+                try:
+                    acc = (json.loads(f.read_text(encoding="utf-8")) or {}).get("oauthAccount") or {}
+                except (OSError, ValueError, AttributeError):
+                    continue
+                if isinstance(acc, dict) and acc.get("emailAddress"):
+                    out["email"] = str(acc["emailAddress"]).strip()[:120]
+                    break
+            out["plan"] = plan_limits.ten_goi_claude(folder, out["email"])
+        elif kind == "codex":
+            import openai_oauth
+            tok = (json.loads((folder / "auth.json").read_text(encoding="utf-8")) or {}).get("tokens") or {}
+            claims = openai_oauth._decode_jwt_claims(str(tok.get("id_token") or ""))
+            out["email"] = str(claims.get("email") or "").strip()[:120]
+            code = (claims.get("https://api.openai.com/auth") or {}).get("chatgpt_plan_type") or ""
+            out["plan"] = plan_limits.ten_goi(str(code), "codex")
+        elif kind == "grok":
+            import grok_cli
+            st = grok_cli.auth_status(home=folder)
+            out["email"] = str(st.get("account") or "").strip()[:120]
+            out["plan"] = plan_limits.ten_goi(str(st.get("plan") or ""), "grok")
+    except Exception as e:  # noqa: BLE001 - a missing name only shortens the status line
+        print(f"[plan accounts] identity {provider}: {type(e).__name__}: {e}", file=sys.stderr)
+    return out
+
+
 def view(m: dict, provider: str) -> list:
     """What the Models page draws for a plan card's account list."""
     out = []
     for a in accounts(m, provider):
-        out.append({"id": a["id"], "label": a["label"], "enabled": a["enabled"], "main": a["id"] == MAIN,
-                    "signed_in": signed_in(provider, a["id"]),
-                    "resting_until": model_routing.resting_until(provider, a["id"])})
+        row = {"id": a["id"], "label": a["label"], "enabled": a["enabled"], "main": a["id"] == MAIN,
+               "signed_in": signed_in(provider, a["id"]),
+               "resting_until": model_routing.resting_until(provider, a["id"])}
+        if row["signed_in"]:
+            row.update(identity(provider, a["id"]))
+        if KIND.get(provider) == "claude":
+            # The token's dates (2026-11-22): account 1's from the card's own token, an extra one's from its folder.
+            if a["id"] == MAIN:
+                try:
+                    import claude_auth
+                    if claude_auth.che_do() == claude_auth.TOKEN:
+                        ti = claude_auth.token_info()
+                        if ti.get("set") and ti.get("expires_at"):
+                            row.update(token_set=True, token_expires_at=ti["expires_at"],
+                                       token_days_left=ti.get("days_left", 0), token_expired=bool(ti.get("expired")))
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                row.update(claude_token_info(home(provider, a["id"], create=False)))
+        out.append(row)
     return out
 
 
@@ -314,13 +435,24 @@ def in_use(provider: str) -> bool:
     return True
 
 
+def current(m: dict, provider: str) -> str:
+    """The account a run on this provider uses now: MAIN when account 1 runs, when the card has no extra account, or
+    when no account can run (the turn then reports the provider's own error, as before).
+
+    `apply` points engines with it and the ChatGPT model list asks the same account (2026-11-23), so the picker always
+    shows the models of the account that will answer. Before, the list always came from account 1: with account 1
+    (Free) switched off and a Plus account on, the picker offered 3 models while the turns ran on the Plus account."""
+    if not in_use(provider) or not has_extra(m, provider):
+        return MAIN
+    acc = pick(m, provider) or fallback(m, provider)
+    return acc["id"] if acc else MAIN
+
+
 def apply(engine, provider: str, m: dict):
-    """Point one engine at the account that should run now. Returns the account id (MAIN when account 1 runs or
-    when no account can run, so the turn reports the provider's own error as before)."""
+    """Point one engine at the account that should run now. Returns the account id (see `current`)."""
     if engine is None or not in_use(provider):
         return MAIN
-    acc = (pick(m, provider) or fallback(m, provider)) if has_extra(m, provider) else None
-    aid = acc["id"] if acc else MAIN
+    aid = current(m, provider)
     use(engine, provider, aid)
     return aid
 
@@ -340,14 +472,70 @@ def use(engine, provider: str, account_id: str):
         engine.agy_home = str(folder) if folder else None
     else:
         _claude_use(engine, folder)
+        _claude_drop_foreign_thread(engine, folder)
     return engine
+
+
+_SID_CHARS = set("0123456789abcdefABCDEF-")
+
+
+def _claude_thread_in(folder: Path, session_id: str) -> bool:
+    """Whether a Claude config folder keeps the transcript of `session_id` (projects/<cwd>/<id>.jsonl)."""
+    try:
+        return any(Path(folder, "projects").glob(f"*/{session_id}.jsonl"))
+    except OSError:
+        return False
+
+
+def claude_thread_owner(session_id: str, folder=None):
+    """Which account folder keeps a Claude thread: `folder` itself when it does (None = account 1), another account's
+    folder when only that one does, or "" when no folder has it (left to Claude Code to report)."""
+    sid = str(session_id or "")
+    if not sid or len(sid) > 80 or not set(sid) <= _SID_CHARS:
+        return ""
+    here = Path(folder) if folder else default_home("anthropic-cli")
+    if _claude_thread_in(here, sid):
+        return here
+    others = [default_home("anthropic-cli")]
+    try:
+        others += [d / "claude" for d in root().iterdir() if d.is_dir()]
+    except OSError:
+        pass
+    for f in others:
+        if f != here and _claude_thread_in(f, sid):
+            return f
+    return ""
+
+
+def _claude_drop_foreign_thread(engine, folder) -> None:
+    """A chat moving to another Claude account must not resume the thread of the account it ran on before.
+
+    Claude Code keeps a thread in the config folder of the account that wrote it, so `--resume` from another account
+    finds nothing and exits 1 at once (owner's report, 07/11/2026: account 1 ran out, the chat moved to account 2 and
+    every turn died with "SDK engine: ProcessError: Command failed with exit code 1"). Dropping the id here sends the
+    turn down the usual "no thread" path, which primes the new thread from the saved history. Only dropped on positive
+    evidence: the transcript sits in another account's folder and not in this one."""
+    sid = getattr(engine, "session_id", None)
+    if not sid:
+        return
+    try:
+        owner = claude_thread_owner(sid, folder)
+        here = Path(folder) if folder else default_home("anthropic-cli")
+        if owner and owner != here:
+            engine.session_id = None
+            print(f"[plan accounts] claude: thread {str(sid)[:8]} belongs to another account, priming a new one",
+                  file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 - choosing an account must never stop a turn
+        print(f"[plan accounts] claude thread check: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _claude_use(engine, folder) -> None:
     """Claude runs through claude-agent-sdk; its options are built per run, so the account's folder is added to
     the environment the SDK hands the `claude` process. The engine file itself is pinned (improvement profile),
-    so this wraps the built options instead of editing it."""
+    so this wraps the built options instead of editing it. An extra account signed in with a long-lived token
+    (2026-11-22) gets that token, never account 1's."""
     engine.claude_config_dir = str(folder) if folder else None
+    engine.claude_account_token = claude_token(folder) if folder else ""
     # Wrapped once PER INSTANCE: background work copies the chat's engine (copy.copy) for a second account, and the
     # copy must build options from its own attributes, not through the original's closure.
     if getattr(engine, "_uneti_wrap_owner", None) is engine:
@@ -363,6 +551,13 @@ def _claude_use(engine, folder) -> None:
         if d and hasattr(o, "env"):
             env = dict(getattr(o, "env", None) or {}) or dict(os.environ)
             env["CLAUDE_CONFIG_DIR"] = d
+            # 2026-11-22: the CLI reads CLAUDE_CODE_OAUTH_TOKEN before its config folder, so account 1's long-lived
+            # token (claude_auth.TOKEN) would run every extra account on account 1's plan. An extra account's own
+            # token takes its place.
+            env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+            own = getattr(engine, "claude_account_token", "") or ""
+            if own:
+                env["CLAUDE_CODE_OAUTH_TOKEN"] = own
             o.env = env
         return o
 

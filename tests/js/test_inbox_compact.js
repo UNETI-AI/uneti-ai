@@ -81,11 +81,12 @@ check("sheet: survives the 5-second redraw, drawn again from _msheet", /'<div cl
 check("closing the chat on a phone also closes Info and the sheet", /_infoN = false; _msheet = false;/.test(fn("function dongThread() {")));
 
 // ---- 5. messages and composer ----
-const tin = fn("function veTin(t) {");
+const tin = fn("function renderMessage(t) {");
 check("who and when go under the bubble; a private chat's customer is not named again", tin.indexOf('class="ht-bubble"') < tin.indexOf('class="ht-msg-h"') &&
-  /if \(lop === "khach" && _conv && _conv\.chat_type !== "group"\) ai = "";/.test(tin));
+  /if \(side === "khach" && _conv && _conv\.chat_type !== "group"\) who = "";/.test(tin));
 const comp = fn("function veCompose(c) {");
-check("composer: one card; the draft sits on top of the box inside it", /'<div class="ib-cbox">' \+\s*\(draft && V \? V\.draftHtml/.test(comp) && /has-draft/.test(comp));
+check("composer: one card; the draft (or the 'A.I. is writing' box in its place) sits on top of the box inside it",
+  /'<div class="ib-cbox">' \+\s*\(writing && V \? V\.workingHtml\(aiWorkView\(\), ic\) : draft && V \? V\.draftHtml/.test(comp) && /has-draft/.test(comp));
 check("composer buttons keep a spoken label when a phone shows only their icons", /class="s-btn ht-send" aria-label="'/.test(comp) &&
   /'" aria-label="' \+ esc\(t\("ib\.ai_reply"\)\)/.test(comp));
 check("the box grows with what is typed", /ta\.style\.height = "auto"; ta\.style\.height = ta\.scrollHeight \+ "px";/.test(CV));
@@ -105,7 +106,10 @@ check("phones: no page title, icon-only tabs with the name kept for screen reade
   /\.ht-page \.ht-tab-t \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect\(0 0 0 0\);/.test(CSS));
 check("phones: an open chat takes the whole page", /\.ht-page:has\(\.ht-wrap\.thread-on\) \.ht-top \{ display: none; \}/.test(CSS) &&
   /\.cview\.cview-hoi-thoai:has\(\.ht-wrap\.thread-on\) \.cview-body \{ padding: 0; \}/.test(CSS));
-check("phones: one-row composer with round icon buttons, 16px text in the box and the bubbles", /\.ib-v5 \.ib-cin \{ flex-wrap: nowrap; \}/.test(CSS) &&
+// Owner, 22/11/2026: two rows on a phone, as in the main chat: the box alone on top, the round icons on the right below.
+check("phones: two-row composer (box on top, round icon buttons on the right below), 16px text in the box and the bubbles",
+  /\.ib-v5 \.ib-cin \{ flex-wrap: wrap; align-items: center; \}/.test(CSS) &&
+  /\.ib-v5 \.ib-cin textarea \{ flex-basis: 100%; font-size: 16px; \}/.test(CSS) && /\.ib-v5 \.ib-cin \.ib-mic \{ margin-left: auto; \}/.test(CSS) &&
   /\.ib-v5 \.ib-cin \.s-btn span, \.ib-v5 \.ib-cin \.s-btn-ghost span \{ display: none; \}/.test(CSS) && /\.ib-v5 \.ht-bubble \{ font-size: 16px; \}/.test(CSS));
 const sizes = [...CSS.matchAll(/font-size:\s*(\d+(?:\.\d+)?)px/g)].map((m) => +m[1]);
 check("no text under 11px", sizes.length > 20 && sizes.every((n) => n >= 11), sizes.filter((n) => n < 11).join(","));
@@ -115,8 +119,8 @@ const keys = ["ib.wq_you", "ib.wq_ai", "ib.wq_owner", "ib.wq_all", "ib.wq_you_d"
   "ib.mchip_aria", "ib.msheet_h", "ib.m_ai_d", "ib.m_draft_d", "ib.m_human_d", "ib.cin_ph_as", "ib.cin_ph_as_ai"];
 check("every new key is in vi and en, under 100 characters", keys.every((k) => VI[k] && EN[k] && VI[k].length <= 100 && EN[k].length <= 100),
   keys.filter((k) => !VI[k] || !EN[k]).join(","));
-check("Vietnamese writes A.I. with dots, English plain AI", keys.every((k) => !/(^|[^.A-Za-z])AI([^.A-Za-z]|$)/.test(VI[k]) && EN[k].indexOf("A.I.") < 0));
-check("the composer's A.I. button says what it does: it drafts, it does not send", VI["ib.ai_reply"] === "A.I. soạn" && EN["ib.ai_reply"] === "AI draft");
+check("Vietnamese writes A.I. with dots, English plain AI", keys.every((k) => !/(^|[^.A-Za-z])AI([^.A-Za-z]|$)/.test(VI[k].split("UNETI AI").join("")) && EN[k].indexOf("A.I.") < 0));
+check("the composer button says what it does: UNETI AI drafts, it does not send (owner 2026-11-19)", VI["ib.ai_reply"] === "UNETI AI soạn" && EN["ib.ai_reply"] === "UNETI AI draft");
 check("keys nothing uses any more are gone", ["ib.who_all", "ht.gui_ten_ban", "ib.f_btn"].every((k) => !(k in VI) && !(k in EN)));
 const dashes = [String.fromCharCode(0x2014), String.fromCharCode(0x2013)];
 check("no em or en dash in the new sheet, this test or the new strings", ![CSS, fs.readFileSync(__filename, "utf8"), ...keys.map((k) => VI[k] + EN[k])]

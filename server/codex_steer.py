@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import AsyncIterator, Dict, List, Optional
 
 import steer_inbox
+import turn_plan
 import turn_lane
 import warm_pool
 
@@ -395,7 +396,7 @@ def _args(cli, turn_key: Optional[str]) -> List[str]:
     _acct_home = getattr(cli, "codex_home", None)   # extra ChatGPT account (plan_accounts, 0.353.0)
     overrides = profile_overrides(cli.profile, Path(_acct_home) if _acct_home else cc._codex_home())
     args = [cli.cli_path]
-    for c in overrides + list(cli.extra_config or []):
+    for c in overrides + list(cli.extra_config or []) + cc.codex_windows_sandbox_config(cli.sandbox, _acct_home):
         args += ["-c", c]
     if turn_key:
         args += ["-c", turn_key]
@@ -463,7 +464,10 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     resume_requested = bool(cli.session_id)
     t_start = time.time()
     loop = asyncio.get_running_loop()
-    slot = warm_pool.POOL.take(warm_key, "codex", fp) if (warm_key and cli.session_id) else None
+    why: dict = {}
+    slot = warm_pool.POOL.take(warm_key, "codex", fp, why) if (warm_key and cli.session_id) else None
+    if slot is None and not why.get("cold"):
+        why["cold"] = "new_thread" if warm_key else "no_key"     # no thread to resume, or a lane that keeps none
     proc = rpc = None
     seen: list = []
     started = False
@@ -552,10 +556,11 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 raise Fallback(f"{type(e).__name__}: {e}")
         started = True
         cli.session_id = thread_id
-        yield {"type": "session", "session_id": thread_id, "warm": slot is not None}
+        yield {"type": "session", "session_id": thread_id, "warm": slot is not None,
+               **({} if slot is not None else {"cold": why.get("cold")})}
 
         IDLE = tran_watchdog("UNETI_CLAUDE_IDLE_TIMEOUT", "0")
-        TOOL_IDLE = tran_watchdog("UNETI_CLAUDE_TOOL_TIMEOUT", "3600")
+        TOOL_IDLE = tran_watchdog("UNETI_CLAUDE_TOOL_TIMEOUT", "0")
         last = time.monotonic()
         busy = 0
         final_text = ""
@@ -609,6 +614,11 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                     rc = proc.poll()
                     if rc is not None and rc >= 0 and rc != 0:
                         yield {"type": "error", "content": cc.codex_error_text(rc, rpc.stderr[-20:])}
+                    elif started:
+                        # 25/11/2026: gone before the turn ended, exit 0 or unknown: never an empty bubble.
+                        yield {"type": "error", "content": "Codex: " + (error_msg or localefmt.chu(
+                            "dừng giữa chừng, chưa trả lời và không báo lỗi",
+                            "stopped before answering and reported no error"))}
                 break
             last = time.monotonic()
             if not sandbox_broken and cc._SANDBOX_HONG.search(line):
@@ -652,6 +662,10 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             elif method == "item/completed":
                 it = p.get("item") or {}
                 t = it.get("type")
+                if t == "contextCompaction":
+                    # Codex summarised the thread: earlier tool results may be gone (tool_result_reuse).
+                    import tool_result_reuse
+                    tool_result_reuse.forget_current_turn()
                 if t == "agentMessage":
                     txt = engine_mod.strip_provider_markers(it.get("text") or "")
                     if txt.strip():
@@ -669,6 +683,11 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                     yield {"type": "tool_call", "name": cc._codex_tool_name(ei), "item": ei, "id": ei["id"]}
                 elif t and t not in _QUIET_TYPES:
                     yield {"type": "item", "item": exec_item(it)}
+            elif method == "turn/plan/updated":
+                # The plan Codex keeps for this turn (its update_plan tool): the chat draws it as a checklist.
+                pev = turn_plan.from_codex_notification(p)
+                if pev:
+                    yield pev
             elif method == "account/rateLimits/updated":
                 try:   # 0.329.0: the plan's 5-hour and weekly meters, for the composer ring
                     import plan_limits
@@ -693,7 +712,12 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 status = str(turn.get("status") or "")
                 done = True
                 settle_until = time.monotonic() + STEER_SETTLE_S
-                if status == "completed":
+                if status == "completed" and not messages and error_msg:
+                    # 25/11/2026: the turn "completed" with no answer after Codex reported an error (a model the plan
+                    # does not carry, a refused request). The error is the outcome, not an empty answer.
+                    yield {"type": "error", "content": "Codex: " + error_msg,
+                           "resume_failed": resume_requested and cc._looks_like_codex_resume_error(error_msg)}
+                elif status == "completed":
                     final_text = cc.codex_answer_text(messages)
                     if sandbox_broken:
                         final_text = ((final_text + "\n\n" if final_text else "")
@@ -759,10 +783,13 @@ def _recipe(cli, args: List[str], acct_home, thread_id: str):
     """How to reopen this process for a prewarm: same argv, same thread, resumed. The instructions live on the thread."""
     cwd, params = cli.cwd, {**_thread_params(cli), "threadId": thread_id, "excludeTurns": True}
     tag = str(getattr(cli, "tag", "") or "")
-    lane_arg = next((a for a in args if a.startswith("mcp_servers.uneti.http_headers.")), None)
+    import turn_context
+    # Match the turn header ONLY. The flattened hub profile also puts `...http_headers.Authorization=` (and
+    # `X-Uneti-Mode`, `X-Uneti-Vault`) in args, ahead of the turn key: matching the bare `http_headers.` prefix swapped
+    # the hub Bearer for the lane key, so every prewarmed process got 401 from /hub/mcp and ran without UNETI AI tools (#1220).
+    lane_arg = next((a for a in args if a.startswith(turn_context.CODEX_HEADER_KEY + "=")), None)
 
     async def _open() -> CodexHandle:
-        import turn_context
         lane = turn_lane.Lane() if lane_arg else None
         argv = [(f'{turn_context.CODEX_HEADER_KEY}="{lane.key}"' if (lane and a == lane_arg) else a) for a in args]
         proc = _spawn(argv, cwd, acct_home, tag)

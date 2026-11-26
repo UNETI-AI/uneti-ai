@@ -145,7 +145,7 @@ check("prompt nêu ToolSearch kèm tên đầy đủ đúng server in-process",
       "ToolSearch" in p_on and _full in p_on and _full == "mcp__" + "uneti-plugins" + "__uneti_goal")
 check("prompt vẫn nêu uneti_search_tools cho engine khác", "uneti_search_tools" in p_on)
 check("prompt nêu đủ ranh giới: làm luôn, uneti_task, uneti_schedule, uneti_goal",
-      all(x in p_on for x in ("làm luôn", "uneti_task", "uneti_schedule", "uneti_goal op=create")))
+      all(x in p_on for x in ("just do it", "uneti_task", "uneti_schedule", "uneti_goal op=create")))
 check("brain tắt: prompt không nhắc uneti_goal hay ToolSearch",
       "uneti_goal" not in p_off and _full not in p_off)
 

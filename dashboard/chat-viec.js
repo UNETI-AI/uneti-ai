@@ -41,6 +41,8 @@
     // 0.411.0: an hourglass, not a warning sign: a paused job is UNETI AI's to handle, not the owner's to fix.
     blocked: { ic: "hourglass", nhan: "viec.st_blocked" },
     hoi: { ic: "circle-help", nhan: "viec.st_hoi" },
+    // 2026-11-08: the acceptance check failed a finished job; the owner picks a button on the Tasks page.
+    kiem: { ic: "circle-alert", nhan: "viec.st_kiem" },
     failed: { ic: "circle-x", nhan: "viec.st_failed" },
     timeout: { ic: "hourglass", nhan: "viec.st_timeout" },
     cancelled: { ic: "circle-stop", nhan: "viec.st_cancelled" },
@@ -58,14 +60,17 @@
     try { v = JSON.parse(m[1]); } catch (e) { v = null; }
     if (!v || typeof v !== "object") return { clean: clean, viec: null };
     var st = String(v.status || "done");
+    var acc = v && v.acceptance_check ? String(v.acceptance_check).slice(0, 40) : "";
+    var card = {
+      kind: String(v.kind || "task"),
+      status: TRANG_THAI[st] ? st : "done",
+      title: String(v.title || "").slice(0, 200),
+      id: String(v.id || "")
+    };
+    if (acc) card.acceptance_check = acc;
     return {
       clean: clean,
-      viec: {
-        kind: String(v.kind || "task"),
-        status: TRANG_THAI[st] ? st : "done",
-        title: String(v.title || "").slice(0, 200),
-        id: String(v.id || "")
-      }
+      viec: card
     };
   }
 
@@ -84,11 +89,16 @@
   }
 
   function moTrang(trang) {
-    try { window.Alpine.store("nav").go(trang); } catch (err) { location.hash = "#" + trang; }
+    try { window.Alpine.store("nav").go(trang); } catch (err) { location.hash = "#p=" + trang; }
+  }
+
+  function isUnverified(card) {
+    return !!(card && (card.status === "done" || card.status === "review") && card.acceptance_check === "unverified");
   }
 
   // Nhan theo LOAI truoc ("viec.loop_done": "Vong lap vua chay"), khong co thi nhan chung.
   function nhanCua(viec) {
+    if (isUnverified(viec)) return tw("viec.st_unverified");
     var rieng = "viec." + viec.kind + "_" + viec.status;
     var chu = tw(rieng);
     if (chu && chu !== rieng) return chu;
@@ -96,6 +106,7 @@
   }
 
   function iconCua(viec) {
+    if (isUnverified(viec)) return "triangle-alert";
     if (viec.kind === "reminder" && viec.status === "done") return "alarm-clock";
     return (TRANG_THAI[viec.status] || TRANG_THAI.done).ic;
   }
@@ -167,6 +178,7 @@
     }
     msgEl.classList.add("msg-viec");
     msgEl.classList.add("viec-" + viec.status);
+    if (isUnverified(viec)) msgEl.classList.add("viec-unverified");
     var bubble = msgEl.querySelector(".bubble");
     if (bubble && bubble.insertAdjacentHTML) bubble.insertAdjacentHTML("afterbegin", dauThe(viec));
     if (viec.status === "hoi" && viec.id && bubble && bubble.insertAdjacentHTML) {

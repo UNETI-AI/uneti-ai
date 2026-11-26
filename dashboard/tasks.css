@@ -153,6 +153,8 @@
 .nv-sec2 { border-top: 1px solid var(--hairline); padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .nv-cap { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text3); }
 .nv-res { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.nv-left { margin: 0; padding-left: 1.2em; line-height: 1.5; overflow-wrap: anywhere; }
+.nv-left li + li { margin-top: 4px; }
 .nv-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .nv-acts.end { justify-content: flex-end; }
 .nv-kv { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
@@ -674,6 +676,12 @@ button.nv-hs-t:active { transform: scale(.97); }
 .nv-item, .nv-rrow { background: var(--surface-1); border: 1px solid var(--hairline); border-radius: 12px; margin-bottom: 6px; }
 :root[data-theme="light"] .nv-item, :root[data-theme="light"] .nv-rrow { background: #fff; box-shadow: 0 1px 2px rgba(76, 58, 38, .05); }
 .nv-item .nv-row { border-radius: 11px; }
+/* 2026-11-13: a card outside the screen is not styled, laid out or painted until it comes near it. A list of 170
+   tasks shows about a dozen at a time; the browser used to work out all of them on every draw. The size it assumes for
+   a card it has not drawn yet is a typical one-line card, then the real size once seen (auto), so the scrollbar does
+   not jump. Paint is clipped to the card, so the keyboard focus ring of the row is drawn inside it. */
+.nv-item { content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.nv-item .nv-row:focus-visible { outline-offset: -2px; }
 .nv-item .nv-row:hover, .nv-item .nv-row.sel { background: var(--surface-1); }
 .nv-item.done { background: transparent; box-shadow: none; }
 .nv-item.imp { border-color: var(--accent-line); }

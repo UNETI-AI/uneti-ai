@@ -38,6 +38,7 @@ import uuid
 from pathlib import Path
 
 from config import STATE_DIR
+from notice_text import plain_links  # a title keeps a markdown link's words only (22/11/2026)
 
 STORE = STATE_DIR / "inbox.json"
 
@@ -58,6 +59,7 @@ KINDS = ("answer", "report", "system")
 # Tiêu đề cắt ngắn cho vừa một dòng thẻ; thân thư cắt cho vừa cái xem trước.
 MAX_TITLE = 120
 MAX_BODY = 600
+MAX_SUMMARY = 160
 
 
 def _load() -> dict:
@@ -90,7 +92,7 @@ def _save(d: dict) -> None:
         print(f"[inbox] ghi {STORE.name} lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
 
-def _tieu_de(text: str) -> str:
+def _title_from_text(text: str) -> str:
     """Rút tiêu đề từ chính nội dung: dòng đầu CÓ CHỮ, bỏ dấu markdown.
 
     Người gọi (`_notify_owner`) chỉ có một khối văn bản, không có trường tiêu đề riêng.
@@ -106,17 +108,25 @@ def _tieu_de(text: str) -> str:
         s = dong.strip().lstrip("#*->•").strip()
         # Chỉ gỡ KÝ HIỆU nhấn (đậm, nghiêng dạng __, mã inline), không đụng dấu câu: một
         # tiêu đề mất dấu hai chấm hay dấu ngoặc thì đọc còn khó hơn là thừa hai ngôi sao.
-        s = re.sub(r"\*\*|__|`", "", s).strip()
+        s = plain_links(re.sub(r"\*\*|__|`", "", s)).strip()
         if s:
             return s[:MAX_TITLE]
     import localefmt
     return localefmt.chu("UNETI AI vừa gửi một tin", "UNETI AI just sent a message")
 
 
+def _same_line(a: str, b: str) -> bool:
+    """True when two lines say the same thing once punctuation, marks, spaces and case are ignored, or one is the
+    start of the other (a title cut at MAX_TITLE). Owner, 2026-11-19: such a summary is not shown under its title."""
+    fa = "".join(ch for ch in str(a or "").lower() if ch.isalnum())
+    fb = "".join(ch for ch in str(b or "").lower() if ch.isalnum())
+    return bool(fa and fb) and (fa.startswith(fb) or fb.startswith(fa))
+
+
 def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "",
         source: str = "", label: str = "", title: str = "", read: bool = False,
         channel: str = "", dedup: str = "", routing: str = "", group: str = "", level: str = "", sig: str = "",
-        filtered: bool = False, why: str = "") -> dict:
+        filtered: bool = False, why: str = "", summary: str = "", hidden: bool = False) -> dict:
     """Bỏ MỘT mẩu thư vào hòm. Trả về thư vừa tạo.
 
     `text` là nguyên văn nội dung đã gửi cho người dùng; hòm thư chỉ giữ bản cắt ngắn để
@@ -132,7 +142,7 @@ def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "
     item = {
         "id": uuid.uuid4().hex[:12],
         "kind": kind if kind in KINDS else "answer",
-        "title": (str(title).strip()[:MAX_TITLE] or _tieu_de(text)) if title else _tieu_de(text),
+        "title": (plain_links(title).strip()[:MAX_TITLE] or _title_from_text(text)) if title else _title_from_text(text),
         "body": str(text or "").strip()[:MAX_BODY],
         "ts": time.time(),
         "read": bool(read),
@@ -151,6 +161,16 @@ def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "
     # same key; the first item stands and the caller learns it was a repeat (`duplicate`), so no channel rings twice.
     # `routing` (0.186.0): why the report could not be delivered to a chat ("no_target": no chat and no source brain),
     # kept so the owner sees it in the bell instead of UNETI AI guessing a recipient.
+    # 2026-11-19: one plain line under the title (the run's own UNETI_NOTIFY line, or the first reporting line of the
+    # text). The card shows it instead of the raw start of the text, which often repeated the title word for word.
+    summary = " ".join(str(summary or "").split())[:MAX_SUMMARY]
+    if summary and not _same_line(summary, item["title"]):
+        item["summary"] = summary
+    # 2026-11-19 (owner): an answer that sits in a chat with its own unread dot is not shown in the bell. It is still
+    # filed, hidden and read, so its `dedup` key keeps a retried report from being posted twice.
+    if hidden:
+        item["hidden"] = True
+        item["read"] = True
     if dedup:
         item["dedup"] = str(dedup)[:200]
     if routing:
@@ -191,10 +211,11 @@ def add(text: str, *, kind: str = "answer", session_id: str = "", brain: str = "
     return item
 
 
-def danh_sach(limit: int = 50) -> list:
-    """Thư MỚI NHẤT trước. `limit` chặn trên để panel không phải tải cả trăm mẩu."""
+def danh_sach(limit: int = 50, include_hidden: bool = False) -> list:
+    """Thư MỚI NHẤT trước. `limit` chặn trên để panel không phải tải cả trăm mẩu. Hidden items (answers shown by a chat's
+    own red dot, 2026-11-19) are left out unless `include_hidden`."""
     with _LOCK:
-        items = list(_load().get("items") or [])
+        items = [x for x in (_load().get("items") or []) if include_hidden or not x.get("hidden")]
     items.sort(key=lambda x: float(x.get("ts") or 0), reverse=True)
     return items[:max(1, int(limit or 50))]
 
@@ -245,6 +266,24 @@ def doc_theo_phien(session_id: str) -> int:
         n = 0
         for it in d.get("items") or []:
             if not it.get("read") and str(it.get("session_id")) == sid:
+                it["read"] = True
+                n += 1
+        if n:
+            _save(d)
+        return n
+
+
+def read_by_dedup(key: str) -> int:
+    """Mark read the notices filed under `key` (18/11/2026: a team approval request the owner already answered, so the
+    bell stops asking). Returns how many changed."""
+    key = str(key or "").strip()[:200]
+    if not key:
+        return 0
+    with _LOCK:
+        d = _load()
+        n = 0
+        for it in d.get("items") or []:
+            if not it.get("read") and it.get("dedup") == key:
                 it["read"] = True
                 n += 1
         if n:

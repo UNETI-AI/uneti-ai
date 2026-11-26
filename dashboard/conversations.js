@@ -63,12 +63,16 @@
   var _host = null, _timer = null, _tab = "inbox";
   var _items = [], _stats = {}, _dauVet = "";
   var _kenhLoc = "", _botLoc = "", _q = "";
+  var _files = {};                      // conversation id -> images or files picked with + and not sent yet (2026-11-24)
+  var MAX_FILE = 25 * 1024 * 1024;      // the server's limit (routes/conversations.py MAX_SENT_FILE)
   var _privFor = 0;                     // id of the comment thread whose composer is set to "Message privately" (0.446.0)
   // The mic of the reply box (owner, 2026-11-05: "thêm nút chép lời để nói bằng giọng nói rồi chép lại, khỏi phải gõ").
   // dictate.js does the listening; the state lives here because the 5-second redraw rebuilds the box.
   var _dict = null, _dictState = "idle", _dictBase = "", _dictHeard = "", _dictConv = 0, _dictSend = false;
   var _statusLoc = "", _typeLoc = "";   // bộ lọc (0.65.3), lưu ở trình duyệt qua UnetiConvFilters
-  var _contactLoc = "";     // 2026-10-25: "1" = only chats where the customer left a phone number or email
+  // The quick row (owner, 2026-11-24): messages or comment threads ("" = both), chats with a phone number only, and the
+  // server's numbers for them (quick_counts), null before the first answer.
+  var _kind = "", _phone = "", _quick = null;
   // Chatbot v5 (2026-10-28, docs/dev/2026-10-chatbot-v5-spec.md): who is handling the chat (the quick filters), the ticked
   // channel accounts (the channel picker) and tags any/none (the Filter menu). Saved with the rest by UnetiConvFilters.
   var _who = "you", _accs = [], _tagsAny = [], _tagsNone = [], _whoCounts = null;
@@ -80,7 +84,12 @@
   var _info = (function () { try { return localStorage.getItem(INFO_KEY) === "1"; } catch (e) { return false; } })();
   var _msheet = false;      // the phone's "who replies" sheet is open
   var _aiBusy = "";         // "ask" | "redo" | "send" | "now" while the A.I. writes or a draft goes out
+  // While the A.I. writes ("ask" / "redo"): the stage the server last reported, when it started, the order it got, and
+  // the one-second ticker that keeps the seconds and the stage line moving without redrawing the thread.
+  var _aiWork = null;       // {stage, start, order, conv}
+  var _aiTick = null;
   var _draftEdit = null;    // {ts, text}: the owner's edits to the waiting draft, kept across the 5-second redraws
+  var _draftLearn = null;   // {ts, on}: the owner's "Bot học câu này" tick on the waiting draft, kept the same way
   var _noteEdit = null;     // {id, text}: the note being typed in the Info panel, same reason
   var _toastT = null;
   var _tags = [];           // the owner's inbox tags [{id, name, color, count}], from the list endpoint
@@ -89,6 +98,9 @@
   var _chon = null;         // id hội thoại đang mở
   var _msgs = [], _conv = null, _dauVetTin = "", _silence = null;   // _silence: vì sao bot im ở tin khách cuối
   var _running = false;     // bot của cuộc chat đang mở có đang chạy không (server cấp)
+  // Pinned messages of the open chat (2026-11-24, pin-bar.js): the list from the server (first = the bar's), whether
+  // the whole list is open, whose "..." menu is open, and the fingerprint of what the bar last drew.
+  var _pins = [], _pinsOpen = false, _pinMenu = "", _pinSig = null;
   var _soTrang = 1, _conDS = false, _dangTaiDS = false;   // phân trang danh sách: số trang đã tải, còn trang sau không
   var _conCu = false, _dangTaiCu = false, _vetMeta = "";   // khung tin: còn tin cũ không, đang tải tin cũ, chữ ký phần đầu khung
   var _actNote = null;      // {text, err}: dòng nói kết quả của lần bấm gần nhất, sống qua các lần vẽ lại khung
@@ -104,7 +116,9 @@
   var _cho = null;          // bộ lọc / tab chờ áp khi trang mở từ nơi khác (nút trên thẻ bot)
   var _dangGui = false;
 
-  var ic = function (n) { return window.ic ? window.ic(n) : ""; };
+  // Options pass through ({cls: "ic-spin"}): before 2026-11-18 they were dropped, so every "loader" here stood still.
+  var ic = function (n, o) { return window.ic ? window.ic(n, o) : ""; };
+  var spin = function () { return ic("loader", { cls: "ic-spin" }); };
   var LOC = function () { return (window.UnetiI18n && UnetiI18n.locale()) || "vi-VN"; };
 
   function esc(s) {
@@ -172,6 +186,25 @@
     return x.indexOf("cmt:") === 0 ? "fbc" : x.indexOf("igc:") === 0 ? "igc" : x.indexOf("ig:") === 0 ? "ig" : "";
   }
   function isComment(c) { var k = chatKind(c); return k === "fbc" || k === "igc" || k === "thc"; }
+  // The post a comment thread sits under (2026-11-24, as Pancake shows it): a card under the head with the post's
+  // picture and first words, opening the post on Facebook or Instagram. The server keeps it in `metadata.post`.
+  function postCardHtml(c) {
+    var p = isComment(c) && c.metadata && c.metadata.post;
+    if (!p || !(p.url || p.text || p.image)) return "";
+    var url = /^https:\/\//.test(String(p.url || "")) ? String(p.url) : "";
+    var img = /^https:\/\//.test(String(p.image || "")) ? String(p.image) : "";
+    var inner =
+      '<span class="ib-post-img">' + ic("file-text") + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "") + '</span>' +
+      '<span class="ib-post-t"><small>' + esc(window.t("ht.post_under")) + '</small>' +
+        '<span class="ib-post-x">' + esc(p.text || window.t("ht.post_open")) + '</span></span>' +
+      (url ? '<span class="ib-post-go">' + ic("external-link") + '</span>' : "");
+    return url
+      ? '<a class="ib-post" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(window.t("ht.post_open")) + '">' + inner + '</a>'
+      : '<div class="ib-post">' + inner + '</div>';
+  }
+  // Only a private direct-message chat has one customer, so only it has a customer profile. The server says which
+  // (`profile_chat`, see conversations.is_profile_chat): a group and a comment thread do not.
+  function hasProfile(c) { return !!(c && c.profile_chat); }
   // Only Facebook and Instagram comments can be answered privately (Meta's Private Replies); Threads cannot.
   function canPrivate(c) { var k = chatKind(c); return k === "fbc" || k === "igc"; }
   function isInstagram(c) { var k = chatKind(c); return k === "ig" || k === "igc"; }
@@ -313,7 +346,7 @@
   // The "needs you" counts without drawing the list (Channels tab badges, after a change there).
   async function whoCounts() {
     try {
-      var d = await api("/conversations?limit=1");
+      var d = await api("/conversations?limit=1" + brainParam());
       if (d.who_counts) _whoCounts = d.who_counts;
     } catch (e) { /* keep the last counts */ }
   }
@@ -348,15 +381,15 @@
       // saved filters are put aside so they cannot hide the chat the owner wants to see.
       _botLoc = _cho.bot_id || ""; _kenhLoc = _cho.channel || "";
       _accs = _cho.account_key ? [_cho.account_key] : [];
-      _who = ""; _statusLoc = ""; _typeLoc = ""; _tagsAny = []; _tagsNone = []; _contactLoc = ""; _q = "";
-      _when = null; _lastBy = ""; _pinned = "";
+      _who = ""; _statusLoc = ""; _typeLoc = ""; _tagsAny = []; _tagsNone = []; _q = "";
+      _when = null; _lastBy = ""; _pinned = ""; _kind = ""; _phone = "";
       _cho = null;
       saveFilters();
     } else if (F) {
       var saved = F.load();
-      _botLoc = saved.bot; _statusLoc = saved.status; _typeLoc = saved.type; _kenhLoc = saved.channel; _contactLoc = saved.contact;
+      _botLoc = saved.bot; _statusLoc = saved.status; _typeLoc = saved.type; _kenhLoc = saved.channel;
       _who = saved.who; _accs = saved.accs; _tagsAny = saved.tagsAny; _tagsNone = saved.tagsNone;
-      _when = saved.when; _lastBy = saved.lastBy; _pinned = saved.pinned;
+      _when = saved.when; _lastBy = saved.lastBy; _pinned = saved.pinned; _kind = saved.kind; _phone = saved.phone;
     }
     _pick = false; _fm = false; _wm = false;
     body.innerHTML =
@@ -376,6 +409,8 @@
                   esc(window.t("ib.quick_aria")) + '"></button>' +
                 '<button type="button" class="ib-picker" aria-haspopup="dialog" aria-expanded="false"></button>' +
               '</div>' +
+              // The quick row (owner, 2026-11-24): All / Messages / Comments, and Has phone.
+              '<div class="ib-krow"></div>' +
               '<div class="ib-activef"></div>' +
               '<div class="ib-pop ib-wm" role="menu" aria-label="' + esc(window.t("ib.quick_aria")) + '" hidden></div>' +
               '<div class="ib-pop ib-pk" role="dialog" aria-label="' + esc(window.t("ib.pk_aria")) + '" hidden></div>' +
@@ -407,6 +442,14 @@
       onFilterChange();
       focusOpener(".ib-whobtn");
     };
+    body.querySelector(".ib-krow").onclick = function (e) {
+      var b = e.target.closest && e.target.closest("button");
+      if (!b) return;
+      if (b.classList.contains("ib-kphone")) _phone = _phone ? "" : "1";
+      else if (b.dataset.kind != null) _kind = b.dataset.kind;
+      else return;
+      onFilterChange();     // paintHead redraws the row and gives the focus back to the button pressed
+    };
     body.querySelector(".ib-activef").onclick = function (e) {
       var b = e.target.closest && e.target.closest("button[data-k]");
       if (!b) return;
@@ -422,19 +465,28 @@
     attachListResize(body);
     watchPopOutside();
     paintHead();
-    taiTK(false).catch(function () {}).then(function () { paintHead(); tai(); if (_chon) taiTin(false); });
+    // The accounts and the list are asked at the same time (owner, 2026-11-07: the page loaded slowly). The list waits
+    // for the accounts only before it is drawn, since its rows and head name the accounts.
+    var tk = taiTK(false).catch(function () {}).then(function () { paintHead(); });
+    tai(false, tk);
+    if (_chon) taiTin(false, false, tk);
   }
 
   function filterState() {
-    return { bot: _botLoc, status: _statusLoc, type: _typeLoc, channel: _kenhLoc, contact: _contactLoc,
-             who: _who, accs: _accs, tagsAny: _tagsAny, tagsNone: _tagsNone, when: _when, lastBy: _lastBy, pinned: _pinned };
+    return { bot: _botLoc, status: _statusLoc, type: _typeLoc, channel: _kenhLoc,
+             who: _who, accs: _accs, tagsAny: _tagsAny, tagsNone: _tagsNone, when: _when, lastBy: _lastBy, pinned: _pinned,
+             kind: _kind, phone: _phone };
   }
   function saveFilters() { if (window.UnetiConvFilters) window.UnetiConvFilters.save(filterState()); }
   function onFilterChange() { saveFilters(); paintHead(); tai(); }
 
+  // #1243: the list is the open brain's, like the Channels tab: chats of a Page moved to another brain leave it. The
+  // Channels tab's "every brain" switch shows them all again.
+  function brainParam() { return _tkMoiBrain ? "" : "&brain=" + encodeURIComponent(brain()); }
   function urlDanhSach(limit, offset) {
     return "/conversations?limit=" + limit + (offset ? "&offset=" + offset : "") +
-      "&q=" + encodeURIComponent(_q) + (window.UnetiConvFilters ? window.UnetiConvFilters.query(filterState()) : "");
+      "&q=" + encodeURIComponent(_q) + brainParam() +
+      (window.UnetiConvFilters ? window.UnetiConvFilters.query(filterState()) : "");
   }
 
   // The channel accounts the picker offers: the ones of the open brain (`/channels/accounts`), each with its key.
@@ -442,7 +494,8 @@
   function youByAcc() { return (_whoCounts && _whoCounts.you_by_account) || {}; }
   function logoPick(ch) { return logoKenh(ch, "20px"); }
 
-  // The head of the list: picker summary, quick filters with counts, chips for the active filters, the Filter count.
+  // The head of the list: picker summary, quick filters with counts, the quick row, chips for the active filters, the
+  // Filter count.
   function paintHead() {
     var V = window.UnetiInboxV5, F = window.UnetiConvFilters;
     if (!_host || !V) return;
@@ -464,6 +517,17 @@
       var wh = V.whoButtonHtml(_who, _whoCounts, ic);
       if (wb.dataset.sig !== wh) { wb.innerHTML = wh; wb.dataset.sig = wh; }
       wb.classList.toggle("w-you", _who === "you");
+    }
+    var kr = _host.querySelector(".ib-krow");
+    if (kr) {
+      // Redrawn only when it changed (the 5-second refresh brings new numbers); a button that had the focus keeps it.
+      var kh = V.quickRowHtml(filterState(), _quick, ic);
+      if (kr.dataset.sig !== kh) {
+        var ae = document.activeElement, back = ae && kr.contains(ae) ? (ae.classList.contains("ib-kphone") ? ".ib-kphone" :
+          '.ib-kopt[data-kind="' + (ae.dataset.kind || "") + '"]') : "";
+        kr.innerHTML = kh; kr.dataset.sig = kh;
+        if (back) focusOpener(back);
+      }
     }
     var st = filterState();
     var chips = V.activeChips(st, _tags, _botList);
@@ -488,7 +552,6 @@
     else if (k === "type") _typeLoc = "";
     else if (k === "bot") _botLoc = "";
     else if (k === "status") _statusLoc = "";
-    else if (k === "contact") _contactLoc = "";
     else if (k === "channel") _kenhLoc = "";
     else if (k === "when") _when = null;
     else if (k === "lastBy") _lastBy = "";
@@ -577,14 +640,13 @@
     } else if (t.name === "ib-type") _typeLoc = t.dataset.v;
     else if (t.name === "ib-bot") _botLoc = t.dataset.v;
     else if (t.name === "ib-st") _statusLoc = t.dataset.v;
-    else if (t.classList.contains("ib-fm-contact")) _contactLoc = t.checked ? "1" : "";
     else if (t.classList.contains("ib-fm-pinned")) _pinned = t.checked ? "1" : "";
     else if (t.name === "ib-time") _when = t.dataset.v ? { preset: t.dataset.v } : null;
     else if (t.name === "ib-last") _lastBy = t.dataset.v;
     else return;
     onFilterChange();
     var sel = t.dataset.tag != null ? 'input[data-tag="' + t.dataset.tag + '"]' : t.name ? 'input[name="' + t.name + '"][data-v="' + t.dataset.v + '"]'
-      : t.classList.contains("ib-fm-pinned") ? ".ib-fm-pinned" : ".ib-fm-contact";
+      : ".ib-fm-pinned";
     paintPops();
     var again = _host && _host.querySelector(".ib-fm " + sel);
     if (again) again.focus();
@@ -607,9 +669,11 @@
     } else if (b.classList.contains("ib-fm-done")) { setPop(""); focusOpener(".ib-fbtn"); }
   }
 
-  // "Clear" in the Filter menu, and the same button on an empty list the filters emptied.
-  function clearMenuFilters() {
-    _tagsAny = []; _tagsNone = []; _typeLoc = _botLoc = _statusLoc = _contactLoc = _lastBy = _pinned = ""; _when = null;
+  // "Clear" in the Filter menu, and the same button on an empty list the filters emptied (`quick`: that one also resets
+  // the quick row, which can empty the list as well).
+  function clearMenuFilters(quick) {
+    _tagsAny = []; _tagsNone = []; _typeLoc = _botLoc = _statusLoc = _lastBy = _pinned = ""; _when = null;
+    if (quick === true) { _kind = ""; _phone = ""; }
     onFilterChange();
   }
 
@@ -677,7 +741,8 @@
 
   // `im` = nhịp tự động: không xoá danh sách đang hiện, mạng hỏng một nhịp thì giữ màn hình cũ.
   // Không phải nhịp (mở trang, đổi bộ lọc, gõ tìm) thì về trang đầu; nhịp thì hỏi lại đúng số dòng người dùng đã tải (tối đa MAX_DONG_NHIP).
-  async function tai(im) {
+  // `cho` (optional): a promise to wait for after the answer and before drawing, so the list can be asked in parallel.
+  async function tai(im, cho) {
     var box = _host && _host.querySelector(".ht-list");
     if (!box) return;
     if (!im) { _soTrang = 1; box.scrollTop = 0; }
@@ -687,10 +752,11 @@
     if (!im) veSdt(null, laSdt(hoi));
     try {
       var d = await api(url);
+      if (cho) await cho;
       // Hỏi Zalo một số có thể mất vài giây: người dùng đã gõ tiếp thì kết quả này cũ, không được đè lên kết quả mới hơn.
       if (hoi !== _q) return;
       if (!im || d.phone_lookup) veSdt(d.phone_lookup, false);
-      var dau = d.items || [];
+      var dau = (d.items || []).filter(function (it) { return !_gone[it.id]; });
       var duoi = im ? _items.slice(soDong) : [];       // phần đã tải sâu hơn nhịp hỏi: giữ nguyên
       _items = dau.concat(duoi);
       if (!duoi.length) _conDS = dau.length >= soDong;
@@ -698,9 +764,10 @@
       _facets = d.facets || null;
       _botList = d.bots || [];
       if (d.who_counts) _whoCounts = d.who_counts;
+      if (d.quick_counts) _quick = d.quick_counts;
       if (d.tags) _tags = d.tags;
       if (d.channels) _kenhDS = d.channels;
-      var vet = JSON.stringify([_items, _stats, _facets, _botList, _conDS, _tags, _whoCounts]);
+      var vet = JSON.stringify([_items, _stats, _facets, _botList, _conDS, _tags, _whoCounts, _quick]);
       if (im && vet === _dauVet) return;
       _dauVet = vet;
     } catch (e) {
@@ -764,8 +831,8 @@
       _rowIds = null;
       closeRowMenu(false);
       var coNguon = _tk.some(function (a) { return a.ghi; });
-      var loc = !!(_q || _kenhLoc || _botLoc || _accs.length || _statusLoc || _typeLoc || _tagsAny.length || _tagsNone.length || _contactLoc ||
-        _when || _lastBy || _pinned);
+      var loc = !!(_q || _kenhLoc || _botLoc || _accs.length || _statusLoc || _typeLoc || _tagsAny.length || _tagsNone.length ||
+        _when || _lastBy || _pinned || _kind || _phone);
       // Only the quick "who" filter hides everything (no chat needs you right now): say it kindly, one tap shows them all.
       if (_who && !loc && (_whoCounts ? ["you", "ai", "owner", "log"].some(function (w) { return _whoCounts[w]; }) : coNguon)) {
         box.innerHTML = '<div class="ht-empty">' + ic(_who === "you" ? "circle-check" : "messages-square") +
@@ -774,8 +841,8 @@
         box.querySelector(".ib-see-all").onclick = function () { _who = ""; onFilterChange(); };
         return;
       }
-      // The Filter menu emptied the list: one tap clears it, rather than pointing at channels.
-      var menuLoc = window.UnetiConvFilters.activeCount(Object.assign(filterState(), { channel: "" })) > 0;
+      // The Filter menu or the quick row emptied the list: one tap clears them, rather than pointing at channels.
+      var menuLoc = window.UnetiConvFilters.activeCount(Object.assign(filterState(), { channel: "" })) > 0 || !!(_kind || _phone);
       box.innerHTML = '<div class="ht-empty">' + ic("messages-square") +
         '<b>' + esc(loc || _who ? window.t("ht.khong_khop") : window.t("ht.chua_co")) +
           (!coNguon && !menuLoc ? infoBtn() : "") + '</b>' +
@@ -787,7 +854,7 @@
       var nut = box.querySelector(".ht-mo-kenh");
       if (nut) nut.onclick = function () { chonTab("kenh"); };
       var bo = box.querySelector(".ib-empty-clear");
-      if (bo) bo.onclick = clearMenuFilters;
+      if (bo) bo.onclick = function () { clearMenuFilters(true); };
       return;
     }
     var F = window.UnetiConvFilters;
@@ -1077,6 +1144,8 @@
     if (act === "copy") return menuCopy(id);
     if (act === "profile") { closeRowMenu(false); return showProfile(id); }
     if (act === "block") return menuBlock(id);
+    if (act === "unblock") return menuUnblock(id);
+    if (act === "leave") return menuLeave(id);
     if (act === "delete") return menuDelete(id);
     runRowAction(id, act);
   }
@@ -1124,10 +1193,20 @@
   // ---- View profile, Block, Delete (0.447.0) ----
   function convName(c) { return (c && (c.title || c.customer_name || c.external_chat_id)) || ""; }
 
+  // The row in the list and the open chat are two objects: a Block, Unblock or Leave run from either place (the "..."
+  // menu or Info) is copied onto the other, and the open chat redraws its header and Info at once.
+  function syncOpen(id, c) {
+    if (!_conv || _conv.id !== id) return;
+    if (_conv !== c) { _conv.metadata = c.metadata; _conv.mode = c.mode; _conv.hidden = c.hidden; }
+    boCache(id);
+    _dauVetTin = "";
+    veThread();
+  }
+
   async function showProfile(id) {
     var c = rmItem(id) || (_conv && _conv.id === id ? _conv : null) || { id: id };
     var box = el('<div class="ht-modal"><div class="ht-form ht-prof" role="dialog" aria-label="' + esc(window.t("ht.rm_profile")) + '">' +
-      '<div class="ht-prof-body">' + ic("loader") + ' ' + esc(window.t("ht.prof_loading")) + '</div>' +
+      '<div class="ht-prof-body">' + spin() + ' ' + esc(window.t("ht.prof_loading")) + '</div>' +
       '<div class="ht-form-acts"><button class="s-btn-ghost ht-close" type="button">' + esc(window.t("common.close")) + '</button></div>' +
       '</div></div>');
     document.body.appendChild(box);
@@ -1155,15 +1234,70 @@
     var c = rmItem(id);
     if (!c) return closeRowMenu(false);
     closeRowMenu(false);
-    if (!confirm(window.t(window.UnetiConvFilters.chatKind(c) === "zalo_private" ? "ht.block_q_zalo" : "ht.block_q_fb", { ten: convName(c) }))) return;
+    var F = window.UnetiConvFilters, k = F.chatKind(c), remote = F.platformActs(c).indexOf("block") >= 0;
+    var q = !remote ? "ht.block_q_local" : k === "zalo_private" ? "ht.block_q_zalo" : "ht.block_q_fb";
+    if (!confirm(window.t(q, { ten: convName(c) }))) return;
     try {
       await api("/conversations/" + id + "/block", { method: "POST" });
       c.metadata = Object.assign({}, c.metadata || {}, { blocked: true });
       c.mode = "human";
-      alert(window.t("ht.blocked", { ten: convName(c) }));
+      c.hidden = 1;
+      if (!_q) _items = _items.filter(function (it) { return it.id !== id || _statusLoc === "hidden"; });
+      syncOpen(id, c);
+      alert(window.t(remote ? "ht.blocked" : "ht.blocked_local", { ten: convName(c) }));
     } catch (e) { alert(window.t("ht.rm_err", { err: e.message })); }
     _dauVet = "";
+    veDanhSach();
     tai(true);
+  }
+
+  async function menuUnblock(id) {
+    var c = rmItem(id);
+    if (!c) return closeRowMenu(false);
+    closeRowMenu(false);
+    if (!confirm(window.t("ht.unblock_q", { ten: convName(c) }))) return;
+    try {
+      var d = await api("/conversations/" + id + "/unblock", { method: "POST" });
+      var md = Object.assign({}, c.metadata || {});
+      delete md.blocked;
+      c.metadata = md;
+      c.hidden = 0;
+      if (d && d.conversation) c.mode = d.conversation.mode;
+      if (!_q && _statusLoc === "hidden") _items = _items.filter(function (it) { return it.id !== id; });
+      syncOpen(id, c);
+    } catch (e) { alert(window.t("ht.rm_err", { err: e.message })); }
+    _dauVet = "";
+    veDanhSach();
+    tai(true);
+  }
+
+  // A chat removed for good (Delete, or leaving its group): out of the list, the open chat and the quick-return cache.
+  // `_gone` keeps it out of a list answer that was already on its way when the delete went through (the 5-second
+  // refresh, or a request merged with one sent just before): without it the row came back until the next refresh.
+  var _gone = {};
+  function dropConv(id) {
+    _gone[id] = true;
+    _items = _items.filter(function (it) { return it.id !== id; });
+    if (_chon === id) dongThread();
+    boCache(id);
+    if (_conv && _conv.id === id) _conv = null;      // never the fallback of a later menu action
+    _dauVet = "";
+    veDanhSach();
+    tai(true);
+  }
+
+  // Leaving a group also removes its chat from UNETI AI (owner, 2026-11-21); the question says so before it happens.
+  async function menuLeave(id) {
+    var c = rmItem(id);
+    if (!c) return closeRowMenu(false);
+    closeRowMenu(false);
+    var ten = convName(c);
+    if (!confirm(window.t("ht.leave_q", { ten: ten }))) return;
+    try {
+      await api("/conversations/" + id + "/leave", { method: "POST" });
+    } catch (e) { return alert(window.t("ht.rm_err", { err: e.message })); }
+    dropConv(id);
+    toast(window.t("ht.left", { ten: ten }));
   }
 
   async function menuDelete(id) {
@@ -1174,16 +1308,13 @@
     var q = k === "fb_comment" ? "ht.del_q_fbc" : k === "ig_comment" ? "ht.del_q_igc" : k === "threads_comment" ? "ht.del_q_thc" :
       remote ? "ht.del_q_zalo" :
       (k === "messenger_dm" || k === "ig_dm") ? "ht.del_q_meta" : "ht.del_q_local";
-    if (!confirm(window.t(q, { ten: convName(c) }))) return;
+    var ten = convName(c);
+    if (!confirm(window.t(q, { ten: ten }))) return;
     try {
       await api("/conversations/" + id + "/delete", { method: "POST" });
     } catch (e) { return alert(window.t("ht.rm_err", { err: e.message })); }
-    _items = _items.filter(function (it) { return it.id !== id; });
-    if (_conv && _conv.id === id) dongThread();
-    boCache(id);
-    _dauVet = "";
-    veDanhSach();
-    tai(true);
+    dropConv(id);
+    toast(window.t("ht.deleted", { ten: ten }));
   }
 
   async function menuToggleTag(convId, tagId, btn) {
@@ -1254,7 +1385,7 @@
   // ---------------------------------------------------------------- một hội thoại
   async function mo(id) {
     closeRowMenu(false);
-    if (id !== _chon) { _tagPop = false; _tagEdit = 0; _tagErr = ""; _draftEdit = null; _noteEdit = null; _msheet = false; dropMic(); }
+    if (id !== _chon) { _pinsOpen = false; _pinMenu = ""; _tagPop = false; _tagEdit = 0; _tagErr = ""; _draftEdit = null; _noteEdit = null; _msheet = false; dropMic(); }
     luuCache();
     _chon = id;
     _dauVetTin = "";
@@ -1267,11 +1398,13 @@
     var cu = _cacheTin[id];
     if (cu) {
       _conv = cu.conv; _msgs = cu.msgs.slice(); _conCu = cu.conCu; _silence = cu.silence; _running = cu.running;
+      _pins = cu.pins || [];
       _vetMeta = metaSig(); _dauVetTin = "x";
       veThread();
     } else {
+      _pins = [];
       var th = _host.querySelector(".ht-thread");
-      if (th) th.innerHTML = '<div class="ht-empty ht-thread-empty">' + esc(window.t("common.loading")) + '</div>';
+      if (th) th.innerHTML = '<div class="ht-empty ht-thread-empty pg-loading">' + esc(window.t("common.loading")) + '</div>';
     }
     // `read=1`: the same request marks it read first, so an opened chat leaves "Needs you" (owner, 2026-10-28) and the bar
     // above it does not still say it, without a round trip of its own.
@@ -1294,7 +1427,7 @@
     if (!_chon || !_msgs.length || !_conv || _conv.id !== _chon) return;
     var cat = _msgs.length > CACHE_TIN;
     _cacheTin[_chon] = { conv: _conv, msgs: cat ? _msgs.slice(-CACHE_TIN) : _msgs.slice(), conCu: _conCu || cat,
-                         silence: _silence, running: _running };
+                         silence: _silence, running: _running, pins: _pins };
     _cacheThu = _cacheThu.filter(function (k) { return k !== _chon; }).concat([_chon]);
     while (_cacheThu.length > CACHE_CHAT) delete _cacheTin[_cacheThu.shift()];
   }
@@ -1318,7 +1451,8 @@
     veDanhSach();
   }
 
-  async function taiTin(im, docLuon) {
+  // `cho` (optional): a promise to wait for before drawing, as in `tai`.
+  async function taiTin(im, docLuon, cho) {
     if (!_chon) return;
     var id = _chon;
     var box = _host.querySelector(".ht-thread");
@@ -1330,14 +1464,39 @@
     try {
       var d = await api("/conversations/" + id + "/messages?" +
                         (dau ? "limit=" + TIN_TRANG : "after=" + _msgs[_msgs.length - 1].id + "&limit=200") + (docLuon ? "&read=1" : ""));
+      if (cho) await cho;
       if (_chon !== id) return;
-      _conv = d.conversation; _silence = d.bot_silence || null; _running = !!d.bot_running;
+      _conv = d.conversation; _silence = d.bot_silence || null; _running = !!d.bot_running; _pins = d.pins || [];
       if (dau) { _msgs = d.messages || []; _conCu = !!d.has_more; }
       else {
         // Hai lượt hỏi chồng nhau (nhịp và một hành động) có thể cùng nhận một tin: chỉ nhận tin mới hơn tin cuối THẬT lúc này.
         var cuoi = _msgs.length ? _msgs[_msgs.length - 1].id : 0;
         moi = (d.messages || []).filter(function (m) { return m.id > cuoi; });
         _msgs = _msgs.concat(moi);
+        // Metadata on an existing AI message changes after the Zalo send.
+        // An "after=id" poll returns no such edits; refresh only while pending,
+        // and repaint once the transport has reported an outcome. Only the last 30 are asked for, so an older one
+        // must not keep this second request going on every beat.
+        if (_msgs.slice(-30).some(function (m) {
+          return m.metadata && m.metadata.zalo_delivery && m.metadata.zalo_delivery.state === "sending";
+        })) {
+          var receiptData = await api("/conversations/" + id + "/messages?limit=30");
+          if (_chon !== id) return;
+          var byId = {};
+          (receiptData.messages || []).forEach(function (m) { byId[m.id] = m; });
+          var updatedReceipt = false;
+          _msgs = _msgs.map(function (m) {
+            var fresh = byId[m.id];
+            var oldState = m.metadata && m.metadata.zalo_delivery && m.metadata.zalo_delivery.state;
+            var newState = fresh && fresh.metadata && fresh.metadata.zalo_delivery && fresh.metadata.zalo_delivery.state;
+            if (oldState === "sending" && newState && newState !== oldState) {
+              updatedReceipt = true;
+              return fresh;
+            }
+            return m;
+          });
+          if (updatedReceipt) _dauVetTin = "";
+        }
       }
     } catch (e) {
       // A chat shown from the cache that no longer answers (deleted elsewhere): forget it, so the next open asks afresh.
@@ -1354,14 +1513,16 @@
       return;
     }
     if (moi.length) chenTin(moi);
+    if (pinSig() !== _pinSig) drawPins();
   }
 
   // Chữ ký của mọi thứ ngoài danh sách tin mà phần đầu khung dựa vào. Tin cuối do ai gửi cũng nằm đây vì nó bật/tắt nút "Trả lời giúp tin này".
   function metaSig() {
     var c = _conv || {}, u = _msgs[_msgs.length - 1] || {};
     return JSON.stringify([c.id, c.mode, c.bot_id, c.bot_name, c.title, c.customer_name, c.channel, c.chat_type, c.account_name,
-      c.tags || [], c.contact || "", c.note || "", c.who, c.who_code, c.ai_allowed, c.ai_pending, c.draft || null, c.reply_when,
-      c.yield_min, _silence, _running, u.sender_type]);
+      c.tags || [], c.contact || "", c.note || "", c.profile_at || 0, c.who, c.who_code, c.ai_allowed, c.ai_pending, c.draft || null, c.reply_when,
+      c.yield_min, !!(c.metadata && c.metadata.blocked), !!(c.metadata && c.metadata.left), _silence, _running, u.sender_type,
+      (c.metadata && c.metadata.post) || null]);
   }
 
   // Chèn tin mới vào cuối khung, trước dòng "Bot im" nếu có. Đang ở đáy thì trượt theo tin mới; đang đọc tin cũ thì đứng yên.
@@ -1369,7 +1530,7 @@
     var m = _host && _host.querySelector(".ht-thread .ht-msgs");
     if (!m) return veThread();
     var oDay = m.scrollHeight - m.scrollTop - m.clientHeight < 80;
-    var html = moi.map(veTin).join("");
+    var html = moi.map(renderMessage).join("");
     var sil = m.querySelector(".ht-silent");
     if (sil) sil.insertAdjacentHTML("beforebegin", html); else m.insertAdjacentHTML("beforeend", html);
     if (oDay) m.scrollTop = m.scrollHeight;
@@ -1401,7 +1562,7 @@
         var tuDay = m2.scrollHeight - m2.scrollTop;
         var cuNut = m2.querySelector(".ht-older");
         if (cuNut) cuNut.parentNode.removeChild(cuNut);
-        m2.insertAdjacentHTML("afterbegin", nutTinCu() + cu.map(veTin).join(""));
+        m2.insertAdjacentHTML("afterbegin", nutTinCu() + cu.map(renderMessage).join(""));
         m2.scrollTop = m2.scrollHeight - tuDay;
         noiTinCu(m2);
         tiep = _conCu && m2.clientHeight > 0 && m2.scrollHeight <= m2.clientHeight + 40;      // tin ngắn chưa đủ cao để cuộn: tải tiếp cho tới khi cuộn được
@@ -1466,14 +1627,18 @@
         '<button type="button" class="s-btn-ghost ib-info-btn" aria-expanded="' + infoOpen() + '" aria-label="' + esc(window.t("ib.info_t")) +
           '" title="' + esc(window.t("ib.info_t")) + '">' + ic("info") + '</button>' +
       '</div>' +
+      postCardHtml(c) +
       '<div class="ib-aibar w-' + who + '"' + (calm ? " hidden" : "") + '>' +
         '<span class="ib-say"><span class="ib-dot w-' + who + '"></span><span><b>' + esc(V ? V.whoLabel(who) : "") + ':</b> ' +
           esc(V ? V.whoSentence(c) : "") + '</span></span>' +
         (threeModes ? (c.mode === "human" ? '<button type="button" class="ib-link ib-back-ai">' + esc(window.t("ib.back_ai")) + '</button>' : "") : bar) +
       '</div>' +
-      '<div class="ht-msgs">' + nutTinCu() + _msgs.map(veTin).join("") + renderSilenceLine(c) + '</div>' +
+      pinBarSlot() +
+      '<div class="ht-msgs">' + nutTinCu() + _msgs.map(renderMessage).join("") + renderSilenceLine(c) + '</div>' +
       (guiDuoc ? veCompose(c) : '<div class="ht-foot">' + esc(window.t("ht.kenh_khong_gui", { kenh: nhanKenh(c.channel) })) + '</div>') +
       '<div class="ib-msheet"' + (_msheet && threeModes ? "" : " hidden") + '>' + (_msheet && threeModes && V ? V.modeSheetHtml(c, ic) : "") + '</div>';
+    var postImg = box.querySelector(".ib-post-img img");
+    if (postImg) postImg.onerror = function () { postImg.remove(); };
     box.querySelector(".ht-back").onclick = dongThread;
     box.querySelector(".ib-info-btn").onclick = function () { setInfo(!infoOpen()); };
     box.querySelector(".ib-htag-add").onclick = function () { _tagPop = true; _tagEdit = 0; _tagErr = ""; setInfo(true); };
@@ -1512,7 +1677,17 @@
     if (dt) {
       var dr = c.draft || {};
       if (_draftEdit && _draftEdit.ts === dr.ts) dt.value = _draftEdit.text;
-      dt.oninput = function () { _draftEdit = { ts: dr.ts, text: dt.value }; };
+      // "Bot học câu này": shown when the draft carries the owner's order or the owner rewrote it (a person decided).
+      var lc = box.querySelector(".ib-dr-learn-c"), ll = box.querySelector(".ib-dr-learn");
+      var showLearn = function () {
+        if (ll) ll.hidden = !(String(dr.instruction || "").trim() || dt.value.trim() !== String(dr.text || "").trim());
+      };
+      if (lc) {
+        if (_draftLearn && _draftLearn.ts === dr.ts) lc.checked = _draftLearn.on;
+        lc.onchange = function () { _draftLearn = { ts: dr.ts, on: lc.checked }; };
+      }
+      showLearn();
+      dt.oninput = function () { _draftEdit = { ts: dr.ts, text: dt.value }; showLearn(); };
       if (suaDo) dt.focus();
       box.querySelector(".ib-dr-drop").onclick = function () { dropDraft(c); };
       box.querySelector(".ib-dr-redo").onclick = function () { aiReply(c, dr.instruction || "", "redo"); };
@@ -1534,6 +1709,14 @@
       ta.oninput = grow;
       if (nhapDo) grow();
       box.querySelector(".ht-send").onclick = function () { gui(c); };
+      var plus = box.querySelector(".ib-plus"), plusIn = box.querySelector(".ib-plus-in");
+      if (plus && plusIn) {
+        plus.onclick = function () { plusIn.click(); };
+        plusIn.onchange = function () { addFiles(c, plusIn.files); };
+      }
+      box.querySelectorAll(".ib-file-x").forEach(function (b) {
+        b.onclick = function () { dropFile(c, Number(b.getAttribute("data-i")) || 0); };
+      });
       box.querySelectorAll(".ht-priv-o").forEach(function (b) {
         b.onclick = function () {
           var on = b.getAttribute("data-priv") === "1";
@@ -1551,6 +1734,7 @@
       // While the words arrive by themselves the box is read only: typing would be overwritten by the next result.
       ta.readOnly = dictOn(c);
     }
+    bindPins(box);
     paintInfo();
   }
 
@@ -1563,6 +1747,179 @@
     sh.innerHTML = _msheet ? V.modeSheetHtml(_conv || {}, ic) : "";
     var f = _msheet ? sh.querySelector(".ib-mso.on") : _host.querySelector(".ib-mchip");
     if (f) f.focus();
+  }
+
+  // ---------------------------------------------------------------- pinned messages (2026-11-24)
+  // Owner, Zalo screenshots: pin messages of a chat to the top to find them again. pin-bar.js builds the bar; here the
+  // list is kept, drawn, changed through POST /conversations/<id>/pins, and a tap goes to the message. A message is
+  // pinned from the pin under its bubble (mouse) or by holding it (touch screen, msg-press.js).
+  var PIN_MAX = 20;         // conversations.MAX_PINS
+  function pinWho(p) {
+    var n = senderName(p);
+    if (!n && p.sender_type === "customer" && _conv && _conv.chat_type !== "group") n = _conv.customer_name || _conv.title || "";
+    return n;
+  }
+  function pinSig() {
+    var P = window.UnetiPinBar;
+    return (P ? P.sig(_pins) : "") + "|" + (_pinsOpen ? 1 : 0) + "|" + _pinMenu;
+  }
+  function pinBarHtml() {
+    var P = window.UnetiPinBar;
+    return P ? P.barHtml(_pins, { open: _pinsOpen, menu: _pinMenu, ic: ic, who: pinWho }) : "";
+  }
+  // The bar's place in the thread, drawn with it so the messages are measured with the bar already there.
+  function pinBarSlot() {
+    var h = pinBarHtml();
+    _pinSig = pinSig();
+    return '<div class="ht-pinbar' + (_pinsOpen && _pins.length > 1 ? " open" : "") + '"' + (h ? "" : " hidden") + '>' + h + '</div>';
+  }
+  function pinnedIds() { var o = {}; _pins.forEach(function (p) { o[p.message_id] = true; }); return o; }
+  function msgPinBtn(id, on) {
+    var k = on ? "pin.unpin" : "pin.pin";
+    return '<button type="button" class="ht-mpin" data-mpin="' + esc(id) + '" aria-pressed="' + (on ? "true" : "false") +
+      '" aria-label="' + esc(window.t(k)) + '" title="' + esc(window.t(k)) + '">' + ic("pin") + '</button>';
+  }
+  // Redraw only the bar, and the pin mark of the messages whose state changed. A reader at the bottom stays there.
+  function drawPins() {
+    var bar = _host && _host.querySelector(".ht-thread .ht-pinbar");
+    if (!bar) return;
+    var m = _host.querySelector(".ht-thread .ht-msgs");
+    var oDay = !!(m && m.scrollHeight - m.scrollTop - m.clientHeight < 80);
+    var h = pinBarHtml();
+    _pinSig = pinSig();
+    bar.innerHTML = h;
+    bar.hidden = !h;
+    bar.classList.toggle("open", _pinsOpen && _pins.length > 1);
+    if (!m) return;
+    var on = pinnedIds();
+    m.querySelectorAll(".ht-msg[data-mid]").forEach(function (x) {
+      var now = !!on[x.dataset.mid];
+      if (x.classList.contains("pinned") === now) return;
+      x.classList.toggle("pinned", now);
+      var b = x.querySelector(".ht-mpin");
+      if (b) b.outerHTML = msgPinBtn(x.dataset.mid, now);
+    });
+    if (oDay) m.scrollTop = m.scrollHeight;
+  }
+
+  async function pinAct(mid, action, quiet) {
+    var id = _chon;
+    if (!id || !mid) return;
+    _pinMenu = "";
+    try {
+      var d = await api("/conversations/" + id + "/pins", { method: "POST", body: fd({ message_id: mid, action: action }) });
+      if (_chon !== id) return;
+      _pins = d.pins || [];
+      if (_pins.length < 2) _pinsOpen = false;
+      drawPins();
+      if (action === "unpin" && !quiet) toast(window.t("pin.unpinned"), function () { pinAct(mid, "pin", true); });
+    } catch (e) {
+      drawPins();
+      toast(e.message === "too_many" ? window.t("pin.too_many", { n: PIN_MAX }) : window.t("pin.err", { err: e.message }));
+    }
+  }
+
+  // Go to a pinned message: older pages load until it is in the thread, then it is centred and lit up for a moment.
+  async function goToPin(mid) {
+    var id = _chon;
+    var p = _pins.filter(function (x) { return x.message_id === mid; })[0];
+    if (p && p.gone) return toast(window.t("pin.gone"));
+    var find = function () { return _host && _host.querySelector('.ht-thread .ht-msgs .ht-msg[data-mid="' + mid + '"]'); };
+    var el = find();
+    if (!el && _conCu) toast(window.t("pin.finding"));
+    for (var i = 0; !el && _conCu && _chon === id && i < 60; i++) {
+      if (_dangTaiCu) await new Promise(function (ok) { setTimeout(ok, 150); });
+      else await taiCu();
+      el = find();
+    }
+    if (_chon !== id) return;
+    if (!el) return toast(window.t("pin.gone"));
+    var old = document.getElementById("ibToast");
+    if (old && i) old.parentNode.removeChild(old);
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.remove("pin-flash");
+    void el.offsetWidth;          // restart the animation when the same pin is tapped twice
+    el.classList.add("pin-flash");
+    setTimeout(function () { el.classList.remove("pin-flash"); }, 2000);
+  }
+
+  function closePinPops(refocus) {
+    if (!_pinMenu && !_pinsOpen) return;
+    var back = refocus && _pinMenu;
+    _pinMenu = "";
+    if (!back) _pinsOpen = false;
+    drawPins();
+    var f = back && _host && _host.querySelector('.ht-pinbar [data-pin-menu="' + back + '"]');
+    if (f) f.focus();
+  }
+
+  // One listener per thread column: the column itself stays while its content is redrawn.
+  var _pinOutside = false;
+  function bindPins(box) {
+    if (!box || box._pinsBound) return;
+    box._pinsBound = true;
+    box.addEventListener("click", function (e) {
+      var t = e.target.closest && e.target.closest("[data-pin-go],.pb-more,.pb-less,[data-pin-menu],[data-pin-act],[data-mpin]");
+      if (!t || !box.contains(t)) return;
+      e.preventDefault();
+      if (t.hasAttribute("data-pin-act")) return pinAct(Number(t.dataset.mid), t.dataset.pinAct);
+      if (t.hasAttribute("data-mpin")) {
+        var mid = Number(t.dataset.mpin);
+        return pinAct(mid, pinnedIds()[mid] ? "unpin" : "pin");
+      }
+      if (t.hasAttribute("data-pin-menu")) {
+        _pinMenu = _pinMenu === t.dataset.pinMenu ? "" : t.dataset.pinMenu;
+        drawPins();
+        var first = _pinMenu && box.querySelector(".pb-menu .pb-mi");
+        if (first && e.detail === 0) first.focus();       // opened from the keyboard: into the menu
+        return;
+      }
+      if (t.classList.contains("pb-more")) { _pinsOpen = !_pinsOpen; _pinMenu = ""; drawPins(); return; }
+      if (t.classList.contains("pb-less")) {
+        _pinsOpen = false; _pinMenu = ""; drawPins();
+        var more = box.querySelector(".pb-more");
+        if (more) more.focus();
+        return;
+      }
+      var go = Number(t.dataset.pinGo);
+      if (_pinsOpen || _pinMenu) { _pinsOpen = false; _pinMenu = ""; drawPins(); }
+      goToPin(go);
+    });
+    box.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && (_pinMenu || _pinsOpen) && e.target.closest && e.target.closest(".ht-pinbar")) {
+        e.preventDefault(); e.stopPropagation(); closePinPops(true);
+      }
+    });
+    if (!_pinOutside) {
+      _pinOutside = true;
+      document.addEventListener("mousedown", function (ev) {
+        if (!(_pinMenu || _pinsOpen) || !_host) return;
+        var bar = _host.querySelector(".ht-thread .ht-pinbar");
+        if (bar && bar.contains(ev.target)) {
+          if (_pinMenu && !(ev.target.closest && ev.target.closest(".pb-menu, [data-pin-menu]"))) { _pinMenu = ""; drawPins(); }
+          return;
+        }
+        closePinPops(false);
+      }, true);
+    }
+    // Touch screens: hold a message for Pin / Unpin and Copy (msg-press.js), as on the Teams page.
+    var MP = window.UnetiMsgPress;
+    if (MP) MP.bind(box, {
+      selector: ".ht-msg[data-mid]",
+      bubble: ".ht-bubble",
+      accept: function (el) { return !el.classList.contains("ht-react") && !el.classList.contains("hethong"); },
+      actions: function (el) {
+        var mid = Number(el.dataset.mid);
+        var t = _msgs.filter(function (x) { return x.id === mid; })[0];
+        if (!t) return [];
+        var on = !!pinnedIds()[mid];
+        var out = [{ icon: on ? "pin-off" : "pin", label: window.t(on ? "pin.unpin" : "pin.pin"),
+                     run: function () { pinAct(mid, on ? "unpin" : "pin"); } }];
+        var words = (window.UnetiHtMedia ? window.UnetiHtMedia.chuThich(t.text || "") : t.text) || "";
+        if (words) out.push({ icon: "copy", label: window.t("pin.copy"), run: function () { copyText(words); } });
+        return out;
+      }
+    });
   }
 
   // ---------------------------------------------------------------- Info panel (Chatbot v5)
@@ -1625,6 +1982,17 @@
         '<button type="button" class="s-btn ib-make-bot">' + ic("plus") + ' ' + esc(t("ib.make_bot")) + '</button></div>';
     }
     var mail = c.contact && String(c.contact).indexOf("@") > 0;
+    // A private chat: the note box IS the customer profile (owner, 2026-11-12: nobody types notes by hand). The background
+    // model rewrites it after the chat goes quiet and the bot reads it on later turns; the owner can still fix or empty
+    // it here. A group and a public comment thread have no one customer (the server decides, `profile_chat`): they keep
+    // a plain note of their own, and never show the profile of whoever wrote first there (owner, 2026-11-13).
+    var prof = hasProfile(c), JI = window.UnetiInfo, grp = c.chat_type === "group";
+    var noteBox = '<textarea class="ib-notebox"' + (prof ? ' data-profile="1" rows="8"' : ' rows="3"') + ' maxlength="4000" placeholder="' +
+      esc(t(prof ? "ib.i_profile_ph" : grp ? "ib.i_note_group_ph" : "ib.i_note_ph")) + '" aria-label="' +
+      esc(t(prof ? "ib.i_profile" : grp ? "ib.i_note_group" : "ib.i_note")) + '"></textarea>';
+    var profSec = !prof ? "" : '<div class="ib-sec ib-prof"><h4>' + ic("brain") + ' <span>' + esc(t("ib.i_profile")) + '</span>' +
+      (JI ? JI.btn(t("info.more")) : "") + '</h4>' + (JI ? JI.body(esc(t("ib.i_profile_info"))) : "") + noteBox +
+      (c.profile_at ? '<p class="ib-hint ib-prof-at">' + esc(t("ib.i_profile_at", { time: gio(c.profile_at) })) + '</p>' : "") + '</div>';
     p.innerHTML =
       '<div class="ib-ih">' + ic("user-round") + ' <span>' + esc(t("ib.info")) + '</span>' +
         '<button type="button" class="s-btn-ghost ib-x" aria-label="' + esc(t("common.close")) + '">' + ic("x") + '</button></div>' +
@@ -1633,12 +2001,10 @@
         // A group has no one customer to call back: the contact line is for private chats (or a group that left one).
         (c.chat_type !== "group" || c.contact ? '<div class="ib-line">' + ic(mail ? "mail" : "phone") + (c.contact ? '<span>' + esc(c.contact) + '</span>'
           : '<span class="ib-muted">' + esc(t("ib.i_no_contact")) + '</span>') + '</div>' : "") +
-        '<div class="ht-tagrow"></div>' +
-        '<textarea class="ib-notebox" rows="3" maxlength="4000" placeholder="' + esc(t("ib.i_note_ph")) + '" aria-label="' +
-          esc(t("ib.i_note")) + '"></textarea></div>' +
-      ai +
+        '<div class="ht-tagrow"></div>' + (prof ? "" : noteBox) + '</div>' +
+      profSec + ai +
       '<div class="ib-sec"><h4>' + ic("plug") + ' ' + esc(t("ib.i_channel")) + '</h4><div class="ib-line">' + logoKenh(c.channel) + ' <span>' +
-        esc(k.nhan) + (accLabel(c) ? ' · ' + esc(accLabel(c)) : "") + '</span></div></div>';
+        esc(k.nhan) + (accLabel(c) ? ' · ' + esc(accLabel(c)) : "") + '</span></div></div>' + infoActsHtml(c);
     veTagRow();
     var note = p.querySelector(".ib-notebox");
     note.value = _noteEdit && _noteEdit.id === c.id ? _noteEdit.text : (c.note || "");
@@ -1656,6 +2022,24 @@
     };
     var mk = p.querySelector(".ib-make-bot");
     if (mk) mk.onclick = function () { makeBot(c); };
+    p.querySelectorAll(".ib-acts .ht-rm-it").forEach(function (b) {
+      b.onclick = function () {
+        var act = b.dataset.act;
+        if (act === "block") menuBlock(c.id);
+        else if (act === "unblock") menuUnblock(c.id);
+        else if (act === "leave") menuLeave(c.id);
+        else if (act === "delete") menuDelete(c.id);
+      };
+    });
+  }
+
+  // Block / Unblock, Leave group, Delete at the foot of Info: the rows of the "..." menu (same labels, same second line
+  // saying whether it also happens on Zalo or the Page), run by the same functions. Plain buttons here, not menu items.
+  function infoActsHtml(c) {
+    var F = window.UnetiConvFilters;
+    var items = F && F.infoActItems ? F.infoActItems(c) : [];
+    if (!items.length) return "";
+    return '<div class="ib-sec ib-acts">' + F.rowMenuHtml(items, ic).replace(/ role="menuitem[a-z]*"/g, "") + '</div>';
   }
 
   async function saveNote(id) {
@@ -1667,7 +2051,7 @@
       if (_noteEdit && _noteEdit.id === id && _noteEdit.text === text) _noteEdit = null;
       if (_conv && _conv.id === id && d.conversation) _conv.note = d.conversation.note;
       _vetMeta = metaSig();
-      toast(window.t("ib.t_note"));
+      toast(window.t(_conv && _conv.id === id && hasProfile(_conv) ? "ib.t_profile" : "ib.t_note"));
     } catch (e) { toast(window.t("ht.act_fail", { err: e.message })); }
   }
 
@@ -1999,17 +2383,26 @@
   // ORDER for the A.I. ("quote 20 cases wholesale, delivery Thursday"); an empty box lets it read the chat and write on its
   // own. The answer is always a draft in the dashed box (kept on the server), never sent by itself. "Rewrite" asks again
   // with the same order.
+  // A draft takes many seconds (the bot's whole turn: documents, the photo, the model). Owner 2026-11-18: with only a
+  // still button "khách hàng sốt ruột không biết có bị lỗi hay không". So the draft box becomes a live "A.I. is writing"
+  // box: what it is doing now (streamed by the server), the seconds so far, moving lines, and a calm word when it runs long.
   async function aiReply(c, lenh, kind) {
     if (_aiBusy) return;
     _aiBusy = kind;
     _actNote = null;
+    _aiWork = { stage: "", start: Date.now(), order: lenh || "", conv: c.id };
+    startAiTick();
     veThread();
     var d = {}, loi = "";
     try {
-      var r = await fetch("/conversations/" + c.id + "/ai-reply", { method: "POST", body: fd({ mode: "draft", instruction: lenh || "" }) });
-      try { d = await r.json(); } catch (e) { d = {}; }
-      if (!r.ok || d.ok === false) loi = (d && d.error) || window.t("cb.loi_ma", { ma: r.status });
+      var r = await fetch("/conversations/" + c.id + "/ai-reply", { method: "POST", body: fd({ mode: "draft", instruction: lenh || "", stream: "1" }) });
+      var res = await readAiStream(r, function (ev) {
+        if (ev.type === "stage" && _aiWork && ev.stage) { _aiWork.stage = String(ev.stage); paintAiWork(); }
+      });
+      d = res.body || {};
+      if (res.status !== 200 || d.ok === false) loi = (d && d.error) || window.t(res.lost ? "ib.aiw_lost" : "cb.loi_ma", { ma: res.status });
     } catch (e) { loi = e.message; }
+    stopAiTick();
     _aiBusy = "";
     if (!loi && !d.silent) {
       _draftEdit = null;
@@ -2019,15 +2412,70 @@
     refreshChat();
   }
 
+  // The streamed answer of /ai-reply (stream=1): `data:` lines of {type: "stage"} while it works, then one {type: "done",
+  // status, body}. Returns {status, body, lost}; `lost` = the stream ended without its answer (the connection dropped,
+  // the draft may still land with the next refresh). A server without streaming answers plain JSON: read that as is.
+  async function readAiStream(r, onEvent) {
+    var ct = (r.headers && r.headers.get("content-type")) || "";
+    if (ct.indexOf("text/event-stream") < 0 || !r.body || !r.body.getReader) {
+      var d = {};
+      try { d = await r.json(); } catch (e) { d = {}; }
+      return { status: r.status, body: d, lost: false };
+    }
+    var rd = r.body.getReader(), dec = new TextDecoder(), buf = "", fin = null;
+    var take = function (block) {
+      if (block.indexOf("data: ") !== 0) return;
+      var ev;
+      try { ev = JSON.parse(block.slice(6)); } catch (e) { return; }
+      if (ev && ev.type === "done") fin = ev;
+      else if (ev) { try { onEvent(ev); } catch (e) { /* a paint error must not end the read */ } }
+    };
+    for (;;) {
+      var x = await rd.read();
+      if (x.done) break;
+      buf += dec.decode(x.value, { stream: true });
+      var i;
+      while ((i = buf.indexOf("\n\n")) >= 0) { take(buf.slice(0, i)); buf = buf.slice(i + 2); }
+    }
+    if (buf.trim()) take(buf.trim());
+    return fin ? { status: Number(fin.status) || 200, body: fin.body || {}, lost: false } : { status: 0, body: {}, lost: true };
+  }
+
+  // What the "A.I. is writing" box shows now. Before the server's first stage arrives it is "reading the chat".
+  var AI_STAGES = { read: "ib.aiw_read", docs: "ib.aiw_docs", image: "ib.aiw_image", think: "ib.aiw_think",
+    tool: "ib.aiw_tool", write: "ib.aiw_write", send: "ib.aiw_send" };
+  var AI_SLOW_S = 25;     // past this the box adds a calm "taking a little longer, still writing"
+  function aiWorkView() {
+    var w = _aiWork || { stage: "", start: Date.now(), order: "" };
+    var s = Math.max(0, Math.floor((Date.now() - w.start) / 1000));
+    return { stage: window.t(AI_STAGES[w.stage || "read"] || "ib.aiw_think"), secs: window.t("ib.aiw_secs", { n: s }),
+      slow: s >= AI_SLOW_S, order: w.order || "" };
+  }
+  // Repaint only the box's moving parts, never the thread: the owner may be typing in the reply box meanwhile.
+  function paintAiWork() {
+    var box = _host && _host.querySelector(".ht-thread .ib-aiw");
+    if (!box) return;
+    var v = aiWorkView();
+    var st = box.querySelector(".ib-aiw-st"), sc = box.querySelector(".ib-aiw-s"), sl = box.querySelector(".ib-aiw-slow");
+    if (st && st.textContent !== v.stage) st.textContent = v.stage;
+    if (sc) sc.textContent = v.secs;
+    if (sl) sl.hidden = !v.slow;
+  }
+  function startAiTick() { if (_aiTick) clearInterval(_aiTick); _aiTick = setInterval(paintAiWork, 1000); }
+  function stopAiTick() { if (_aiTick) clearInterval(_aiTick); _aiTick = null; _aiWork = null; }
+
   async function sendDraft(c) {
     var t = _host && _host.querySelector(".ht-thread .ib-draft-t");
     var txt = t ? t.value.trim() : "";
     if (!txt || _aiBusy) return;
+    var lc = _host.querySelector(".ht-thread .ib-dr-learn-c"), ll = _host.querySelector(".ht-thread .ib-dr-learn");
+    var learn = lc && ll && !ll.hidden && lc.checked ? "1" : "0";
     _aiBusy = "send";
     veThread();
     try {
-      await api("/conversations/" + c.id + "/draft", { method: "POST", body: fd({ action: "send", text: txt }) });
-      _draftEdit = null; _actNote = null;
+      var r = await api("/conversations/" + c.id + "/draft", { method: "POST", body: fd({ action: "send", text: txt, learn: learn }) });
+      _draftEdit = null; _draftLearn = null; _actNote = null;
+      if (r && r.learned) toast(window.t("ib.t_learned"));
     } catch (e) { _actNote = { text: window.t("ht.act_fail", { err: e.message }), err: true }; }
     _aiBusy = "";
     refreshChat();
@@ -2075,7 +2523,7 @@
     var canAsk = c.ai_allowed && modeOf(c) === "ai" && _running && last && last.sender_type === "customer";
     return '<div class="ht-silent">' + ic("info") + ' <span>' + esc(window.t("ht.silent", { why: lyDo + diem })) + '</span>' +
       (RP ? ' <button type="button" class="ht-silent-why">' + esc(window.t("ht.silent_why")) + '</button>' : "") +
-      (canAsk ? ' <button type="button" class="ib-silent-ask"' + (_aiBusy ? " disabled" : "") + '>' +
+      (canAsk ? ' <button type="button" class="ib-silent-ask"' + (_aiBusy ? " disabled" : "") + '>' + (_aiBusy === "now" ? spin() + " " : "") +
         esc(window.t(_aiBusy === "now" ? "ib.ai_busy" : "ib.ask_ai_now")) + '</button>' : "") + '</div>';
   }
 
@@ -2110,7 +2558,7 @@
     return '<button type="button" class="s-btn-ghost ib-mic' + (st !== "idle" ? " is-rec" : "") + '" aria-pressed="' +
       (st === "listening" ? "true" : "false") + '" title="' + esc(lab) + '" aria-label="' + esc(lab) + '"' +
       (st === "transcribing" ? " disabled" : "") + '>' +
-      ic(st === "idle" ? "mic" : st === "transcribing" ? "loader" : "square") + '</button>';
+      (st === "idle" ? ic("mic") : st === "transcribing" ? spin() : ic("square")) + '</button>';
   }
 
   function replyBox() { return _host && _host.querySelector(".ht-thread .ib-cin textarea"); }
@@ -2128,6 +2576,13 @@
     try { return !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches); } catch (e) { return false; }
   }
 
+  // The last messages of the open chat, for the rewrite at the end of a dictation (dictate.js polish).
+  function dictContext() {
+    var D = window.UnetiDictate;
+    var m = _host && _host.querySelector(".ht-thread .ht-msgs");
+    return D && D.recentMessages ? D.recentMessages(m, ".ht-msg:not(.ht-react) .ht-bubble", 4) : [];
+  }
+
   function toggleMic(c) {
     var D = window.UnetiDictate;
     if (!D) { setNote(window.t("dict.unsupported"), true); return; }
@@ -2141,12 +2596,23 @@
     _dictConv = c.id;
     _dictSend = false;
     if (_actNote) setNote("");
-    // Like a voice recorder (owner, 2026-11-05): the words are held while speaking and land in the box once, when the
-    // recording ends (see composer-dictate.js).
+    // A computer shows the words in the box while speaking (owner, 2026-11-06: in the chat box, not a bubble above); a
+    // phone keeps them for the end. When the recording ends the main brain rewrites the sentence in context and that is
+    // what lands, or is sent (see composer-dictate.js).
+    var forConv = c.id;
+    var live = !(D.isPhoneUA && D.isPhoneUA());
     var dict = D.create({
-      onText: function (text) {
+      context: dictContext,
+      onText: function (text, final) {
         if (_dict !== dict) return;
         _dictHeard = String(text || "");
+        if (final || !live || _dictState !== "listening" || _chon !== forConv) return;
+        var box = replyBox();
+        if (box) {
+          box.value = D.joinText(_dictBase, _dictHeard);
+          box.style.height = "auto"; box.style.height = box.scrollHeight + "px";
+          box.scrollTop = box.scrollHeight;
+        }
       },
       onState: function (st) {
         if (_dict !== dict) return;
@@ -2171,7 +2637,7 @@
         var ios = D.isIOS && D.isIOS();
         setNote(window.t(code === "denied" ? (ios ? "dict.denied_ios" : "dict.denied")
           : code === "service" ? (ios ? "dict.service_ios" : "dict.service") : code === "unsupported" ? "dict.unsupported"
-          : code === "nothing" ? "dict.nothing" : "dict.failed"), true);
+          : code === "nothing" ? (D.nothingKey ? D.nothingKey() : "dict.nothing") : "dict.failed"), true);
       }
     });
     _dict = dict;
@@ -2191,6 +2657,42 @@
 
   // Ô trả lời khách: Gửi (gửi nguyên văn) và A.I. trả lời (chữ trong ô là lệnh cho A.I.). Nói rõ trước khi bấm gửi: gửi từ đây
   // là TIẾP QUẢN (bot đang trực sẽ im ở cuộc này), và với kênh tài khoản cá nhân thì tin đi dưới tên chính bạn.
+  // The + button (2026-11-24): pick images or files, see them above the box, Send sends them with the typed words as
+  // the caption of the first one. A Facebook comment takes an image, an Instagram comment and a private reply nothing.
+  function fileMode(c, priv) {
+    var k = chatKind(c);
+    if (priv || k === "igc" || k === "thc" || !nangLuc(c.channel, "gui_file")) return "";
+    return k === "fbc" ? "image" : "any";
+  }
+  function pendingFiles(c) { return (c && _files[c.id]) || []; }
+  function filesHtml(c) {
+    var ds = pendingFiles(c);
+    if (!ds.length) return "";
+    return '<div class="ib-files">' + ds.map(function (f, i) {
+      var img = /^image\//.test(f.file.type || "") && f.url;
+      return '<span class="ib-file" title="' + esc(f.file.name) + '">' +
+        (img ? '<img src="' + esc(f.url) + '" alt="">' : '<span class="ib-file-ico">' + ic("paperclip") + '</span><span class="ib-file-n">' + esc(f.file.name) + '</span>') +
+        '<button type="button" class="ib-file-x" data-i="' + i + '" aria-label="' + esc(window.t("ht.file_remove")) + '">' + ic("x") + '</button></span>';
+    }).join("") + '</div>';
+  }
+  function addFiles(c, list) {
+    var ds = _files[c.id] || (_files[c.id] = []);
+    var big = [];
+    Array.prototype.forEach.call(list || [], function (f) {
+      if (f.size > MAX_FILE) { big.push(f.name); return; }
+      ds.push({ file: f, url: /^image\//.test(f.type || "") && window.URL && URL.createObjectURL ? URL.createObjectURL(f) : "" });
+    });
+    if (big.length) alert(window.t("ht.file_big", { ten: big.join(", "), mb: MAX_FILE / 1048576 }));
+    _dauVetTin = "";
+    veThread();
+  }
+  function dropFile(c, i) {
+    var ds = _files[c.id] || [];
+    var f = ds.splice(i, 1)[0];
+    if (f && f.url && window.URL && URL.revokeObjectURL) URL.revokeObjectURL(f.url);
+    if (!ds.length) delete _files[c.id];
+    veThread();
+  }
   function veCompose(c) {
     var V = window.UnetiInboxV5, k = kenhCua(c.channel), t = window.t;
     var laBot = !!c.bot_id;
@@ -2204,18 +2706,26 @@
     var ph = ten ? t(laBot ? "ib.cin_ph_as_ai" : "ib.cin_ph_as", { ten: ten }) :
       t(laBot ? "ib.cin_ph_ai" : cham ? "ib.cin_ph_touch" : "ht.gui_ph");
     var busy = _aiBusy === "redo" || _aiBusy === "send" ? _aiBusy : "";
+    // While the A.I. writes for THIS chat, the live "A.I. is writing" box stands where the draft lands (a Rewrite
+    // replaces the old draft with it: the new one takes its place anyway).
+    var writing = (_aiBusy === "ask" || _aiBusy === "redo") && _aiWork && _aiWork.conv === c.id;
     var cmt = canPrivate(c), priv = cmt && _privFor === c.id;
     if (priv) ph = t("ht.priv_ph");
-    return '<div class="ht-compose' + (draft ? " has-draft" : "") + '">' + noteHtml() +
+    var fm = fileMode(c, priv);
+    return '<div class="ht-compose' + (draft || writing ? " has-draft" : "") + '">' + noteHtml() +
       (cmt ? privToggleHtml(priv, c) : "") +
       '<div class="ib-cbox">' +
-      (draft && V ? V.draftHtml(draft, busy || (_aiBusy ? "x" : ""), ic) : "") +
+      (writing && V ? V.workingHtml(aiWorkView(), ic) : draft && V ? V.draftHtml(draft, busy || (_aiBusy ? "x" : ""), ic) : "") +
+      filesHtml(c) +
       '<div class="ib-cin">' +
         '<textarea rows="1" placeholder="' + esc(ph) + '" aria-label="' + esc(t("ib.cin_aria")) + '"></textarea>' +
         micHtml(c) +
+        (fm ? '<button type="button" class="s-btn-ghost ib-plus" title="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) +
+          '" aria-label="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) + '">' + ic("plus") + '</button>' +
+          '<input type="file" class="ib-plus-in" hidden multiple' + (fm === "image" ? ' accept="image/*"' : "") + '>' : "") +
         (laBot && !priv ? '<button type="button" class="s-btn-ghost ib-ask"' + (_aiBusy ? " disabled" : "") + ' title="' + esc(t("ib.ai_reply_t")) +
           '" aria-label="' + esc(t("ib.ai_reply")) + '">' +
-          ic(_aiBusy === "ask" ? "loader" : "sparkles") + '<span>' + esc(t(_aiBusy === "ask" ? "ib.ai_busy" : "ib.ai_reply")) + '</span></button>' : "") +
+          (_aiBusy === "ask" ? spin() : ic("sparkles")) + '<span>' + esc(t(_aiBusy === "ask" ? "ib.ai_busy" : "ib.ai_reply")) + '</span></button>' : "") +
         '<button type="button" class="s-btn ht-send" aria-label="' + esc(t("ht.gui")) + '">' + ic("send") + '<span>' + esc(t("ht.gui")) + '</span></button>' +
       '</div></div>' +
     '</div>';
@@ -2241,15 +2751,26 @@
     var nut = box && box.querySelector(".ht-send");
     if (!ta || _dangGui) return;
     var txt = ta.value.trim();
-    if (!txt) return;
+    var ds = fileMode(c, canPrivate(c) && _privFor === c.id) ? pendingFiles(c).slice() : [];
+    if (!txt && !ds.length) return;
     _dangGui = true;
     ta.disabled = true; if (nut) nut.disabled = true;
     try {
-      if (canPrivate(c) && _privFor === c.id) {
+      // Picked files first, one by one; the typed words ride as the caption of the first, so nothing is sent twice.
+      while (ds.length) {
+        var f = ds[0];
+        await api("/conversations/" + c.id + "/send-file", { method: "POST", body: fd({ file: f.file, text: txt }) });
+        txt = ""; ta.value = "";
+        ds.shift();
+        var left = _files[c.id] || [];
+        if (left[0] === f) { left.shift(); if (f.url && window.URL && URL.revokeObjectURL) URL.revokeObjectURL(f.url); }
+        if (!left.length) delete _files[c.id];
+      }
+      if (txt && canPrivate(c) && _privFor === c.id) {
         await api("/conversations/" + c.id + "/private-reply", { method: "POST", body: fd({ text: txt }) });
         // One private message per comment: back to public replies, so the next Send does not hit Meta's limit.
         _privFor = 0;
-      } else {
+      } else if (txt) {
         await api("/conversations/" + c.id + "/reply", { method: "POST", body: fd({ text: txt }) });
       }
       ta.value = "";
@@ -2265,65 +2786,125 @@
     if (ta2) ta2.focus();
   }
 
-  function veTin(t) {
-    var lop = t.sender_type === "customer" ? "khach" : t.sender_type === "ai" ? "bot"
-            : t.sender_type === "human" ? "nguoi" : "hethong";
-    var ai = t.sender_type === "customer" ? (t.sender_name || "")
-           : t.sender_type === "ai" ? (t.sender_name || window.t("ht.bot"))
-           : t.sender_type === "human" ? window.t("ht.ban") : "";
-    if (t.message_type === "reaction") return renderReaction(t, lop, ai);
-    var than;
-    // Ảnh và file khách gửi (0.171.0, ht-media.js): ảnh hiện thẳng trong bong bóng, file thành thẻ bấm tải về. Chỉ còn chú
-    // thích thật của khách đi kèm; dòng "đã tải về: <đường dẫn máy chủ>" và link ảnh trần không hiện ra nữa.
+  // Zalo send receipt of a bot reply (`conversations.set_zalo_delivery`). "accepted" is absent on purpose: a sent
+  // reply shows no line. The reasons are the codes of `conversations.ZALO_DELIVERY_REASONS`, plus "stale".
+  var ZALO_RECEIPT = { sending: "ht.zalo_sending", failed: "ht.zalo_failed", unknown: "ht.zalo_unknown",
+    cancelled: "ht.zalo_cancelled" };
+  var ZALO_WHY = { superseded: "ht.zalo_why.superseded", silent: "ht.zalo_why.silent",
+    image_unconfirmed: "ht.zalo_why.image_unconfirmed", bot_stopped: "ht.zalo_why.bot_stopped",
+    interrupted: "ht.zalo_why.interrupted", stale: "ht.zalo_why.stale" };
+
+  // Names written by older code that say nothing about who it was: an AI reply stored as "Bot" (a draft the owner sent)
+  // and a person stored as "Ban"/"You" (the server writes the Vietnamese word, matched here as data, never shown). They
+  // fall back to the agent's real name and to "You" respectively.
+  var GENERIC_NAMES = { "bot": 1, "b\u1ea1n": 1, "you": 1 };
+  function isGenericName(s) { return !s || !!GENERIC_NAMES[String(s).trim().toLowerCase()]; }
+
+  // Who wrote an outgoing message, readable by anyone looking back at the chat (owner, 2026-11-22: show the agent's name
+  // on every message the agent wrote, with that agent's own icon). The agent gets its icon (the one the message was sent
+  // with, else the chat's bot's, else the AI sparkles), its name and an "AI" tag; a person gets a person icon and their
+  // name (the owner's Zalo name, "Staff", or "You").
+  function senderName(t) {
+    if (t.sender_type === "ai") {
+      return !isGenericName(t.sender_name) ? String(t.sender_name)
+        : (_conv && _conv.bot_name) || window.t("ht.bot");
+    }
+    if (t.sender_type === "human") return !isGenericName(t.sender_name) ? String(t.sender_name) : window.t("ht.ban");
+    return t.sender_type === "customer" ? (t.sender_name || "") : "";
+  }
+  function agentIcon(t) {
+    var name = (t.metadata && t.metadata.bot_icon) || (_conv && _conv.bot_icon) || "";
+    // An icon this dashboard does not ship would draw a "?": the AI sparkles say more.
+    var known = name && (!window.Icons || !window.Icons.has || window.Icons.has(name));
+    return ic(known ? name : "sparkles");
+  }
+  function senderHtml(t, side, name) {
+    if (side === "bot") {
+      return '<span class="ht-who ai" title="' + esc(window.t("ht.who_ai_tip")) + '">' + agentIcon(t) + '<b>' + esc(name) +
+        '</b><span class="ht-who-tag">' + esc(window.t("ht.who_ai")) + '</span></span>';
+    }
+    if (side === "nguoi") {
+      return '<span class="ht-who human" title="' + esc(window.t("ht.who_human_tip")) + '">' + ic("user-round") +
+        '<b>' + esc(name) + '</b></span>';
+    }
+    return name ? esc(name) : "";
+  }
+
+  // One message of the open chat. `side` is the CSS class of the row (khach = customer, bot = AI agent, nguoi = a person
+  // of the business, hethong = system); those class names are a CSS contract shared with every inbox stylesheet.
+  function renderMessage(t) {
+    var side = t.sender_type === "customer" ? "khach" : t.sender_type === "ai" ? "bot"
+             : t.sender_type === "human" ? "nguoi" : "hethong";
+    var who = senderName(t);
+    if (t.message_type === "reaction") return renderReaction(t, side, who);
+    var body;
+    // Photos and files (0.171.0, ht-media.js): a photo shows inside the bubble, a file becomes a card to download. Only
+    // the customer's real caption comes with it; the "downloaded to: <server path>" line and bare image links are hidden.
     // Owner, 2026-10-25: a photo the owner (or the bot) sends must show as a photo too, so they can check what went out;
     // it used to read "image https://...zdn.vn/....jpg". Any non-text message goes through the same parser.
     var wantMedia = t.sender_type === "customer" || (t.message_type && t.message_type !== "text");
     var media = (wantMedia && window.UnetiHtMedia) ? window.UnetiHtMedia.phanTich(t, t.conversation_id) : null;
-    var coMedia = !!(media && (media.anh || media.file));
-    if (coMedia) {
-      than = window.UnetiHtMedia.html(media, esc, ic, window.t) + (media.chu ? '<div class="ht-chu-thich">' + esc(media.chu) + '</div>' : "");
+    var hasMedia = !!(media && (media.anh || media.file));
+    if (hasMedia) {
+      body = window.UnetiHtMedia.html(media, esc, ic, window.t) + (media.chu ? '<div class="ht-chu-thich">' + esc(media.chu) + '</div>' : "");
     } else if (t.sender_type === "ai" && window.mdToHtml) {
-      try { than = window.mdToHtml(t.text || "", ""); } catch (e) { than = esc(t.text || ""); }
+      try { body = window.mdToHtml(t.text || "", ""); } catch (e) { body = esc(t.text || ""); }
     } else {
-      than = esc(t.text || "");
+      body = esc(t.text || "");
     }
-    var loai = (t.message_type && t.message_type !== "text" && !coMedia)
+    var typeTag = (t.message_type && t.message_type !== "text" && !hasMedia)
       ? '<span class="ht-loai">' + ic(t.message_type === "image" ? "image" : t.message_type === "audio" ? "mic" : "paperclip") +
         ' ' + esc(t.message_type) + '</span>' : "";
-    var loi = t.metadata && t.metadata.loi
+    var errorHtml = t.metadata && t.metadata.loi
       ? '<div class="ht-msg-loi">' + ic("triangle-alert") + ' ' + esc(t.metadata.loi) + '</div>' : "";
+    // A bot answer in the inbox is not proof of successful Zalo transmission: the receipt comes from the transport's
+    // result, not the model output. A reply that went out shows nothing (the normal case needs no line); only one
+    // still going out, not sent, or of unknown outcome says so, with the reason.
+    var delivery = t.sender_type === "ai" && t.metadata && t.metadata.zalo_delivery;
+    var deliveryHtml = "";
+    if (delivery && ZALO_RECEIPT[delivery.state]) {
+      var why = ZALO_WHY[delivery.reason] ? window.t(ZALO_WHY[delivery.reason]) : (delivery.error || "");
+      var bad = delivery.state === "failed" || delivery.state === "unknown";
+      deliveryHtml = '<div class="' + (bad ? "ht-msg-loi" : "ht-msg-h") + '">' + (bad ? ic("triangle-alert") + ' ' : '') +
+        esc(window.t(ZALO_RECEIPT[delivery.state])) + (why ? ' · ' + esc(why) : '') + '</div>';
+    }
     if (t.metadata && t.metadata.private_reply_to) {
       var ig = isInstagram(_conv);
-      loai = '<span class="ht-loai ht-priv-tag">' + (ig ? badgeOf({ channel: "messenger", external_chat_id: "ig:" }, "13px") :
-        logoKenh("messenger", "13px")) + ' ' + esc(window.t(ig ? "ht.priv_sent_ig" : "ht.priv_sent")) + '</span>' + loai;
+      typeTag = '<span class="ht-loai ht-priv-tag">' + (ig ? badgeOf({ channel: "messenger", external_chat_id: "ig:" }, "13px") :
+        logoKenh("messenger", "13px")) + ' ' + esc(window.t(ig ? "ht.priv_sent_ig" : "ht.priv_sent")) + '</span>' + typeTag;
     }
     // Who and when go under the bubble (0.397.0). A private chat's customer is named in the head already, so only a
     // group shows who wrote each message.
-    if (lop === "khach" && _conv && _conv.chat_type !== "group") ai = "";
-    return '<div class="ht-msg ' + lop + '">' +
-      '<div class="ht-bubble">' + loai + than + '</div>' + loi +
-      '<div class="ht-msg-h">' + esc(ai) + (ai ? ' · ' : '') + esc(gio(t.created_at)) + '</div>' +
+    if (side === "khach" && _conv && _conv.chat_type !== "group") who = "";
+    var whoHtml = senderHtml(t, side, who);
+    // Pinned messages (2026-11-24): the pin sits after the time, always shown on a pinned message (a tap unpins it),
+    // on hover or keyboard focus on the others.
+    var pinnable = !!t.id && side !== "hethong";
+    var pinned = pinnable && _pins.some(function (p) { return p.message_id === t.id; });
+    return '<div class="ht-msg ' + side + (pinned ? " pinned" : "") + '"' + (pinnable ? ' data-mid="' + esc(t.id) + '"' : "") + '>' +
+      '<div class="ht-bubble">' + typeTag + body + '</div>' + errorHtml + deliveryHtml +
+      '<div class="ht-msg-h">' + whoHtml + (whoHtml ? ' · ' : '') + esc(gio(t.created_at)) + (pinnable ? msgPinBtn(t.id, pinned) : "") + '</div>' +
     '</div>';
   }
 
   // An emoji reaction (0.334.0): one small line beside the side that reacted, the emoji and what it was put on, instead
   // of a bubble that would read as something they wrote.
-  function renderReaction(t, lop, ai) {
+  function renderReaction(t, side, name) {
     var r = (t.metadata && t.metadata.reaction) || {};
-    var bieu = r.emoji || r.code || "";
+    var emoji = r.emoji || r.code || "";
     var quote = String(r.target_text || "").replace(/\s+/g, " ").trim();
     if (quote.length > 80) quote = quote.slice(0, 79) + "…";
-    // Who reacted follows the side it came from (owner, 2026-10-28: a customer's heart read "Bot thả cảm xúc"). A
-    // customer reaction often has no sender name: a one-to-one chat is named after that customer; a group says "Customer".
+    // Who reacted follows the side it came from (owner, 2026-10-28: a customer's heart read as the bot's). A customer
+    // reaction often has no sender name: a one-to-one chat is named after that customer; a group says "Customer".
     var c = _conv || {};
-    var who = ai || (lop === "khach" ? (c.chat_type !== "group" && (c.customer_name || c.title)) || window.t("ht.react_cust")
-                     : lop === "nguoi" ? window.t("ht.ban") : window.t("ht.bot"));
-    var cau = r.removed ? window.t("ht.react_off", { who: who })
-            : quote ? window.t("ht.react_on", { who: who, quote: "\u201c" + quote + "\u201d" })
-            : window.t("ht.react_any", { who: who });
-    return '<div class="ht-msg ht-react ' + lop + (r.removed ? " off" : "") + '">' +
-      '<div class="ht-react-row"><span class="ht-react-emoji">' + esc(bieu) + '</span>' +
-      '<span class="ht-react-txt">' + esc(cau) + ' · ' + esc(gio(t.created_at)) + '</span></div>' +
+    var who = name || (side === "khach" ? (c.chat_type !== "group" && (c.customer_name || c.title)) || window.t("ht.react_cust")
+                       : side === "nguoi" ? window.t("ht.ban") : window.t("ht.bot"));
+    var line = r.removed ? window.t("ht.react_off", { who: who })
+             : quote ? window.t("ht.react_on", { who: who, quote: "“" + quote + "”" })
+             : window.t("ht.react_any", { who: who });
+    return '<div class="ht-msg ht-react ' + side + (r.removed ? " off" : "") + '">' +
+      '<div class="ht-react-row"><span class="ht-react-emoji">' + esc(emoji) + '</span>' +
+      '<span class="ht-react-txt">' + esc(line) + ' · ' + esc(gio(t.created_at)) + '</span></div>' +
     '</div>';
   }
 
@@ -2571,7 +3152,11 @@
       if (mo) mo.onclick = function () {
         dong();
         try { window.UnetiNav.go("mcp"); } catch (e) {}
-        setTimeout(function () { try { window.UnetiMessenger && window.UnetiMessenger.openForm(null); } catch (e) {} }, 400);
+        // 2026-11-23: messenger-connect.js loads with the lazy group "packs" (the Connections page waits for it too).
+        setTimeout(function () {
+          var openForm = function () { try { window.UnetiMessenger && window.UnetiMessenger.openForm(null); } catch (e) {} };
+          try { if (window.UnetiNapCham) window.UnetiNapCham.goi("packs", openForm); else openForm(); } catch (e) {}
+        }, 400);
       };
       box.querySelectorAll(".cb-kenh-o").forEach(function (n) { n.classList.toggle("on", n.dataset.k === id); });
       hienWebhook(k);
@@ -2590,9 +3175,13 @@
         o.innerHTML = '<b>' + esc(window.t("ht.wh_url")) + '</b> <code>' + esc(r.webhook_url || "") + '</code>' +
           (r.verify_token ? '<br><b>' + esc(window.t("ht.wh_token")) + '</b> <code>' + esc(r.verify_token) + '</code>' : "") +
           (r.https ? "" : '<br><span class="cb-warn">' + esc(window.t(r.site_verify ? "ht.zo_can_https" : "ht.wh_can_https")) + '</span>') +
-          (r.site_verify ? veMaXacThuc(r.site_codes || []) : "");
+          // A warning the server words itself, for a channel whose rule is not "HTTPS only" (WeChat: port 443 or 80).
+          (r.warning ? '<br><span class="cb-warn">' + esc(r.warning) + '</span>' : "") +
+          (r.site_verify ? veMaXacThuc(r.site_codes || []) : "") +
+          (r.oauth_redirect ? veCapQuyen(r.oauth_redirect) : "");
         o.hidden = false;
         if (r.site_verify) noiMaXacThuc(o);
+        if (r.oauth_redirect) noiCapQuyen(o);
       } catch (e) {
         o.innerHTML = '<span class="cb-warn">' + esc(e.message) + '</span>';
         o.hidden = false;
@@ -2619,6 +3208,30 @@
                                                             body: JSON.stringify({ code: v }) });
           note.textContent = window.t("ht.zo_site_da", { file: r.file || "" });
         } catch (e) { note.innerHTML = '<span class="cb-warn">' + esc(e.message) + '</span>'; }
+      };
+    }
+    // Zalo OA: Grant access with Zalo (OAuth v4 + PKCE) instead of pasting a refresh token from API Explorer. The
+    // token field holds the three app keys; Zalo hands back the token pair and the account is saved on its own.
+    function veCapQuyen(cb) {
+      return '<div class="ht-zo-oauth"><b>' + esc(window.t("ht.zo_oauth_cb")) + '</b> <code>' + esc(cb) + '</code>' +
+        '<div><button class="s-btn" id="htZoOauth" type="button">' + esc(window.t("ht.zo_oauth_nut")) + '</button> ' +
+        infoBtn() + '</div>' + infoBody(esc(window.t("ht.zo_oauth_hd"))) +
+        '<div id="htZoOauthNote"></div></div>';
+    }
+    function noiCapQuyen(o) {
+      var nut = o.querySelector("#htZoOauth");
+      if (!nut) return;
+      nut.onclick = function () {
+        var note = o.querySelector("#htZoOauthNote");
+        var t = box.querySelector("#htToken").value.trim();
+        if (!t) { note.textContent = window.t("ht.zo_oauth_can_khoa"); return; }
+        capQuyenZalo({ credentials: t, brain: brain(), label: box.querySelector("#htLabel").value.trim(),
+                       note: note, btn: nut, onDone: function (f) {
+                         dong();
+                         _dauVetTK = "";
+                         taiTK(true);
+                         if (opts.onXong) { try { opts.onXong(f.account || null); } catch (e) {} }
+                       } });
       };
     }
     box.querySelectorAll(".cb-kenh-o").forEach(function (n) { n.onclick = function () { apKenh(n.dataset.k); }; });
@@ -2668,6 +3281,48 @@
     };
   }
 
+  // Grant access with Zalo for a Zalo OA account (OAuth v4 + PKCE). Open the tab first (a tab opened after an await is
+  // blocked as a popup), point it at Zalo once the server has the app keys, poll until Zalo sends the browser back,
+  // then save the grant. `o`: credentials, accountId (reconnect), brain, label, note, btn, onDone(finish answer).
+  async function capQuyenZalo(o) {
+    var note = o.note, btn = o.btn;
+    function warn(m) { note.innerHTML = '<span class="cb-warn">' + esc(m) + '</span>'; btn.disabled = false; }
+    var win = null;
+    try { win = window.open("about:blank", "_blank"); } catch (e) { win = null; }
+    btn.disabled = true;
+    note.textContent = window.t("ht.zo_oauth_dang");
+    var json = { method: "POST", headers: { "Content-Type": "application/json" } };
+    var r;
+    try {
+      r = await api("/zalo-oa/oauth/start", Object.assign({ body: JSON.stringify({ credentials: o.credentials || "",
+        account_id: o.accountId || "", brain: o.brain || "", label: o.label || "" }) }, json));
+    } catch (e) {
+      if (win) { try { win.close(); } catch (e2) {} }
+      return warn(e.message);
+    }
+    if (win) { try { win.location.href = r.url; } catch (e) { win = null; } }
+    note.innerHTML = esc(window.t("ht.zo_oauth_cho")) + (win ? "" : ' <a href="' + esc(r.url) +
+      '" target="_blank" rel="noopener">' + esc(window.t("ht.zo_oauth_mo")) + " ↗</a>");
+    var until = Date.now() + 15 * 60 * 1000;
+    while (Date.now() < until && note.isConnected) {
+      await new Promise(function (ok) { setTimeout(ok, 2000); });
+      var st;
+      try { st = await api("/zalo-oa/oauth/result?state=" + encodeURIComponent(r.state)); }
+      catch (e) { return warn(e.message); }
+      if (st.status === "pending") continue;
+      if (st.status !== "ready") return warn(st.error || window.t("ht.zo_oauth_het"));
+      note.textContent = window.t("ht.zo_oauth_luu", { oa: st.oa_name || st.oa_id || "" });
+      var f;
+      try { f = await api("/zalo-oa/oauth/finish", Object.assign({ body: JSON.stringify({ state: r.state }) }, json)); }
+      catch (e) { return warn(e.message); }
+      btn.disabled = false;
+      if (o.onDone) o.onDone(f);
+      return;
+    }
+    btn.disabled = false;
+    if (note.isConnected) note.textContent = window.t("ht.zo_oauth_het");
+  }
+
   // The key of a generated-key channel (internal API, 0.459.0), shown ONCE: UNETI AI keeps only its hash.
   function hienKhoa(khoa) {
     var box = el('<div class="ht-modal"><div class="ht-form">' +
@@ -2705,7 +3360,12 @@
       : '<label>Token ' + esc(k.nhan) + ' ' + esc(window.t("cb.token_de_trong")) + '</label>' +
         '<div class="cb-row"><input id="htToken" type="password" placeholder="' + esc(window.t("cb.ph_token")) + '">' +
           '<button class="s-btn-ghost" id="htCheck" type="button">' + esc(window.t("cb.kiem_tra")) + '</button></div>' +
-        '<div class="cb-hint" id="htTokenNote">' + (a.external_id ? esc(window.t("cb.dang_dung")) + " " + esc((a.tien_to_ten || "") + a.external_id) : "") + '</div>';
+        '<div class="cb-hint" id="htTokenNote">' + (a.external_id ? esc(window.t("cb.dang_dung")) + " " + esc((a.tien_to_ten || "") + a.external_id) : "") + '</div>' +
+        // Zalo OA: a dead refresh token is fixed by granting again, with the keys already saved on the account.
+        (a.channel === "zalo_oa" ? '<div class="cb-hint ht-zo-oauth"><div>' +
+          '<button class="s-btn-ghost" id="htZoOauth" type="button">' + esc(window.t("ht.zo_oauth_lai")) + '</button> ' +
+          infoBtn() + '</div>' + infoBody(esc(window.t("ht.zo_oauth_lai_hd"))) +
+          '<div id="htZoOauthNote"></div></div>' : "");
     var box = el('<div class="ht-modal"><div class="ht-form">' +
       '<h3>' + esc(window.t("ht.sua_tk")) + ' - ' + esc(a.label) + '</h3>' +
       '<label>' + esc(window.t("ht.lb_nhan_tk")) + '</label>' +
@@ -2742,6 +3402,16 @@
         md = (r.account && r.account.meta) || md;
         if (r.secret) hienKhoa(r.secret);
       } catch (e) { alert(window.t("ht.loi_doi") + " " + e.message); }
+    };
+    var nutZo = box.querySelector("#htZoOauth");
+    if (nutZo) nutZo.onclick = function () {
+      capQuyenZalo({ credentials: box.querySelector("#htToken").value.trim(), accountId: a.id,
+                     note: box.querySelector("#htZoOauthNote"), btn: nutZo, onDone: function () {
+                       dong();
+                       _dauVetTK = "";
+                       taiTK(true);
+                       if (_tab === "bot" || _tab === "kenh") veTab();
+                     } });
     };
     if (box.querySelector("#htCheck")) box.querySelector("#htCheck").onclick = async function () {
       var t = box.querySelector("#htToken").value.trim();
@@ -2789,7 +3459,6 @@
       var bao = r.so_tin
         ? window.t("ht.da_nhap_cu", { tin: r.so_tin, chat: r.so_cuoc_chat })
         : window.t("ht.khong_co_tin_cu");
-      if (r.bo_qua) bao += "\n" + window.t("ht.nhap_cu_bo_qua", { count: r.bo_qua });
       if (r.het_tran) bao += "\n" + window.t("ht.nhap_cu_het_tran");
       alert(bao);
     } catch (e) { alert(window.t("ht.loi_nhap_cu") + " " + e.message); }
@@ -2807,8 +3476,14 @@
   }
 
   // Mở trang này từ nơi khác (thẻ bot ở tab Chatbot, console.js) với tab hoặc bộ lọc sẵn.
+  // `opts.conv`: one conversation id (the `#ht=<id>` link of a report, console.js). Every filter is put aside, like openChat,
+  // so the chat is surely in the list, and the thread opens as soon as the page draws.
   function moTu(opts) {
     _cho = opts || {};
+    var convId = parseInt(_cho.conv, 10);
+    if (convId > 0) {
+      _cho = {}; _chon = convId; _msgs = []; _conv = null; _dauVetTin = ""; _vetMeta = "";
+    }
     var tabMo = chuanTab(_cho.tab || "");
     _tab = TABS.indexOf(tabMo) >= 0 ? tabMo : "inbox";
     if (_host && document.body.contains(_host)) { veTabs(); veTab(); return; }

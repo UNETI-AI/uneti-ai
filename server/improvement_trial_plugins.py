@@ -38,7 +38,9 @@ _RESERVED = {"uneti_connections", "uneti_read_file", "uneti_list_dir", "uneti_wr
 _GOAL_FILE = Path(__file__).resolve().parent.parent / "system" / "plugins" / "uneti-goal" / "plugin.py"
 # Pin the audited data-only branch; a coherent edited source+cache is still not
 # authority to reinterpret an arbitrary predicate as the ordinary-owner result.
-_GOAL_SOURCE_HASH = "d87a5e060fec900fe6856ce388c11aa7198ce76e3716f042c26dfc82d37b9cb2"
+# Re-pinned 2026-11-09 after an audit of the diff: the plugin opens the store with `RS.shared()` instead of
+# `RS.GoalStore()` (one opened store per file); `_visible`'s branches and what they return are unchanged.
+_GOAL_SOURCE_HASH = "78e4b7b26d2e4e4604cd8a709ea708c306b706aeb199a1599220e2dca5b93ae8"
 
 
 def _plain(value):

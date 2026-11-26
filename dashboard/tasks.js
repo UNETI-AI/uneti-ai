@@ -58,7 +58,7 @@
     if (s === "review") return "ask";
     if (s === "blocked") {
       var k = c.block_kind || "";
-      if (k === "needs_input" || k === "capability") return "ask";
+      if (k === "needs_input" || k === "capability" || k === "acceptance_failed") return "ask";
       if (k === "cancelled") return "cancel";
       return "calm";
     }
@@ -104,7 +104,8 @@
           id: "k:" + c.id, src: "kanban", ref: c.id, title: c.title || c.intent || "", desc: c.intent || "",
           who: agentOf(c) === CORE ? whoOf("k:" + c.id, c.created_by) : agentOf(c), st: st, date: ts.date || (FIN[st] ? null : today), time: ts.time, rep: "",
           result: c.result || "", reason: c.block_reason || "", blockKind: c.block_kind || "", status: c.status,
-          needsApproval: !!c.needs_approval, took: Number(md.run_seconds || 0), at: when || c.created_at || 0, raw: c
+          needsApproval: !!c.needs_approval, unverified: (c.status === "done" || c.status === "review") && String(md.acceptance_check || "") === "unverified",
+          took: Number(md.run_seconds || 0), at: when || c.created_at || 0, raw: c
         };
         items.push(it);
         if (st === "done" || st === "cancel") log.push({ at: it.at, title: it.title, text: it.result, who: it.who, ok: st === "done", ref: it.id });
@@ -123,7 +124,9 @@
         var title = r.label || r.text || "";
         var mode = r.mode === "notify" ? "remind" : "do", rwho = whoOf("r:" + r.id, r.created_by, r.agent);
         if (rep) {
-          recurring.push({ id: "r:" + r.id, src: "reminder", ref: r.id, title: title, who: rwho, sc: rep, next: r.due_at || 0,
+          // Issue 1480: runs skipped because an earlier one was late or long show next to the schedule.
+          var sc = rep + (Number(r.missed_total) > 0 ? " · " + tw("nv.rep.missed", { n: Number(r.missed_total) }) : "");
+          recurring.push({ id: "r:" + r.id, src: "reminder", ref: r.id, title: title, who: rwho, sc: sc, next: r.due_at || 0,
             on: !paused, running: !!r.running, mode: mode, raw: r });
         }
         if (paused) return;
@@ -515,13 +518,19 @@
   async function getJSON(url) {
     try { var r = await fetch(url, { cache: "no-store" }); return r.ok ? await r.json() : null; } catch (e) { return null; }
   }
+  // A failed request (404 from an older server, 500) answers {"detail": ...} without "ok", which act() read as success.
+  async function asResult(r) {
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok && (!j || j.ok === undefined)) j = { ok: false, error: (j && typeof j.detail === "string" && j.detail) || ("HTTP " + r.status) };
+    return j;
+  }
   async function postForm(url, fields) {
     var fd = new FormData();
     Object.keys(fields || {}).forEach(function (k) { if (fields[k] != null) fd.append(k, fields[k]); });
-    try { var r = await fetch(url, { method: "POST", body: fd }); return await r.json(); } catch (e) { return { ok: false, error: String(e) }; }
+    try { return asResult(await fetch(url, { method: "POST", body: fd })); } catch (e) { return { ok: false, error: String(e) }; }
   }
   async function postJSON(url, body) {
-    try { var r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); return await r.json(); }
+    try { return asResult(await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })); }
     catch (e) { return { ok: false, error: String(e) }; }
   }
   function mine(body) { return postJSON(body.__url, Object.assign({ brain: brain() }, body, { __url: undefined })); }
@@ -550,13 +559,14 @@
       getJSON("/kanban?brain=" + enc + "&history=40"), getJSON("/viec/all"), getJSON("/reminders?brain=" + enc),
       getJSON("/watch?brain=" + enc), getJSON("/incidents?limit=50"), getJSON("/loops/log?brain=" + enc + "&limit=60"),
       S.agents ? Promise.resolve(null) : getJSON("/agents?brain=" + enc + "&prompt=0&system=1"),
-      getJSON("/my-tasks?brain=" + enc), getJSON("/tasks/bots?brain=" + enc)
+      getJSON("/my-tasks?brain=" + enc), getJSON("/tasks/bots?brain=" + enc), getJSON("/schedules/this-machine")
     ]);
     if (!S || S !== st) return;   // the page closed (or opened again) while these were on their way
     if (res[6]) S.agents = (res[6].agents || res[6] || []).filter(function (a) { return a && a.slug; });
     S.brains = ((res[1] && res[1].brains) || []).map(function (x) { return { name: x.label || x.name, path: x.path, def: x.is_default }; });
     S.notify = (res[2] && res[2].notify) || {};
     if (res[8]) S.bots = res[8];
+    if (res[9]) S.runsHere = res[9].runs !== false;
     S.ai = model({ kanban: res[0] || {}, viec: res[1] || {}, rems: res[2] || {}, watch: res[3] || {}, incidents: res[4] || {}, loopLog: res[5] || {}, brain: b,
       bots: S.bots || {}, agents: S.agents || [] });
     S.my = res[7] && res[7].ok ? res[7] : (S.my || { tasks: [], projects: [] });
@@ -683,6 +693,7 @@
   }
   function chip(it) {
     if (it.over) return '<span class="nv-chip c-over">' + esc(tw("nv.st.over", { d: shortDate(it.date) })) + "</span>";
+    if (it.unverified && it.st === "done") return '<span class="nv-chip s-ask">' + esc(tw("nv.st.unverified")) + "</span>";
     var k = { run: "nv.st.run", ask: "nv.st.ask", calm: "nv.st.calm", queue: "nv.st.queue", cancel: "nv.st.cancel" }[it.st];
     return k ? '<span class="nv-chip s-' + it.st + '">' + esc(tw(k)) + "</span>" : "";
   }
@@ -825,6 +836,7 @@
       + '<span class="nv-tm">' + time + '</span><span class="nv-st">' + lead + "</span>"
       + '<span class="nv-body"><span class="nv-ti">' + esc(it.title) + "</span>" + meta(it)
       + (it.st === "ask" && it.reason ? '<span class="nv-note c-ask">' + esc(it.reason) + "</span>" : "")
+      + (it.unverified && it.st !== "calm" && !it.reason ? '<span class="nv-note c-ask">' + esc(tw("nv.acc.unverified")) + "</span>" : "")
       + (it.st === "calm" && it.reason ? '<span class="nv-note">' + esc(it.reason) + "</span>" : "") + "</span>"
       + (chips ? '<span class="nv-chipcol">' + chips + "</span>" : "") + "</button>"
       + (it.src === "mine" ? '<span class="nv-ra">' + (task ? triIcons(it) : hOver ? habitOverIcons(it) : "") + sb + "</span>"
@@ -926,6 +938,12 @@
     return { today: "nv.empty.today", over: "nv.empty.over", rep: "nv.empty.rep", done: "nv.empty.done" }[v] || "nv.empty.list";
   }
   function statsCtx() { return { tab: S.tab, brain: brain(), redraw: function () { if (S) render(); }, avatar: avatar }; }
+  // Reminders and loops sync to every machine; this switch (kept per machine) stops them firing here too.
+  function hereRow() {
+    var on = S.runsHere !== false;
+    return '<div class="nv-ask" role="status">' + ic(on ? "play" : "pause", "c-ask") + '<span class="nv-ask-t">' + esc(tw(on ? "nv.here.on" : "nv.here.off"))
+      + '</span><button type="button" class="nv-btn sm" data-act="here" data-v="' + (on ? "0" : "1") + '">' + esc(tw(on ? "nv.here.stop" : "nv.here.start")) + "</button></div>";
+  }
   function viewHtml(v) {
     var h = '<div class="nv-vh"><h2>' + esc(viewTitle(v)) + "</h2>" + (v === "over" ? overBtn() : "") + "</div>";
     var me = S.tab === "me";
@@ -933,6 +951,7 @@
     var empty = me && v !== "done" && v !== "rep" ? emptyMine(v) : '<div class="nv-empty">' + esc(tw(emptyKey(v))) + "</div>";
     if (v === "rep") {
       var R = byRepTimeline(M().recurring.filter(function (r) { return !r.habit && (!q() || r.title.toLowerCase().indexOf(q()) >= 0); }));
+      if (!me) h += hereRow();
       return h + (R.length ? R.map(function (r) { return repRow(r); }).join("") : empty);
     }
     if (v === "habit") return h + habitView();
@@ -1091,15 +1110,80 @@
       + '<button type="button" role="tab" data-act="tab" data-v="ai" aria-selected="' + (S.tab === "ai") + '" class="' + (S.tab === "ai" ? "on" : "") + '">' + avatar(CORE, 18) + "<span>" + esc(tw("nv.tab.ai_s")) + '</span><span class="nv-n">' + nAi + "</span></button>"
       + '<button type="button" role="tab" data-act="tab" data-v="me" aria-selected="' + (S.tab === "me") + '" class="' + (S.tab === "me" ? "on" : "") + '">' + "<span>" + esc(tw("nv.tab.me_s")) + '</span><span class="nv-n">' + nMe + "</span></button></div>";
   }
+  // ---------- draw only what changed, and only the layout on screen (2026-11-13) ----------
+  // Measured on a phone-speed CPU with 170 tasks: one draw of the page writes 340 KB of HTML and blocks the page for
+  // about 0.39 s. The page drew twice on every opening (the copy of the last visit, then the fresh answer, nearly always
+  // the same), again on every poll (every 30 s, every 5 s while a task runs) and built the wide AND the phone layout
+  // each time although only one is ever on screen.
+  //
+  // put(el, html) writes unless `html` is exactly what the last draw wrote into `el` AND nobody has touched the page
+  // since. The second half matters: a click may change the page by hand ahead of the server (the tick of a checkbox),
+  // and the draw that follows must put the server's truth back even when its HTML equals the last one. Every click,
+  // key, edit, drop or paste inside the page sets S.touched (see mount), so only the passive draws (the poll, the fresh
+  // answer behind the instant draw) can skip.
+  // `keep`: a list. The task at the top of the screen stays where it is across the write (see holdRow below).
+  function put(el, html, keep) {
+    if (!el) return false;
+    if (!S.touched && el.__nvHtml === html) return false;
+    var at = keep ? holdRow(el) : null;
+    el.innerHTML = html;
+    el.__nvHtml = html;
+    if (at) backToRow(el, at);
+    return true;
+  }
+  // A redraw makes every card a new one. The cards above the screen then count with the height tasks.css assumes for a
+  // card not drawn yet (content-visibility), no longer with their real one, so a list read halfway down would jump by
+  // the difference. So the first task on screen is noted before the write and put back at the same height after it.
+  // Nothing to do while the start of the list is on screen (the usual case: nothing above can shift).
+  function scrollerOf(el) {
+    for (var p = el.parentElement; p; p = p.parentElement) {
+      var o = getComputedStyle(p).overflowY;
+      if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight + 1) return p;
+    }
+    return null;   // the window scrolls
+  }
+  function holdRow(el) {
+    if (!el.getBoundingClientRect || typeof getComputedStyle !== "function") return null;
+    var sc = scrollerOf(el), edge = sc ? sc.getBoundingClientRect().top : 0;
+    if (el.getBoundingClientRect().top >= edge) return null;
+    var rows = el.querySelectorAll("[data-open]"), lo = 0, hi = rows.length - 1, hit = -1;
+    while (lo <= hi) {   // the rows stand in order: find the first one that reaches below the top edge
+      var mid = (lo + hi) >> 1;
+      if (rows[mid].getBoundingClientRect().bottom > edge) { hit = mid; hi = mid - 1; } else lo = mid + 1;
+    }
+    if (hit < 0) return null;
+    var id = rows[hit].getAttribute("data-open"), nth = 0;
+    for (var i = 0; i < hit; i++) if (rows[i].getAttribute("data-open") === id) nth++;   // the same task can stand twice
+    return { sc: sc, id: id, nth: nth, y: rows[hit].getBoundingClientRect().top };
+  }
+  function backToRow(el, at) {
+    var rows = el.querySelectorAll("[data-open]"), seen = 0;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].getAttribute("data-open") !== at.id) continue;
+      if (seen++ < at.nth) continue;
+      var d = rows[i].getBoundingClientRect().top - at.y;
+      if (Math.abs(d) >= 1) { if (at.sc) at.sc.scrollTop += d; else window.scrollBy(0, d); }
+      return;
+    }
+  }
+  var SEARCH_WAIT_MS = 110;
+  // The layouts switch at this width in tasks.css (.nv-desk / .nv-phone).
+  function isPhone() { return window.innerWidth <= 760; }
   function renderDesk() {
     var D = S.root.querySelector(".nv-desk");
-    D.querySelector(".nv-side").innerHTML = sideHtml();
-    D.querySelector(".nv-top").innerHTML = tabsHtml();
-    D.querySelector(".nv-askbox").innerHTML = askBar();
+    put(D.querySelector(".nv-side"), sideHtml());
+    put(D.querySelector(".nv-top"), tabsHtml());
+    put(D.querySelector(".nv-askbox"), askBar());
     D.querySelector(".nv-search").hidden = S.view === "stats";   // 0.429.0: nothing to search on Stats
-    D.querySelector(".nv-view").innerHTML = viewHtml(S.view);
+    put(D.querySelector(".nv-view"), viewHtml(S.view), true);
     fitSide();
   }
+  // The layout that is not on screen holds nothing: no hidden copy of the list to build, parse and keep in memory.
+  function clearDesk() {
+    var D = S.root.querySelector(".nv-desk");
+    put(D.querySelector(".nv-side"), ""); put(D.querySelector(".nv-view"), "");
+  }
+  function clearPhone() { put(S.root.querySelector(".nv-phone .nv-pbody"), ""); }
   function fitSide() {
     var s = S && S.root.querySelector(".nv-side");
     if (!s || window.innerWidth <= 760) return;
@@ -1128,8 +1212,8 @@
   }
   function renderPhone() {
     var el = S.root.querySelector(".nv-phone");
-    el.querySelector(".nv-ptabs").innerHTML = tabsHtml();
-    el.querySelector(".nv-pbody").innerHTML = phoneHtml();
+    put(el.querySelector(".nv-ptabs"), tabsHtml());
+    put(el.querySelector(".nv-pbody"), phoneHtml(), true);
     var te = el.querySelector(".nv-titleed"); if (te) fitTA(te);
   }
 
@@ -1216,19 +1300,30 @@
     if (it.src === "mine") return mineDetail(it, phone);
     var isRep = !!it.sc;
     var r = isRep ? it : S.ai.recurring.find(function (x) { return x.id === it.id; });
-    var h = '<div class="nv-dhead">' + (isRep ? "" : chip(it)) + "<h3>" + esc(it.title) + "</h3>" + (it.desc && it.desc !== it.title ? '<div class="nv-desc">' + esc(it.desc) + "</div>" : "") + "</div>";
+    var dchip = isRep ? "" : chip(it) + (it.unverified && it.st !== "done" ? '<span class="nv-chip s-ask">' + esc(tw("nv.st.unverified")) + "</span>" : "");
+    var h = '<div class="nv-dhead">' + dchip + "<h3>" + esc(it.title) + "</h3>" + (it.desc && it.desc !== it.title ? '<div class="nv-desc">' + esc(it.desc) + "</div>" : "") + "</div>";
     var acts = "";
     if (isRep) {
       acts = it.running ? '<button type="button" class="nv-btn" data-act="rstop" data-id="' + esc(it.id) + '">' + ic("square") + esc(tw("nv.a.stop")) + "</button>"
         : '<button type="button" class="nv-btn pri" data-act="rrun" data-id="' + esc(it.id) + '"' + (it.on ? "" : " disabled") + ">" + ic("play") + esc(tw("nv.a.run")) + "</button>";
     } else if (it.st === "run") acts = '<button type="button" class="nv-btn" data-act="stop" data-id="' + esc(it.id) + '">' + ic("square") + esc(tw("nv.a.stop")) + "</button>";
     else if (it.src === "kanban" && it.st === "ask" && it.blockKind === "capability") acts = '<button type="button" class="nv-btn pri" data-act="grant" data-id="' + esc(it.id) + '">' + ic("key-round") + esc(tw("nv.a.grant")) + "</button>";
+    // 2026-11-08: the acceptance check failed the result. Nothing to answer, so two choices instead of a reply box.
+    else if (it.src === "kanban" && it.st === "ask" && it.blockKind === "acceptance_failed") acts = '<button type="button" class="nv-btn pri" data-act="accfix" data-id="' + esc(it.id) + '">' + ic("rotate-cw") + esc(tw("nv.a.accfix")) + '</button><button type="button" class="nv-btn" data-act="accok" data-id="' + esc(it.id) + '">' + ic("check") + esc(tw("nv.a.accok")) + "</button>";
     else if (it.src === "kanban" && it.st === "ask" && it.status === "review") acts = '<button type="button" class="nv-btn pri" data-act="approve" data-id="' + esc(it.id) + '">' + ic("check") + esc(tw("nv.a.approve")) + "</button>";
     else if (!FIN[it.st] && it.st !== "ask") acts = '<button type="button" class="nv-btn pri" data-act="run" data-id="' + esc(it.id) + '">' + ic("play") + esc(it.st === "calm" ? tw("nv.a.retry") : tw("nv.a.run")) + "</button>";
     var prog = isRep ? (it.on ? tw("nv.rep.next", { t: it.next ? whenText(it.next) : "-" }) : tw("nv.rep.off"))
       : it.st === "done" ? (it.result || tw("nv.log.empty")) : it.st === "ask" ? (it.reason || tw("nv.st.ask")) : it.st === "calm" ? (it.reason || tw("nv.st.calm"))
       : it.st === "run" ? tw("nv.st.run") : it.st === "cancel" ? tw("nv.st.cancel") : it.st === "queue" ? tw("nv.prog.queue") : tw("nv.prog.sched");
-    h += '<div class="nv-sec2"><div class="nv-cap">' + esc(it.st === "done" ? tw("nv.cap.result") : tw("nv.cap.progress")) + '</div><div class="nv-res">' + esc(prog) + "</div>" + (acts ? '<div class="nv-acts">' + acts + "</div>" : "") + "</div>";
+    var warn = it.unverified ? '<div class="nv-note c-ask">' + esc(tw("nv.acc.unverified")) + "</div>" : "";
+    h += '<div class="nv-sec2"><div class="nv-cap">' + esc(it.st === "done" ? tw("nv.cap.result") : it.blockKind === "acceptance_failed" && it.st === "ask" ? tw("nv.acc.cap") : tw("nv.cap.progress")) + '</div>' + warn + '<div class="nv-res">' + esc(prog) + "</div>" + (acts ? '<div class="nv-acts">' + acts + "</div>" : "") + "</div>";
+    // 2026-11-21: steps only the owner can do (listen, approve, upload a file past a tool's cap), set aside by the
+    // specifier or the checker instead of failing the job over them.
+    var left = !isRep && it.src === "kanban" ? ((it.raw && it.raw.metadata) || {}).handoff : null;
+    if (left && left.length) {
+      h += '<div class="nv-sec2"><div class="nv-cap">' + esc(tw("nv.handoff.cap")) + '</div><ul class="nv-left">'
+        + left.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>";
+    }
     if (!isRep && it.src === "kanban" && it.st === "ask" && it.blockKind === "needs_input") {
       h += '<form class="nv-sec2 nv-answer" data-answer="' + esc(it.id) + '"><label class="nv-cap" for="nvAns">' + esc(tw("nv.answer")) + '</label><textarea id="nvAns" class="nv-ta" required></textarea><div class="nv-acts"><button type="submit" class="nv-btn pri">' + esc(tw("nv.send")) + "</button></div></form>";
     }
@@ -1337,7 +1432,7 @@
   function reorderTags(ids) { return act(mine({ __url: "/my-tasks/project", order_ids: ids }), tw("nv.t.moved")); }
   function noteResults(sh) {
     if (!sh.q) return "";
-    if (!sh.res) return '<div class="nv-empty">' + esc(tw("common.loading")) + "</div>";
+    if (!sh.res) return '<div class="nv-empty pg-loading">' + esc(tw("common.loading")) + "</div>";
     if (!sh.res.length) return '<div class="nv-empty">' + esc(tw("nv.ln.none")) + "</div>";
     return sh.res.map(function (r) {
       return '<button type="button" class="nv-mi" data-act="nlpick" data-id="' + esc(sh.id) + '" data-v="' + esc(r.target) + '">' + ic("file-text") + '<span class="nv-lbl">' + esc(r.name) + '<small class="nv-nlp">' + esc(r.path) + "</small></span></button>";
@@ -1789,7 +1884,10 @@
         if (!window.confirm(tw("kanban.confirm_grant"))) return;
         return act(postForm("/kanban/task/grant", { brain: b, id: it.ref }), tw("nv.ok.granted"));
       case "approve": return act(postForm("/kanban/task/move", { brain: b, id: it.ref, status: "done" }), tw("nv.ok.approved"));
+      case "accfix": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "fix" }), tw("nv.ok.accfix"));
+      case "accok": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "accept" }), tw("nv.ok.accok"));
       case "resolve": return act(postJSON("/incidents/resolve", { id: id }), tw("nv.ok.resolved"));
+      case "here": return act(postForm("/schedules/this-machine", { runs: el.dataset.v }), el.dataset.v === "1" ? tw("nv.here.start_ok") : tw("nv.here.stop_ok"));
       case "gochan": if (window.UnetiNav && window.UnetiNav.go) window.UnetiNav.go("channels"); return;
       case "orch": return act(postForm("/kanban/orchestration", { brain: b, mode: el.dataset.v }), el.dataset.v === "off" ? tw("nv.orch.off_ok") : tw("nv.orch.on_ok"));
       case "overall": {
@@ -2249,8 +2347,18 @@
   function fitTA(el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; }
   function render() {
     if (!S || !S.ai) return;
-    renderDesk(); renderPhone(); renderLayer(); pulseMotion();
+    var phone = isPhone();
+    if (phone) { clearDesk(); renderPhone(); } else { renderDesk(); clearPhone(); }
+    renderLayer(); pulseMotion();
+    S.phoneDrawn = phone;
+    S.touched = false;
   }
+  // The window crossed the width where the layouts switch: the one now on screen has not been drawn yet.
+  function onResize() {
+    fitSide();
+    if (S && S.ai && S.phoneDrawn !== undefined && S.phoneDrawn !== isPhone()) render();
+  }
+  function markTouched() { if (S) S.touched = true; }
   function setView(v) { S.view = v; S.sel = null; lsSet("view." + S.tab, v); render(); }
   function setTab(tab) {
     S.tab = tab; lsSet("tab", tab);
@@ -2418,10 +2526,18 @@
     ["dragstart", "dragover", "drop", "dragend"].forEach(function (k) { el.addEventListener(k, onDrag); });
     el.addEventListener("paste", onPasteFiles);
     el.addEventListener("drop", onPasteFiles);
+    // Anything the user does inside the page makes the next draw a full one (see put()).
+    ["click", "change", "submit", "input", "keydown", "dragstart", "drop", "paste"].forEach(function (k) { el.addEventListener(k, markTouched, true); });
     document.addEventListener("keydown", onKey);
-    window.addEventListener("resize", fitSide);
+    window.addEventListener("resize", onResize);
     document.addEventListener("scroll", fitSide, { passive: true, capture: true });   // the page scrolls inside #cviewBody
-    el.querySelector("#nvQ").addEventListener("input", function (e) { S.q = e.target.value; S.root.querySelector(".nv-view").innerHTML = viewHtml(S.view); });
+    // The list follows the search box a moment after the last key, not on every key (2026-11-13): each redraw of a long
+    // list held the page long enough for the next letter to appear late. The wait is short enough to feel immediate.
+    el.querySelector("#nvQ").addEventListener("input", function (e) {
+      S.q = e.target.value;
+      clearTimeout(S.qT);
+      S.qT = setTimeout(function () { if (S && S.root === el) put(S.root.querySelector(".nv-view"), viewHtml(S.view)); }, SEARCH_WAIT_MS);
+    });
     var fixView = function () {
       if (S.view !== "stats" && !lists().some(function (L) { return L[0] === S.view; }) && S.view.indexOf(S.tab === "me" ? "proj:" : "who:") !== 0) S.view = "today";
     };
@@ -2438,22 +2554,30 @@
     if (!S) return;
     keepLast();
     clearTimeout(S.poll);
+    clearTimeout(S.qT);
     document.removeEventListener("keydown", onKey);
-    window.removeEventListener("resize", fitSide);
+    window.removeEventListener("resize", onResize);
     document.removeEventListener("scroll", fitSide, { capture: true });
     S = null;
   }
 
   // UNETI AI opens a Kanban job on screen (ui-actions.js, action open_task): UNETI AI tab, details of that job.
-  async function show(ref) {
+  function show(ref) { return openItem("k:" + String(ref || "").replace(/^k:/, "")); }
+  // A `#task=<id>` link (console.js runDeepLink) opens one item: a Kanban job (k:), a reminder (r:) or one of the
+  // owner's own tasks (m:). It picks the tab the item lives on, reloads once when the item is not in the lists yet
+  // (made a moment ago), and answers false when this brain has no such item.
+  async function openItem(id) {
     if (!S || !S.ai) return false;
-    var id = "k:" + String(ref || "").replace(/^k:/, "");
-    if (S.tab !== "ai") setTab("ai");
+    id = String(id || "");
+    var tab = id.indexOf("m:") === 0 ? "me" : "ai";
+    if (S.tab !== tab) setTab(tab);
     if (!find(id)) { await load(); if (!S) return false; }
     if (!find(id)) return false;
+    // The morning sheet setTab("me") may have raised would sit on top of the item the link asked for.
+    if (S.sheet && S.sheet.kind === "morning") S.sheet = null;
     openDetail(id);
     return true;
   }
 
-  window.UnetiTasks = { mount: mount, unmount: unmount, show: show, ready: function () { return !!(S && S.ai); }, morning: function (force) { return morning(force); }, _model: model_ };
+  window.UnetiTasks = { mount: mount, unmount: unmount, show: show, ready: function () { return !!(S && S.ai); }, openItem: openItem, morning: function (force) { return morning(force); }, _model: model_ };
 })();

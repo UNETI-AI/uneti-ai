@@ -288,6 +288,18 @@ def permission_cho_mode(mode: Optional[str]) -> list:
     return args
 
 
+# Kept only when the CLI build lacks `--permission-mode` (see `GrokCLI.turn_cap`).
+NO_PERMISSION_FLAG_CAP = 900.0
+
+
+def turn_cap_seconds() -> float:
+    """UNETI_GROK_TIMEOUT in seconds; unset, 0, negative or garbage = no cap (the default since 2026-11-07)."""
+    try:
+        return max(0.0, float(os.environ.get("UNETI_GROK_TIMEOUT") or 0))
+    except ValueError:
+        return 0.0
+
+
 # ---------------------------------------------------------------------------
 # TOML tối thiểu: đủ để round-trip `config.toml` của Grok
 # ---------------------------------------------------------------------------
@@ -1065,13 +1077,19 @@ class GrokCLI:
         # Độ sâu suy nghĩ (`main._cli_do_sau_khac` đặt). None = không truyền cờ nào.
         # Chỉ tới được dòng lệnh khi `co_effort` thấy bản CLI này khai đủ cờ lẫn giá trị.
         self.effort = None
-        # Trần wall-clock cho MỘT lượt. Đây không phải phòng xa: `permission_cho_mode()` fail-
-        # closed, nên trên một bản CLI không khai `--permission-mode` nó không truyền cờ nào -
-        # và headless mà CLI dừng lại hỏi duyệt là treo tới vô tận, im lặng, không một dòng ra
-        # stdout để vòng readline thoát. Watchdog dưới đây là thứ duy nhất gỡ được ca đó.
-        self.timeout = float(os.environ.get("UNETI_GROK_TIMEOUT") or 900)
+        # Wall-clock cap for ONE turn, in seconds; 0 = none, the default since 2026-11-07 (owner: remove every model
+        # time cap). Read it through `turn_cap()`: on a CLI build without `--permission-mode` UNETI AI passes no approval
+        # flag, a headless run that stops to ask hangs silently forever, and the watchdog is the only way out, so that
+        # case alone keeps NO_PERMISSION_FLAG_CAP.
+        self.timeout = turn_cap_seconds()
         # Folder of an extra Grok account (plan_accounts.use, 0.353.0). None = account 1 (~/.grok).
         self.grok_home = None
+
+    def turn_cap(self) -> float:
+        """The cap this turn really runs under, in seconds; 0 = none."""
+        if self.timeout and self.timeout > 0:
+            return float(self.timeout)
+        return 0.0 if co_co("--permission-mode") else NO_PERMISSION_FLAG_CAP
 
     def is_available(self) -> bool:
         return self.cli_path is not None
@@ -1126,6 +1144,9 @@ class GrokCLI:
                 f.write(full)
         except Exception:
             tep = None
+        # Warm the `--help` cache in a worker thread: `_build_args` asks it for every flag, and a cold cache
+        # runs `grok --help` right here, which froze the event loop for seconds (2026-11-25).
+        await asyncio.to_thread(_help_text)
         args = self._build_args(prompt_file=tep, prompt_argv=full)
         chan = _chan_moi()
         chan["qua_file"] = bool(tep and "--prompt-file" in args)
@@ -1232,9 +1253,11 @@ class GrokCLI:
                         except Exception:
                             pass
 
-                canh = threading.Timer(self.timeout, cat)
-                canh.daemon = True
-                canh.start()
+                cap = self.turn_cap()
+                if cap > 0:
+                    canh = threading.Timer(cap, cat)
+                    canh.daemon = True
+                    canh.start()
                 for line in iter(proc.stdout.readline, ""):
                     line = line.strip()
                     if not line:
@@ -1262,11 +1285,12 @@ class GrokCLI:
                     loop.call_soon_threadsafe(
                         hang.put_nowait,
                         {"_exit": -1, "_err": localefmt.chu(
-                            f"Grok CLI chạy quá {int(self.timeout)}s nên bị "
+                            f"Grok CLI chạy quá {int(cap)}s nên bị "
                             f"cắt. Nếu việc thật sự dài thì nâng biến môi "
-                            f"trường UNETI_GROK_TIMEOUT.",
-                            f"Grok CLI ran over {int(self.timeout)}s and was cut off. "
-                            f"If the job really is long, raise the environment variable UNETI_GROK_TIMEOUT.")})
+                            f"trường UNETI_GROK_TIMEOUT, hoặc đặt 0 để bỏ trần.",
+                            f"Grok CLI ran over {int(cap)}s and was cut off. "
+                            f"If the job really is long, raise the environment variable UNETI_GROK_TIMEOUT, "
+                            f"or set it to 0 for no cap.")})
                 elif ma != 0:
                     loop.call_soon_threadsafe(hang.put_nowait, {"_exit": ma, "_err": err})
                 elif err:
@@ -1315,13 +1339,21 @@ class GrokCLI:
 
         threading.Thread(target=doc_luong, name=f"uneti-grok-{self.tag}", daemon=True).start()
 
+        import text_breaks
+        sau_tool = False   # a tool call came since the last text: the next text starts a new paragraph
         while True:
             ev = await hang.get()
             if ev is HET:
                 break
             _n = len(cac_manh)
             for ra in self._doi_su_kien(ev, cac_manh, chan):
+                if ra.get("type") == "tool_call":
+                    sau_tool = True
                 yield ra
+            # 2026-11-16: text before and after a tool call used to reach the chat glued together.
+            if sau_tool and len(cac_manh) > _n and "_raw" not in ev:
+                text_breaks.break_after_tool(cac_manh, _n)
+                sau_tool = False
             # 0.438.6: chữ xem trước, ra ngay từng mẩu như Codex/Claude Code. Câu trả lời thật vẫn
             # là sự kiện `final` cuối lượt; nơi nào không biết `delta` thì bỏ qua (bot, việc nền).
             # Dòng không phải JSON (`_raw`) có thể là log lọt ra stdout nên không hiện trước.

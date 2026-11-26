@@ -1,13 +1,15 @@
 <!-- translated-from: README.md sha256:2e10ad3d2a86 -->
 <div align="center">
 
-<img src="../../../dashboard/logo.svg" width="88" alt="Логотип UNETI AI">
+<a href="https://uneti-ai.github.io/uneti-ai/"><img src="../../assets/social-preview.png" width="100%" alt="UNETI AI: Your AI Workforce. Never miss the best AI."></a>
 
 # UNETI AI
 
-### Ваш самостоятельно размещаемый ИИ-агент со сменным мозгом и Second Brain, который с каждым днём становится умнее.
+### Ваша AI-команда. Не упускайте лучший ИИ.
 
-Запускайте его на ноутбуке или небольшом VPS. Говорите с ним голосом. Подключите Claude, ChatGPT, Grok, Gemini или любого из 12 провайдеров, сохраняйте все инструменты при смене модели и позвольте ему работать в фоне, пока вы спите.
+UNETI AI превращает **Claude, ChatGPT, Gemini, Grok** и выбранные вами модели в команду, которая работает 24/7 на вашем компьютере или сервере. У каждого коллеги своя роль, общая память и инструменты, и он продолжает работать в фоне. Вышла модель лучше? Переключитесь и сохраните всё, чему команда научилась.
+
+**🌐 Сайт: [uneti-ai.github.io](https://uneti-ai.github.io/uneti-ai/)** · Открытый код · Self-hosted · 14 провайдеров ИИ
 
 [![GitHub stars](https://img.shields.io/github/stars/uneti-ai/uneti-ai?style=flat&logo=github&label=stars)](https://github.com/uneti-ai/uneti-ai/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](../../../LICENSE)
@@ -117,7 +119,7 @@ UNETI AI **не** чат-бот. Это **самостоятельно разм�
 | **Работа** | Отвечает и ждёт | **Фоновые циклы (loops), напоминания и очередь задач под управлением ИИ**, которые отчитываются перед вами |
 | **Интерфейс** | Окно чата | Панель + граф знаний + **голос без рук** + Telegram, Slack, WhatsApp, Zalo + CLI |
 | **Ваша работа** | Остаётся на серверах поставщика, в формате поставщика | **Обычные файлы на вашей машине**: история, память, skills, агенты и workflows переходят к любой новой модели |
-| **Развёртывание** | Чужое облако | **Self-hosted**: [Hostinger](https://www.hostinger.com?REFERRALCODE=UTRBLOGMIDSN) в один клик, Docker или любой VPS |
+| **Развёртывание** | Чужое облако | **Self-hosted**: [Hostinger](https://www.hostinger.com?REFERRALCODE=UNETIOS) в один клик, Docker или любой VPS |
 
 > 💡 **Философия: возможности живут в UNETI AI, а не в модели.** Каждый мозг получает один и тот же набор инструментов через общий хаб подключений (MCP Hub). Переход с Claude на Gemini ничего вам не стоит, кроме доступа к shell, который есть только у CLI-движков.
 
@@ -247,7 +249,7 @@ flowchart LR
 <details open>
 <summary><b>Вариант 1: Hostinger Docker Manager (домен + HTTPS, в один клик)</b></summary>
 
-> 🛒 **Ещё нет VPS?** [Возьмите VPS на Hostinger здесь](https://www.hostinger.com?REFERRALCODE=UTRBLOGMIDSN). Docker Manager там встроен, поэтому UNETI AI ставится в один клик. Когда VPS будет готов, вернитесь к шагам ниже.
+> 🛒 **Ещё нет VPS?** [Возьмите VPS на Hostinger здесь](https://www.hostinger.com?REFERRALCODE=UNETIOS). Docker Manager там встроен, поэтому UNETI AI ставится в один клик. Когда VPS будет готов, вернитесь к шагам ниже.
 
 Hostinger VPS → **Docker Manager → Compose → URL** → вставьте файл для Hostinger и нажмите **Deploy**:
 
@@ -275,7 +277,7 @@ https://raw.githubusercontent.com/uneti-ai/uneti-ai/main/docker-compose.hostinge
 <details>
 <summary><b>Вариант 2: Docker на любом VPS (клонировать не нужно)</b></summary>
 
-> 🛒 **Нужен VPS?** [VPS на Hostinger](https://www.hostinger.com?REFERRALCODE=UTRBLOGMIDSN) подходит и для этого варианта.
+> 🛒 **Нужен VPS?** [VPS на Hostinger](https://www.hostinger.com?REFERRALCODE=UNETIOS) подходит и для этого варианта.
 
 ```bash
 # Docker required (don't have it?  curl -fsSL https://get.docker.com | sh)
@@ -507,5 +509,7 @@ UNETI AI бесплатен и открыт, и пока что код пише�
 
 <div align="center">
 <br>
-Сделано с ☕ во Вьетнаме, автор <b><a href="https://minhquy.vn">Minh Quý</a></b>
+<a href="https://nguyenminhquy.com"><img src="../../assets/author.webp" width="96" height="96" alt="Minh Quý"></a><br>
+<b><a href="https://uneti-ai.github.io/uneti-ai/">uneti-ai.github.io</a></b><br>
+Сделано с ☕ во Вьетнаме, автор <b><a href="https://nguyenminhquy.com">Minh Quý</a></b>
 </div>

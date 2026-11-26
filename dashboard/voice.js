@@ -133,6 +133,7 @@ class UnetiVoice {
     // onTranscript ở đây để onend của recognition không phải biết gì về chuyện này.
     this.sttUpload = false;                            // app.js bật khi cài đặt stt_provider = groq
     this.sttUrl = "/stt";
+    this.sttSession = null;                            // app.js: () => id of the open chat, so its model's ear hears
     this._rec = null;
     this._recChunks = [];
     const _userTranscript = this.onTranscript;
@@ -167,6 +168,7 @@ class UnetiVoice {
     if (!this.audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.audioCtx = new AC();
+      UnetiVoice.toSpeaker(this.audioCtx);   // read-aloud is routed through this context when it runs
     }
     if (this.audioCtx.state === "suspended") this.audioCtx.resume();
     return this.audioCtx;
@@ -179,9 +181,10 @@ class UnetiVoice {
       const ctx = this._ensureCtx();
       if (!this.micStream) {
         // Bật khử vọng/khử ồn: giảm việc mic nghe lại chính giọng TTS (chống tự-kích-hoạt + lồng tiếng).
-        const st = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-        });
+        // The mic picked in Settings > Voice (audio-devices.js), the default one when it is gone.
+        const micOptions = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+        const st = await (window.UnetiAudioDevices ? window.UnetiAudioDevices.getMic(micOptions)
+          : navigator.mediaDevices.getUserMedia({ audio: micOptions }));
         // Chỗ này là ASYNC, và cái chờ có thể rất lâu (hộp xin quyền chờ người bấm Cho phép).
         // Trong lúc chờ, trên ĐIỆN THOẠI ta có thể đã quay lại NGHE: nhận luồng này vào là hai
         // đường lại tranh mic và nhận dạng câm, đúng lỗi _nhaMicStream sinh ra để chặn. Trả
@@ -279,6 +282,9 @@ class UnetiVoice {
       // Bản nháp của Web Speech đi kèm: server đối chiếu, Groq BỊA câu kết video (audio thiếu
       // tiếng) thì trả ok=false và ta giữ bản nháp (0.64.74, stt.khop_ban_nhap).
       fd.append("draft", text);
+      let sid = "";
+      try { sid = typeof this.sttSession === "function" ? String(this.sttSession() || "") : ""; } catch (e) { sid = ""; }
+      if (sid) fd.append("session", sid);
       const r = await fetch(url || this.sttUrl, { method: "POST", body: fd, signal: ctl.signal });
       const d = await r.json();
       return r.ok && d && d.ok && String(d.text || "").trim() ? String(d.text).trim() : text;
@@ -841,7 +847,7 @@ class UnetiVoice {
     const next = this.speechQueue && this.speechQueue[0];
     if (!next) return;
     const first = this._splitForLatency(next)[0];
-    if (first) this._preloadUrl(this._chunkUrl(first));
+    if (first) this._preloadUrl(this._chunkUrl(first, this._englishFlag(next)));
   }
 
   _preloadUrl(url) {
@@ -1042,6 +1048,11 @@ class UnetiVoice {
   // Âm lượng loa theo trạng thái: đang nhá thì nhỏ, không thì đầy. Gọi ở MỌI chỗ gắn audio
   // mới, vì mỗi khúc TTS là một phần tử Audio khác: quên một chỗ là khúc kế tiếp bật lại âm
   // lượng đầy ngay giữa lúc đang thăm dò, hỏng hết phép so.
+  // The speaker picked in Settings > Voice (audio-devices.js, 26/11/2026); the default when none is or it is gone.
+  static toSpeaker(target) {
+    try { if (window.UnetiAudioDevices) window.UnetiAudioDevices.applySpeaker(target); } catch (e) {}
+  }
+
   _apAmLuong(audio) {
     try { if (audio) audio.volume = this._dangNha ? UnetiVoice.NHA_GAIN : 1; } catch (e) {}
   }
@@ -1223,8 +1234,17 @@ class UnetiVoice {
       .trim();
   }
 
-  _chunkUrl(text) {
-    return `${this.ttsBackend}?text=${encodeURIComponent(text)}&voice=${encodeURIComponent(this._voiceFor(text))}&rate=${encodeURIComponent(this.ttsRate)}`;
+  // `en` = whether the WHOLE message the chunk belongs to is English (2026-11-08, owner): the server reads an English
+  // answer in English, even with Hoai My picked, and keeps the Vietnamese way of saying English words in a Vietnamese
+  // answer. Decided per message, so one chunk of an English answer that names "Hội thoại" stays English.
+  _chunkUrl(text, en = this._msgEnglish) {
+    const flag = en ? `&en=${encodeURIComponent(en)}` : "";
+    return `${this.ttsBackend}?text=${encodeURIComponent(text)}&voice=${encodeURIComponent(this._voiceFor(text))}&rate=${encodeURIComponent(this.ttsRate)}${flag}`;
+  }
+
+  _englishFlag(text) {
+    const L = typeof window !== "undefined" && window.UnetiVoiceLang;
+    return L && L.englishFlag ? L.englishFlag(text) : "";
   }
 
   // "auto" (0.220.0): the Edge voice follows the language of the text being read (voice-lang.js).
@@ -1239,6 +1259,7 @@ class UnetiVoice {
   async _speakBackend(text) {
     // KHÔNG stopSpeaking ở đây - hàng đợi (_pumpQueue) điều phối thứ tự đọc.
     // Chunk ĐẦU nhỏ (1 câu) để audio đầu tiên tổng hợp + tải NHANH → bớt khựng; các chunk sau to (liền mạch).
+    this._msgEnglish = this._englishFlag(text);
     this.ttsChunks = this._splitForLatency(text);
     this._preloaded = null;
     this.isPlaying = true;
@@ -1297,6 +1318,9 @@ class UnetiVoice {
     this._preloaded = null;
     this.currentAudio = audio;
     this._apAmLuong(audio);    // đang nhá tiếng thăm dò thì khúc mới cũng phải nhỏ theo
+    // The speaker picked in Settings > Voice (no picker on iPhone); a pick changed mid-call applies from here on.
+    UnetiVoice.toSpeaker(audio);
+    if (this.audioCtx) UnetiVoice.toSpeaker(this.audioCtx);
     this._chunkIndex = i;
     // Đo mạng: từ lúc gọi play() tới lúc thật sự phát. Quá slowMs thì báo "mạng chậm" - đây là
     // số đo thật, không phải trạng thái vẽ cho có (spec Voice V1 mục 4).
@@ -1391,14 +1415,15 @@ class UnetiVoice {
     const epoch = this._ttsEpoch;
     const done = onDone || (() => this._pumpQueue());
     const chunks = this._splitIntoChunks(text, 200);
+    const english = this._englishFlag(text) === "1";   // an English answer: no Vietnamese browser voice
     let idx = 0;
     const playNext = () => {
       if (epoch !== this._ttsEpoch) return;
       if (idx >= chunks.length) { done(); return; }
       const piece = chunks[idx++];
       const utter = new SpeechSynthesisUtterance(piece);
-      utter.lang = this.lang;
-      if (this.vietnameseVoice) utter.voice = this.vietnameseVoice;
+      utter.lang = english ? "en-US" : this.lang;
+      if (this.vietnameseVoice && !english) utter.voice = this.vietnameseVoice;
       utter.rate = 1.05;
       utter.onstart = () => this._audioActuallyStarted(epoch);
       utter.onend = () => { if (epoch !== this._ttsEpoch) return; if (this._countThis) this._wordsDone += UnetiVoice.demTu(piece); playNext(); };

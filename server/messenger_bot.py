@@ -41,6 +41,16 @@ thread. Sending uses the Page token: a direct message through `/<page id>/messag
 `/<comment id>/replies`, a private reply through `/<page id>/messages` with `recipient.comment_id` as on
 Facebook. Comments follow the Page's comment mode. The account meta keeps `ig_id`, `ig_username` and
 `instagram` ("on" / "off").
+
+Audit of 2026-11-20 (parity with WhatsApp, Telegram and Slack):
+  - Where the customer came from reaches the bot: a click-to-Messenger ad (its title), an m.me link with a
+    `ref`, a "Get started" with a referral. A referral that arrives on its own (an existing chat opened from an
+    ad) is kept for that person's next message. The Page now also subscribes `messaging_referrals`.
+  - A customer's VIDEO is watched (frames, plus speech with a speech-to-text key) through the same
+    `meta["video_url"]` path as Zalo, instead of the bot only receiving a link it cannot open.
+  - A sticker or the thumbs-up "like" is said in words instead of being downloaded as a photo to describe.
+  - Instagram: a reply to the account's story and a story mention are named as such.
+  - Rate limits and Meta's "temporary send failure" (HTTP 429, codes 613, 1200) wait and try again.
 """
 from __future__ import annotations
 
@@ -57,6 +67,8 @@ from pathlib import Path
 
 import httpx
 
+import bot_split
+import chat_files
 import localefmt
 import stt
 from bot_gateway import HangLuot, dong_vet, parse_chat_ids, ten_tool
@@ -65,11 +77,25 @@ from whatsapp_bot import verify_signature  # noqa: F401  - same Meta signature s
 GRAPH_VERSION = os.getenv("UNETI_MESSENGER_GRAPH_VERSION", os.getenv("UNETI_WHATSAPP_GRAPH_VERSION", "v23.0"))
 GRAPH = f"https://graph.facebook.com/{GRAPH_VERSION}"
 
-MAX_MSG = 1900               # Messenger allows 2000; keep a margin for multi-byte counting
+MAX_MSG = bot_split.CHANNELS["messenger"].max_len   # Messenger allows 2000; keep a margin for multi-byte counting
 MAX_DEDUPE = 4000
 MAX_DOWNLOAD_MB = 20
 TYPING_EVERY = 15.0          # typing_on lasts about 20 s or until the next message
 SUBSCRIBED_FIELDS = "messages,messaging_postbacks"
+# Ad clicks and m.me links opening an EXISTING chat (2026-11-20). Same permission as messages, but tried with a fallback
+# like the other optional fields so an older setup never loses messages over it.
+REFERRAL_FIELD = "messaging_referrals"
+RETRY_CODES = (613, 1200)     # rate limit, temporary send failure: Meta did not send, a retry cannot double it
+RETRIES = 2
+MAX_REFERRALS = 2000
+# The thumbs-up "like" button sends one of these sticker ids (small, medium, large).
+LIKE_STICKERS = {"369239263222822", "369239343222814", "369239383222810"}
+# What the Page itself sends (a staff member in the Page inbox) comes back as an echo (2026-11-18): optional like `feed`,
+# so a setup without it still counts as receiving messages, it only misses the staff's files.
+ECHO_FIELD = "message_echoes"
+# Written on every message the bot sends; Meta returns it on the echo, so the bot's own sends are told from a person's.
+ECHO_TAG = "uneti"
+CHANNEL = "messenger"
 FEED_FIELD = "feed"           # Page comments (0.434.0); optional, the bot works without it
 COMMENT_PREFIX = "cmt:"       # conversation id of a comment thread: cmt:<top-level comment id>
 IG_PREFIX = "ig:"             # Instagram direct message: ig:<Instagram-scoped user id> (0.447.0)
@@ -80,9 +106,110 @@ IG_WEBHOOK_FIELDS = "messages,messaging_postbacks,comments"
 COMMENT_MODES = ("off", "inbox", "reply")
 COMMENT_MODE_DEFAULT = "inbox"
 MAX_COMMENT = 7900            # a comment takes 8000 characters
+# The post a comment thread sits under, shown as a card at the top of the thread (2026-11-24, as Pancake does).
+POST_FIELDS = "message,permalink_url,full_picture,attachments{title,description}"
+IG_MEDIA_FIELDS = "media{id,caption,permalink,media_url,thumbnail_url,media_type}"
+POST_CARD_TTL = 3 * 86400     # Meta's image links expire after a few days: an older card is read again
+MAX_POST_TEXT = 500
+MAX_POSTS = 500
+NAME_RETRY_S = 600            # a sender whose name lookup failed is looked up again after 10 minutes, not per message
+MAX_NAMES = 2000
+BACKFILL_PAUSE_S = 0.2       # between two name lookups of the start-up backfill
+# Customers' messages that never arrive (field report 25/11/2026), see `DeliveryWatch`.
+DELIVERY_WINDOW_S = 24 * 3600     # how far back the watch looks
+DELIVERY_MIN_SILENT = 3           # distinct people the Page wrote to whose messages never arrived
+DELIVERY_QUIET_S = 12 * 3600      # no message in at all for this long, while the Page keeps writing
+DELIVERY_CHECK_EVERY_S = 600      # the inbox is asked at most this often
+DELIVERY_MAX_CONFIRM = 20         # people checked against the inbox in one go, newest first
+DELIVERY_MAX_IDS = 2000
 
 # page_id -> MessengerBot currently running for it.
 _REGISTRY: dict = {}
+
+
+class DeliveryWatch:
+    """Notices a Meta app that delivers only some people's messages (field report 25/11/2026). In memory, one per Page.
+
+    Without Advanced Access for `pages_messaging`, Meta sends the webhook only the Page's own messages (echoes) and
+    messages from people with a role on the app or the Page. Ordinary customers write, the Page's automatic replies
+    and staff answer them, and UNETI AI never hears the customers: the card stays green and the owner's own test
+    messages are answered, so nobody noticed for a day.
+
+    The pattern, over the last 24 hours: the Page wrote to at least `DELIVERY_MIN_SILENT` people whose messages never
+    arrived, they are at least as many as the people it wrote to who were heard, and messages still arrive from
+    someone else (people with a role), or none at all arrived for `DELIVERY_QUIET_S` while the Page kept writing.
+    A private reply to a comment goes to someone who never wrote, so its recipient does not count (`exempt`).
+    The warning ends when someone who was not writing in when it was set sends a message. Never raises."""
+
+    def __init__(self, now=None):
+        self.started = time.time() if now is None else float(now)
+        self.sent_at: dict = {}         # PSID -> last time the Page wrote to that person
+        self.inbound_at: dict = {}      # PSID -> last time that person's message arrived
+        self.exempt_at: dict = {}       # PSID -> last private reply to that person's comment
+        self.warned = False
+        self.known_senders: set = set()  # who was writing in when the warning was set: they do not end it
+
+    @staticmethod
+    def _now(now) -> float:
+        return time.time() if now is None else float(now)
+
+    def _prune(self, now: float) -> None:
+        cut = now - DELIVERY_WINDOW_S
+        for seen in (self.sent_at, self.inbound_at, self.exempt_at):
+            for k in [k for k, t in seen.items() if t < cut]:
+                del seen[k]
+            if len(seen) > DELIVERY_MAX_IDS:
+                for k in sorted(seen, key=seen.get)[:len(seen) - DELIVERY_MAX_IDS]:
+                    del seen[k]
+
+    def sent(self, psid, now=None) -> None:
+        psid = str(psid or "")
+        if not psid or psid in self.exempt_at:
+            return
+        now = self._now(now)
+        self.sent_at[psid] = now
+        if len(self.sent_at) > DELIVERY_MAX_IDS:
+            self._prune(now)
+
+    def exempt(self, psid, now=None) -> None:
+        psid = str(psid or "")
+        if psid:
+            self.exempt_at[psid] = self._now(now)
+            self.sent_at.pop(psid, None)     # its echo may have come back before the send call returned
+
+    def inbound(self, psid, now=None) -> bool:
+        """A message from `psid` arrived. True when it ends the warning."""
+        psid = str(psid or "")
+        if not psid:
+            return False
+        now = self._now(now)
+        self.inbound_at[psid] = now
+        if len(self.inbound_at) > DELIVERY_MAX_IDS:
+            self._prune(now)
+        if self.warned and psid not in self.known_senders:
+            # An ordinary customer got through. Start over: only what the Page sends from now on counts again.
+            self.warned, self.known_senders = False, set()
+            self.sent_at.clear()
+            return True
+        return False
+
+    def suspects(self, now=None) -> list:
+        """The people the Page wrote to whose messages never arrived, newest first, when the pattern holds; else []."""
+        now = self._now(now)
+        self._prune(now)
+        silent = sorted((p for p in self.sent_at if p not in self.inbound_at), key=self.sent_at.get, reverse=True)
+        heard = len(self.sent_at) - len(silent)
+        if len(silent) < DELIVERY_MIN_SILENT or len(silent) < heard:
+            return []
+        if self.inbound_at:
+            return silent
+        # Nothing in for the whole window (or since the watch started), and the Page still writes.
+        if now - self.started >= DELIVERY_QUIET_S and now - max(self.sent_at.values()) < DELIVERY_QUIET_S:
+            return silent
+        return []
+
+    def warn(self) -> None:
+        self.warned, self.known_senders = True, set(self.inbound_at)
 
 
 def split_credentials(raw) -> dict:
@@ -137,6 +264,49 @@ def _chunks(text: str, size: int = MAX_MSG) -> list:
     if text.strip():
         out.append(text)
     return out
+
+
+def profile_name(d: dict) -> str:
+    """The name in a User Profile API answer: `name`, else `@username` (Instagram), else first and last name."""
+    d = d if isinstance(d, dict) else {}
+    return str(d.get("name") or (d.get("username") and "@" + str(d.get("username")))
+               or " ".join(str(x) for x in (d.get("first_name"), d.get("last_name")) if x) or "").strip()
+
+
+def participant_name(conversations: dict, psid: str) -> str:
+    """The name of participant `psid` in a `/<page>/conversations?fields=participants` answer, or ""."""
+    for conv in (conversations if isinstance(conversations, dict) else {}).get("data") or []:
+        for p in ((conv or {}).get("participants") or {}).get("data") or []:
+            if str((p or {}).get("id") or "") == str(psid):
+                return str(p.get("name") or "").strip()
+    return ""
+
+
+def referral_note(ref: dict) -> str:
+    """Where the person came from, in one line for the model, or "" (2026-11-20).
+
+    `source` ADS: a click-to-Messenger ad (`ads_context_data.ad_title`); SHORTLINK: an m.me link, whose `ref` the
+    shop chose (e.g. "sale-11"); CUSTOMER_CHAT_PLUGIN: the chat box on a website."""
+    ref = ref if isinstance(ref, dict) else {}
+    if not ref:
+        return ""
+    src = str(ref.get("source") or "").upper()
+    ctx = ref.get("ads_context_data") or {}
+    title = str(ctx.get("ad_title") or "").strip()
+    tag = str(ref.get("ref") or "").strip()
+    if src == "ADS" or ref.get("ad_id"):
+        what = localefmt.chu("[Khách nhắn tới từ quảng cáo", "[The customer came from an ad")
+        what += f": {title}" if title else ""
+        what += f" (ref {tag})" if tag else ""
+        if ctx.get("product_id"):
+            what += localefmt.chu(f", sản phẩm {ctx['product_id']}", f", product {ctx['product_id']}")
+        return what + "]"
+    if src == "CUSTOMER_CHAT_PLUGIN":
+        return localefmt.chu("[Khách nhắn từ khung chat trên website", "[The customer wrote from the chat box on the website") + \
+            (f" (ref {tag})" if tag else "") + "]"
+    if tag:
+        return localefmt.chu(f"[Khách mở chat qua link m.me có mã: {tag}]", f"[The customer opened the chat from an m.me link with ref: {tag}]")
+    return ""
 
 
 def registered() -> dict:
@@ -219,6 +389,33 @@ def comment_note(post: str = "", instagram: bool = False) -> str:
               "khách nhắn tin cho " + ("tài khoản Instagram" if instagram else "Page") + ".]")
 
 
+def post_id_of_comment(comment_id: str, page_id: str) -> str:
+    """The post a Page comment sits under, from the comment id alone: a comment on a Page post is `<post>_<comment>`
+    and the post's full id is `<page id>_<post>`. Empty when the id has another shape."""
+    parts = str(comment_id or "").split("_")
+    if len(parts) != 2 or not all(x.isdigit() for x in parts) or not str(page_id or "").isdigit():
+        return ""
+    return f"{page_id}_{parts[0]}"
+
+
+def post_card_of(d: dict, instagram: bool = False) -> dict:
+    """A Graph post (Facebook) or media (Instagram) -> {id, url, text, image}, missing parts left out.
+    A post with no words of its own (a shared link, a video) takes the title or description of its attachment."""
+    d = d if isinstance(d, dict) else {}
+    if instagram:
+        video = str(d.get("media_type") or "").upper() == "VIDEO"
+        text, url = d.get("caption"), d.get("permalink")
+        image = d.get("thumbnail_url") if video else (d.get("media_url") or d.get("thumbnail_url"))
+    else:
+        text, url, image = d.get("message"), d.get("permalink_url"), d.get("full_picture")
+        if not str(text or "").strip():
+            att = ((d.get("attachments") or {}).get("data") or [{}])[0] or {}
+            text = att.get("title") or att.get("description") or ""
+    text = re.sub(r"\s+", " ", str(text or "")).strip()[:MAX_POST_TEXT]
+    out = {"id": str(d.get("id") or ""), "url": str(url or ""), "text": text, "image": str(image or "")}
+    return {k: v for k, v in out.items() if v}
+
+
 def comment_mode(account_id: str) -> str:
     """The comment mode of a Messenger account, from its meta. Unknown or missing -> the default."""
     try:
@@ -267,8 +464,13 @@ async def handle_webhook(payload: dict) -> int:
         for ev in events:
             msg = ev.get("message") or {}
             if msg.get("is_echo"):
+                # The Page's own message: a staff member answering in the Page inbox, or the bot's own send.
+                asyncio.create_task(bot._safe_staff(ev))
+                n += 1
                 continue
             if not msg and not ev.get("postback"):
+                if ev.get("referral"):
+                    bot._remember_referral(ev)    # chat opened from an ad or m.me link, nothing typed yet
                 continue
             asyncio.create_task(bot._safe_event(ev))
             n += 1
@@ -297,6 +499,8 @@ def _handle_instagram(payload: dict) -> int:
             if msg.get("is_echo") or msg.get("is_deleted"):
                 continue
             if not msg and not ev.get("postback"):
+                if ev.get("referral"):
+                    bot._remember_referral(ev)
                 continue
             asyncio.create_task(bot._safe_event(ev, instagram=True))
             n += 1
@@ -339,33 +543,124 @@ class MessengerBot(HangLuot):
         self._seen = set()
         self._seen_order = deque()
         self._names: dict = {}
+        self._name_retry: dict = {}     # PSID -> time before which a failed name lookup is not tried again
         self._posts: dict = {}
         self._client = None
         self.account_id = ""
         self.feed_on = False
         self.ig_id = ""
         self.ig_username = ""
+        self._referrals: dict = {}      # sender id -> referral note waiting for their first message
+        self.delivery = DeliveryWatch()
+        self.delivery_warning = ""
+        self._subscribe_note = ""
+        self._delivery_check_at = 0.0
+
+    # ---- Customers' messages that never arrive (25/11/2026), see `DeliveryWatch` --------
+    def _show_notes(self) -> None:
+        """The card's warning line (`loi_danh_tinh`): the webhook subscribe note and the delivery warning."""
+        self.loi_danh_tinh = " ".join(x for x in (self._subscribe_note, self.delivery_warning) if x)
+
+    def _note_sent(self, psid) -> None:
+        """The Page wrote to `psid` (an echo, a staff answer, a bot send). Starts the inbox check when it is due.
+        Only for a dedicated bot (`account_id`): the owner's own Messenger channel has no customers to miss."""
+        if not self.account_id:
+            return
+        try:
+            now = time.time()
+            self.delivery.sent(psid, now)
+            if self.delivery.warned or now < self._delivery_check_at or not self.delivery.suspects(now):
+                return
+            self._delivery_check_at = now + DELIVERY_CHECK_EVERY_S
+            asyncio.get_running_loop().create_task(self._check_delivery())
+        except Exception as e:  # noqa: BLE001 - a warning is never worth a lost message
+            print(f"[messenger delivery] {type(e).__name__}: {e}", file=sys.stderr)
+
+    def _note_inbound(self, psid) -> None:
+        if not self.account_id:
+            return
+        try:
+            if self.delivery.inbound(psid) and self.delivery_warning:
+                self.delivery_warning = ""
+                self._show_notes()
+                print(f"[messenger] a customer's message reached Page {self.page_id}: delivery warning cleared",
+                      file=sys.stderr)
+        except Exception as e:  # noqa: BLE001
+            print(f"[messenger delivery] {type(e).__name__}: {e}", file=sys.stderr)
+
+    def _never_heard(self, people: list) -> list:
+        """Of `people`, those with no customer message ever stored in the inbox. A restart empties the watch, so the
+        inbox is what tells a customer who wrote before it from one whose messages never arrived."""
+        import conversations
+        return [p for p in people if conversations.last_customer_message_at(CHANNEL, self.account_id, p) is None]
+
+    async def _check_delivery(self, now=None) -> bool:
+        """Set the delivery warning when the pattern holds and the inbox agrees. True when it was set. Never raises."""
+        try:
+            now = time.time() if now is None else now
+            people = self.delivery.suspects(now)
+            if not people or self.delivery.warned:
+                return False
+            silent = await asyncio.to_thread(self._never_heard, people[:DELIVERY_MAX_CONFIRM])
+            silent = [p for p in silent if p not in self.delivery.inbound_at]     # one may have written meanwhile
+            if len(silent) < DELIVERY_MIN_SILENT or self.delivery.warned:
+                return False
+            self.delivery.warn()
+            n = len(silent)
+            self.delivery_warning = localefmt.chu(
+                f"Trong 24 giờ qua Page đã nhắn cho {n} người mà UNETI AI chưa nhận được tin nào của họ. Có thể Meta chỉ "
+                "chuyển tin của người có vai trò trong app hoặc Page: xin quyền nâng cao (Advanced Access) cho "
+                "pages_messaging, xem hướng dẫn Messenger phần 5.3.",
+                f"In the last 24 hours the Page wrote to {n} people whose messages never reached UNETI AI. Meta may be "
+                "delivering only messages from people with a role on the app or Page: request Advanced Access for "
+                "pages_messaging, see part 5.3 of the Messenger guide.")
+            self._show_notes()
+            print(f"[messenger] Page {self.page_id} wrote to {n} people never heard from: delivery warning set",
+                  file=sys.stderr)
+            return True
+        except Exception as e:  # noqa: BLE001
+            print(f"[messenger delivery] {type(e).__name__}: {e}", file=sys.stderr)
+            return False
+
+    def _remember_referral(self, ev):
+        sender = str((ev.get("sender") or {}).get("id") or "")
+        note = referral_note(ev.get("referral") or {})
+        if sender and note:
+            if len(self._referrals) > MAX_REFERRALS:
+                self._referrals.clear()
+            self._referrals[sender] = note
 
     # ---- HTTP -------------------------------------------------------------------------
     def _params(self):
         return {"access_token": self.token}
 
     async def _post_json(self, client, path, payload):
-        try:
-            r = await client.post(f"{GRAPH}/{path}", json=payload, params=self._params())
+        """POST to Graph. A rate limit or Meta's "temporary send failure" waits and tries again: Meta refused
+        the message, so the retry cannot deliver it twice. Any other failure returns at once."""
+        for attempt in range(RETRIES + 1):
+            try:
+                r = await client.post(f"{GRAPH}/{path}", json=payload, params=self._params())
+            except Exception as e:
+                return {"ok": False, "error": f"{type(e).__name__}: {e}", "net_error": True}
             try:
                 d = r.json() or {}
             except Exception:
                 d = {}
-            if r.status_code >= 300 or d.get("error"):
-                e = d.get("error") or {}
-                return {"ok": False, "code": e.get("code") or r.status_code,
-                        "error": _explain_error(e.get("code"), e.get("message") or f"HTTP {r.status_code}",
-                                                e.get("error_subcode"))}
-            d["ok"] = True
-            return d
-        except Exception as e:
-            return {"ok": False, "error": f"{type(e).__name__}: {e}", "net_error": True}
+            if r.status_code < 300 and not d.get("error"):
+                d["ok"] = True
+                return d
+            e = d.get("error") or {}
+            try:
+                code_i = int(e.get("code"))
+            except (TypeError, ValueError):
+                code_i = None
+            if (r.status_code == 429 or code_i in RETRY_CODES) and attempt < RETRIES:
+                await asyncio.sleep(2 * (attempt + 1))
+                continue
+            return {"ok": False, "code": e.get("code") or r.status_code,
+                    "error": _explain_error(e.get("code"), e.get("message") or f"HTTP {r.status_code}",
+                                            e.get("error_subcode"))}
+        return {"ok": False, "error": _explain_error(613)}
 
     async def _send_one(self, client, to, text):
         if str(to).startswith(IG_COMMENT_PREFIX):
@@ -387,20 +682,34 @@ class MessengerBot(HangLuot):
                     "the app may not reply to comments yet. Log in with Facebook again on the Messenger card and "
                     f"grant pages_manage_engagement ({d.get('code')})")
             return d
-        return await self._post_json(client, f"{self.page_id}/messages", {
-            "recipient": {"id": raw_chat_id(to)}, "messaging_type": "RESPONSE",
-            "message": {"text": text}})
+        chat_files.remember_sent(CHANNEL, raw_chat_id(to), text)
+        message = {"text": text}
+        if not str(to).startswith(IG_PREFIX):
+            message["metadata"] = ECHO_TAG      # Page chats only: Instagram echoes are not read
+        d = await self._post_json(client, f"{self.page_id}/messages", {
+            "recipient": {"id": raw_chat_id(to)}, "messaging_type": "RESPONSE", "message": message})
+        chat_files.remember_id(CHANNEL, str(d.get("message_id") or "") if d.get("ok") else "")
+        if d.get("ok") and not str(to).startswith(IG_PREFIX):
+            self._note_sent(raw_chat_id(to))
+        return d
 
     async def _send(self, client, chat, text, reply_markup=None):
         if not str(text or "").strip() and self.giau_trang_thai:
             return
-        text = md_to_plain(text or localefmt.chu("(không có nội dung)", "(no content)"))
-        for chunk in _chunks(text, MAX_COMMENT if is_comment_chat(chat) else MAX_MSG):
-            d = await self._send_one(client, chat, chunk)
-            if not d.get("ok"):
-                self.last_error = d.get("error", "")
-                print(f"[messenger send] {d.get('error')}", file=sys.stderr)
-                break
+        text = text or localefmt.chu("(không có nội dung)", "(no content)")
+        # A bot answer the Agent split into short messages (issue #1833, bot_split): one Messenger message per part, a
+        # short pause between them. Each part goes through `_send_one`, which remembers it as the bot's own echo. A
+        # comment thread stays one reply (the turn already joined it; this is the second lock).
+        sends = bot_split.outgoing(text, bot_split.splits(CHANNEL, chat)) if self.giau_trang_thai else [text]
+        for i, part in enumerate(sends):
+            if i:
+                await asyncio.sleep(bot_split.PART_PAUSE_S)
+            for chunk in _chunks(md_to_plain(part), MAX_COMMENT if is_comment_chat(chat) else MAX_MSG):
+                d = await self._send_one(client, chat, chunk)
+                if not d.get("ok"):
+                    self.last_error = d.get("error", "")
+                    print(f"[messenger send] {d.get('error')}", file=sys.stderr)
+                    return
 
     async def send_text(self, chat, text):
         text = md_to_plain(str(text or "").strip())
@@ -438,12 +747,14 @@ class MessengerBot(HangLuot):
             return False, localefmt.chu("bình luận Instagram chỉ nhận chữ", "an Instagram comment takes text only")
         if is_comment_chat(chat):
             return await self._comment_photo(str(chat)[len(COMMENT_PREFIX):], p.name, data, mime, kind, caption)
+        chat_files.remember_sent(CHANNEL, raw_chat_id(chat), kind="image" if kind == "image" else "file")
         async with httpx.AsyncClient(timeout=httpx.Timeout(300.0)) as c:
             try:
                 r = await c.post(f"{GRAPH}/{self.page_id}/messages", params=self._params(), data={
                     "recipient": json.dumps({"id": raw_chat_id(chat)}),
                     "messaging_type": "RESPONSE",
-                    "message": json.dumps({"attachment": {"type": kind, "payload": {"is_reusable": False}}}),
+                    "message": json.dumps({"attachment": {"type": kind, "payload": {"is_reusable": False}},
+                                           **({} if str(chat).startswith(IG_PREFIX) else {"metadata": ECHO_TAG})}),
                 }, files={"filedata": (p.name, data, mime)})
                 d = r.json() or {}
             except Exception as e:
@@ -493,6 +804,14 @@ class MessengerBot(HangLuot):
                 "recipient": {"comment_id": cid}, "message": {"text": text[:MAX_MSG]}})
         if not d.get("ok"):
             return {"ok": False, "error": d.get("error", ""), "code": d.get("code")}
+        # The person's id is only known now: remember the send so its echo is not filed as a staff message.
+        chat_files.remember_sent(CHANNEL, str(d.get("recipient_id") or ""), text[:MAX_MSG],
+                                 message_id=str(d.get("message_id") or ""))
+        # They commented and never wrote to the Page: no message of theirs is missing (`DeliveryWatch`).
+        try:
+            self.delivery.exempt(str(d.get("recipient_id") or ""))
+        except Exception:  # noqa: BLE001
+            pass
         return {"ok": True, "recipient_id": str(d.get("recipient_id") or ""),
                 "message_id": str(d.get("message_id") or "")}
 
@@ -504,24 +823,67 @@ class MessengerBot(HangLuot):
         await self._post_json(client, f"{self.page_id}/messages",
                               {"recipient": {"id": raw_chat_id(chat)}, "sender_action": action})
 
+    def _read_params(self, extra: dict) -> dict:
+        """Query of a Graph read with the Page token, plus `appsecret_proof` when the app secret is known (as `whoami`)."""
+        p = dict(extra, access_token=self.token)
+        if self.app_secret:
+            p["appsecret_proof"] = appsecret_proof(self.token, self.app_secret)
+        return p
+
+    async def _graph_read(self, client, path: str, params: dict) -> tuple:
+        """GET one Graph path with the Page token. (data, "") or ({}, "<code>: <message>") for the log line.
+        The reason never carries the token: an exception is reduced to its type, whose text may quote the URL."""
+        try:
+            r = await client.get(f"{GRAPH}/{path}", params=self._read_params(params))
+        except Exception as e:
+            return {}, type(e).__name__
+        try:
+            d = r.json() or {}
+        except Exception:
+            d = {}
+        if not isinstance(d, dict):
+            d = {}
+        if d.get("error") or r.status_code >= 300:
+            e = d.get("error") if isinstance(d.get("error"), dict) else {}
+            code = str(e.get("code") or r.status_code) + (f"/{e['error_subcode']}" if e.get("error_subcode") else "")
+            return {}, f"{code}: {str(e.get('message') or 'HTTP ' + str(r.status_code))[:200]}"
+        return d, ""
+
     async def _name_of(self, client, psid, instagram: bool = False) -> str:
-        """Display name of a person (User Profile API). Empty when the app may not read it. On Instagram the
-        name, else the @username."""
+        """Display name of a person. On Instagram the name, else the @username.
+
+        The User Profile API first. On Messenger, when it fails or gives no name (Meta refuses it to many apps), the
+        participants of the Page's conversation with that person, which only needs the Page's own permissions. A name
+        found is kept; a miss is tried again after NAME_RETRY_S, so one refused call no longer leaves the person shown
+        as a bare id until a restart, and Graph is not asked on every message (issue 1449)."""
+        psid = str(psid or "")
+        if not psid:
+            return ""
         if psid in self._names:
             return self._names[psid]
-        name = ""
-        try:
-            fields = "name,username" if instagram else "first_name,last_name,name"
-            r = await client.get(f"{GRAPH}/{psid}", params={"fields": fields, "access_token": self.token})
-            d = r.json() or {}
-            name = str(d.get("name") or (d.get("username") and "@" + str(d.get("username")))
-                       or " ".join(x for x in (d.get("first_name"), d.get("last_name")) if x) or "").strip()
-        except Exception:
-            name = ""
-        if len(self._names) > 2000:
-            self._names.clear()
-        self._names[psid] = name
-        return name
+        now = time.time()
+        if self._name_retry.get(psid, 0) > now:
+            return ""
+        fields = "name,username" if instagram else "first_name,last_name,name"
+        d, err = await self._graph_read(client, psid, {"fields": fields})
+        name = profile_name(d)
+        conv_err = ""
+        if not name and not instagram and self.page_id:
+            c, conv_err = await self._graph_read(client, f"{self.page_id}/conversations",
+                                                 {"user_id": psid, "fields": "participants"})
+            name = participant_name(c, psid)
+        for cache in (self._names, self._name_retry):
+            if len(cache) > MAX_NAMES:
+                cache.clear()
+        if name:
+            self._names[psid] = name
+            self._name_retry.pop(psid, None)
+            return name
+        self._name_retry[psid] = now + NAME_RETRY_S
+        print(f"[messenger] no display name for {psid} on Page {self.page_id}: profile {err or 'no name'}"
+              + ("" if instagram else f"; conversations {conv_err or 'no participant'}")
+              + f"; next try in {NAME_RETRY_S // 60} min", file=sys.stderr)
+        return ""
 
     # ---- Inbound ----------------------------------------------------------------------
     def _seen_before(self, mid) -> bool:
@@ -543,15 +905,28 @@ class MessengerBot(HangLuot):
             raise RuntimeError(f"larger than {MAX_DOWNLOAD_MB}MB")
         return r.content, str(r.headers.get("content-type") or "").split(";")[0].strip()
 
-    async def _attachment_text(self, client, att, chat) -> str:
+    async def _attachment_text(self, client, att, chat, found=None) -> str:
+        """One attachment as text for the bot. `found`, when given, collects what the runtime handles itself
+        (`video_url`)."""
         atype = str(att.get("type") or "")
         url = str((att.get("payload") or {}).get("url") or "")
+        sticker = str((att.get("payload") or {}).get("sticker_id") or "")
+        if sticker:
+            # A sticker is a picture of a feeling, not a photo to describe; the "like" button is one too.
+            return (localefmt.chu("[Khách bấm thích (👍)]", "[The customer sent a like (👍)]") if sticker in LIKE_STICKERS
+                    else localefmt.chu("[Khách gửi một sticker]", "[The customer sent a sticker]"))
+        if atype == "story_mention":
+            return localefmt.chu(f"[Khách nhắc tới tài khoản trong story của họ: {url}]",
+                                 f"[The customer mentioned the account in their story: {url}]")
         if atype == "location":
             co = (att.get("payload") or {}).get("coordinates") or {}
             return f"[location: {co.get('lat')}, {co.get('long')}]"
         if atype == "fallback" or not url:
             return str(att.get("title") or (url and f"[link: {url}]") or "").strip()
         if atype in ("video", "reel", "ig_reel"):
+            # The runtime watches it (frames, plus speech with a key) from `meta["video_url"]`, as for Zalo.
+            if found is not None and url.startswith("https://") and not found.get("video_url"):
+                found["video_url"] = url
             return localefmt.chu(f"[Người dùng gửi một video qua Messenger: {url}]",
                                  f"[The user sent a video on Messenger: {url}]")
         try:
@@ -584,15 +959,24 @@ class MessengerBot(HangLuot):
         return localefmt.chu(f"[Người dùng gửi file qua Messenger, đã tải về: {dest}]",
                              f"[The user sent a file on Messenger, downloaded to: {dest}]")
 
-    async def _event_text(self, client, ev, chat) -> str:
+    async def _event_text(self, client, ev, chat, found=None) -> str:
         pb = ev.get("postback")
         if pb:
-            return str(pb.get("title") or pb.get("payload") or "").strip()
+            note = referral_note(pb.get("referral") or {})
+            words = str(pb.get("title") or pb.get("payload") or "").strip()
+            return "\n".join(x for x in (note, words) if x).strip()
         msg = ev.get("message") or {}
         qr = (msg.get("quick_reply") or {}).get("payload")
         parts = []
+        note = referral_note(msg.get("referral") or {})
+        if note:
+            parts.append(note)
+        story = (msg.get("reply_to") or {}).get("story") or {}
+        if story:
+            parts.append(localefmt.chu(f"[Khách trả lời story của tài khoản: {story.get('url') or story.get('id') or ''}]",
+                                       f"[The customer replied to the account's story: {story.get('url') or story.get('id') or ''}]"))
         for att in msg.get("attachments") or []:
-            t = await self._attachment_text(client, att, chat)
+            t = await self._attachment_text(client, att, chat, found)
             if t:
                 parts.append(t)
         text = str(msg.get("text") or "").strip()
@@ -616,10 +1000,12 @@ class MessengerBot(HangLuot):
         sender = str((ev.get("sender") or {}).get("id") or "")
         if not sender or sender in (self.page_id, self.ig_id):
             return
+        if not instagram:
+            self._note_inbound(sender)
         if instagram and not instagram_of(self.account_id).get("on"):
             return
         chat = (IG_PREFIX + sender) if instagram else sender
-        self.last_inbound = time.time()
+        received_at = self.last_inbound = time.time()
         client = self._client or httpx.AsyncClient(timeout=httpx.Timeout(60.0))
         self._client = client
         name = await (self._name_of(client, sender, True) if instagram else self._name_of(client, sender))
@@ -628,6 +1014,9 @@ class MessengerBot(HangLuot):
             "user_name": name, "username": name, "user_id": chat,
             "message_id": mid, "bot_username": self.bot_username,
             "mentioned": False, "reply_to_bot": bool(msg.get("reply_to")),
+            # When the message reached UNETI AI, before any download: `chatbot_runtime.staff_yielding` tells the Page's
+            # automatic reply to this message from a staff member's answer by it.
+            "received_at": received_at,
         }
         if instagram:
             meta["instagram"] = True
@@ -635,11 +1024,90 @@ class MessengerBot(HangLuot):
             await self._send(client, chat, localefmt.chu(
                 "Bạn không có quyền dùng bot UNETI AI này.", "You are not allowed to use this UNETI AI bot."))
             return
-        text = await self._event_text(client, ev, chat)
+        found = {}
+        text = await self._event_text(client, ev, chat, found)
         if not text:
             return
+        if found.get("video_url"):
+            meta["video_url"] = found["video_url"]
+        waiting = self._referrals.pop(sender, "")
+        if waiting and waiting not in text:
+            text = waiting + "\n" + text
         await self._action(client, chat, "mark_seen")
         await self._dispatch(client, chat, text, meta)
+
+    # ---- What the Page itself sent (a staff member in the Page inbox), 2026-11-18 -----
+    async def _safe_staff(self, ev):
+        try:
+            await self._on_staff(ev)
+        except Exception as e:
+            print(f"[messenger staff message] {type(e).__name__}: {e}", file=sys.stderr)
+
+    async def _on_staff(self, ev):
+        """An echo (`message.is_echo`). The bot's own sends carry `ECHO_TAG` and are dropped (the
+        remembered id/text covers a send from an older version); anything else is a person writing
+        from the Page inbox: its words and files go to `event_fn("staff_sent", ...)`."""
+        msg = ev.get("message") or {}
+        mid = str(msg.get("mid") or "")
+        chat = str((ev.get("recipient") or {}).get("id") or "")
+        if self._stop or not chat or chat == self.page_id:
+            return
+        # Every message the Page sends, the bot's own included, tells the delivery watch who it wrote to.
+        self._note_sent(chat)
+        if not self.event_fn:
+            return
+        if str(msg.get("metadata") or "") == ECHO_TAG or chat_files.is_own_echo(CHANNEL, chat, message_id=mid):
+            return
+        if self._seen_before("out:" + mid if mid else ""):
+            return
+        text = str(msg.get("text") or "").strip()
+        atts = [a for a in (msg.get("attachments") or []) if isinstance(a, dict)]
+        kinds = [("image" if str(a.get("type") or "") == "image" else "file") for a in atts]
+        if atts:
+            if any(chat_files.is_own_echo(CHANNEL, chat, kind=k) for k in kinds):
+                return
+        elif chat_files.is_own_echo(CHANNEL, chat, text=text):
+            return
+        client = self._client or httpx.AsyncClient(timeout=httpx.Timeout(60.0))
+        self._client = client
+        files, notes = [], []
+        for att, kind in zip(atts, kinds):
+            atype = str(att.get("type") or "")
+            url = str((att.get("payload") or {}).get("url") or "")
+            if atype in ("image", "file") and url:
+                try:
+                    data, mime = await self._download(client, url)
+                except Exception as e:
+                    notes.append(f"[{atype}: {type(e).__name__}: {e}]")
+                    continue
+                ddir = self.download_dir(chat) if callable(self.download_dir) else self.download_dir
+                d = Path(ddir) if ddir else Path("messenger-inbox")
+                d.mkdir(parents=True, exist_ok=True)
+                ext = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp",
+                       "application/pdf": ".pdf"}.get(mime, "")
+                m = re.search(r"/([^/?]+)\.([A-Za-z0-9]{2,5})(?:\?|$)", url)
+                if not ext and m:
+                    ext = "." + m.group(2).lower()
+                dest = d / f"messenger_staff_{int(time.time() * 1000)}{ext}"
+                await asyncio.to_thread(dest.write_bytes, data)
+                name = (f"{m.group(1)}.{m.group(2)}" if m else "") or ("photo" if kind == "image" else "file")
+                files.append({"path": str(dest), "kind": kind, "name": name[:120]})
+            elif url:
+                notes.append(f"[{atype}: {url}]")
+            elif att.get("title"):
+                notes.append(str(att.get("title")))
+        words = "\n".join([t for t in notes if t] + ([text] if text else [])).strip()
+        if not words and not files:
+            return
+        # 25/11/2026: the Page's own messages (auto replies, greetings, ad replies) open a chat before the customer
+        # writes, and it showed as a bare PSID: the customer's name goes with the message.
+        try:
+            name = await self._name_of(client, chat)
+        except Exception:  # noqa: BLE001 - a name lookup never costs the message
+            name = ""
+        await self.event_fn("staff_sent", {
+            "chat_id": chat, "account_id": self.account_id, "message_id": mid, "text": words, "files": files,
+            "platform": "messenger", "ts": time.time(), "customer_name": name})
 
     # ---- Page comments (0.434.0) -------------------------------------------------------
     async def _safe_comment(self, com):
@@ -648,24 +1116,51 @@ class MessengerBot(HangLuot):
         except Exception as e:
             print(f"[messenger comment] {type(e).__name__}: {e}", file=sys.stderr)
 
-    async def _post_text(self, client, post_id, instagram: bool = False) -> str:
-        """The first words of the post a comment sits under, for the inbox title and for the bot.
-        Cached; empty when the token may not read it."""
-        if not post_id:
-            return ""
-        if post_id in self._posts:
-            return self._posts[post_id]
-        txt = ""
-        try:
-            field = "caption" if instagram else "message"
-            r = await client.get(f"{GRAPH}/{post_id}", params={"fields": field, "access_token": self.token})
-            txt = re.sub(r"\s+", " ", str((r.json() or {}).get(field) or "")).strip()
-        except Exception:
-            txt = ""
-        if len(self._posts) > 500:
-            self._posts.clear()
-        self._posts[post_id] = txt
-        return txt
+    async def _post_card(self, client, chat, post_id="", permalink="") -> dict:
+        """The post comment thread `chat` sits under: {id, url, text, image, at}, for the card at the top of the thread
+        and for the bot (2026-11-24). Empty when nothing could be read.
+
+        Facebook: the post (its id from the webhook, else from the comment id `<post>_<comment>`), and when the token
+        may not read it, the comment's own link, which opens the post at that comment. Instagram: the comment's media.
+        Cached per post, so many comments under one post cost one read."""
+        chat = str(chat or "")
+        ig = chat.startswith(IG_COMMENT_PREFIX)
+        root = chat[len(IG_COMMENT_PREFIX if ig else COMMENT_PREFIX):]
+        if not root:
+            return {}
+        if ig:
+            d, _ = await self._graph_read(client, root, {"fields": IG_MEDIA_FIELDS})
+            card = post_card_of(d.get("media") or {}, True)
+        else:
+            pid = str(post_id or "") or post_id_of_comment(root, self.page_id)
+            hit = self._posts.get(pid) if pid else None
+            if hit and time.time() - float(hit.get("at") or 0) < POST_CARD_TTL:
+                return dict(hit)
+            d, _ = await self._graph_read(client, pid, {"fields": POST_FIELDS}) if pid else ({}, "")
+            card = post_card_of(d)
+            card["id"] = card.get("id") or pid
+            if not card.get("url"):
+                card["url"] = str(permalink or "")
+            if not card.get("url"):
+                c, _ = await self._graph_read(client, root, {"fields": "permalink_url"})
+                card["url"] = str(c.get("permalink_url") or "")
+            card = {k: v for k, v in card.items() if v}
+        if not (card.get("url") or card.get("text") or card.get("image")):
+            return {}
+        card["at"] = time.time()
+        if card.get("id") and not ig:
+            if len(self._posts) > MAX_POSTS:
+                self._posts.clear()
+            self._posts[card["id"]] = dict(card)
+        return card
+
+    async def post_card(self, chat, post_id="", permalink="") -> dict:
+        """`_post_card` for a caller outside the webhook (the inbox, for threads recorded before cards existed)."""
+        client = self._client
+        if client is not None:
+            return await self._post_card(client, chat, post_id, permalink)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as c:
+            return await self._post_card(c, chat, post_id, permalink)
 
     async def _on_comment(self, com):
         if self._stop or self._seen_before("c" + com["comment_id"]):
@@ -691,7 +1186,8 @@ class MessengerBot(HangLuot):
         text = "\n".join(x for x in parts if x).strip()
         if not text:
             return
-        post = await (self._post_text(client, com.get("post_id"), True) if ig else self._post_text(client, com.get("post_id")))
+        card = await self._post_card(client, chat, com.get("post_id", ""), com.get("permalink", ""))
+        post = str(card.get("text") or "")
         short = (post[:60] + "...") if len(post) > 60 else post
         title = (localefmt.chu("Bình luận Instagram", "Instagram comment") if ig
                  else localefmt.chu("Bình luận", "Comment")) + (f": {short}" if short else "")
@@ -704,6 +1200,9 @@ class MessengerBot(HangLuot):
             # For the model only, never the inbox (see `ghi_chu_dau` in chatbot_runtime).
             "ghi_chu_dau": comment_note(post, ig),
         }
+        if card:
+            # Kept on the conversation (not the message): the inbox draws it as the card at the top of the thread.
+            meta["conversation_metadata"] = {"post": card}
         if ig:
             meta["instagram"] = True
         if mode == "inbox":
@@ -787,13 +1286,21 @@ class MessengerBot(HangLuot):
             return
         # Subscribing needs pages_manage_metadata, which many Page tokens lack. A Page subscribed by
         # hand in the Meta app still delivers, so a failed subscribe is a warning, not a dead bot.
-        self.loi_danh_tinh = "" if sub.get("ok") else localefmt.chu(
+        self._subscribe_note = "" if sub.get("ok") else localefmt.chu(
             "UNETI AI chưa tự gắn được Page vào webhook (" + sub.get("error", "") + "). Nếu Page đã được gắn tay "
             "trong app Meta (Messenger, Webhooks, Add Subscriptions) thì bot vẫn nghe; chưa thì gắn tay ở đó.",
             "UNETI AI could not subscribe the Page to the webhook (" + sub.get("error", "") + "). If the Page was "
             "subscribed by hand in the Meta app (Messenger, Webhooks, Add Subscriptions) the bot still hears; "
             "otherwise subscribe it there.")
+        self._show_notes()
         self.bot_username = info.get("username", "")
+        # Keep the Page's real name on the account, so the bot card shows it instead of the numeric Page ID
+        # (a Page added by pasting its token only stored the id). Also follows a Page renamed on Facebook.
+        try:
+            import channel_accounts
+            channel_accounts.ghi_ten_that(str(self.account_id or ""), info.get("bot_name", ""))
+        except Exception as e:
+            print(f"[messenger] could not store the Page name: {e}", file=sys.stderr)
         self.feed_on = bool(sub.get("feed"))
         old = _REGISTRY.get(self.page_id)
         if old is not None and old is not self:
@@ -807,6 +1314,7 @@ class MessengerBot(HangLuot):
             _IG_REGISTRY[self.ig_id] = self
         self.status = "polling"
         self.last_error = ""
+        asyncio.create_task(self._safe_backfill())
         try:
             while not self._stop:
                 await asyncio.sleep(3600)
@@ -815,6 +1323,44 @@ class MessengerBot(HangLuot):
                 _REGISTRY.pop(self.page_id, None)
             if self.ig_id and _IG_REGISTRY.get(self.ig_id) is self:
                 _IG_REGISTRY.pop(self.ig_id, None)
+
+    async def backfill_names(self, client=None, limit: int = 150) -> int:
+        """Name the people this Page's inbox shows as a bare PSID (25/11/2026): chats the Page opened with an auto reply
+        or a greeting before the customer wrote, and customers whose name lookup failed. Once at start, a short pause
+        between lookups so Graph is not flooded; a miss is tried again later by `_name_of`'s cool-down. Returns how
+        many got a name."""
+        if not self.account_id:
+            return 0
+        try:
+            import conversations
+            ids = await asyncio.to_thread(conversations.nameless_customers, CHANNEL, self.account_id, limit)
+        except Exception as e:  # noqa: BLE001
+            print(f"[messenger backfill] {type(e).__name__}: {e}", file=sys.stderr)
+            return 0
+        n = 0
+        own = client is None
+        client = client or httpx.AsyncClient(timeout=httpx.Timeout(20.0))
+        try:
+            for psid in ids:
+                if self._stop:
+                    break
+                name = await self._name_of(client, psid)
+                if name and await asyncio.to_thread(conversations.set_customer_name, CHANNEL, self.account_id,
+                                                    psid, name):
+                    n += 1
+                await asyncio.sleep(BACKFILL_PAUSE_S)
+        finally:
+            if own:
+                await client.aclose()
+        if ids:
+            print(f"[messenger] named {n} of {len(ids)} chats shown as a bare id on Page {self.page_id}", file=sys.stderr)
+        return n
+
+    async def _safe_backfill(self):
+        try:
+            await self.backfill_names()
+        except Exception as e:  # noqa: BLE001 - naming old chats never stops the bot
+            print(f"[messenger backfill] {type(e).__name__}: {e}", file=sys.stderr)
 
     def start(self):
         self._stop = False
@@ -899,11 +1445,16 @@ async def subscribe_page(client, page_id, token) -> dict:
     healthy while hearing nothing. Calling it again is harmless. `feed` needs permissions an older
     token may lack, and Meta refuses the whole call then, so it is tried first and dropped on
     failure: messages must never be lost over comments."""
-    d = await _subscribe(client, page_id, token, SUBSCRIBED_FIELDS + "," + FEED_FIELD)
+    base = SUBSCRIBED_FIELDS + "," + ECHO_FIELD + "," + REFERRAL_FIELD
+    d = await _subscribe(client, page_id, token, base + "," + FEED_FIELD)
     if d.get("ok"):
         return {"ok": True, "feed": True}
     feed_err = d.get("error", "")
-    d = await _subscribe(client, page_id, token, SUBSCRIBED_FIELDS)
+    d = await _subscribe(client, page_id, token, base)
+    if not d.get("ok"):
+        d = await _subscribe(client, page_id, token, SUBSCRIBED_FIELDS + "," + ECHO_FIELD)
+    if not d.get("ok"):
+        d = await _subscribe(client, page_id, token, SUBSCRIBED_FIELDS)
     if d.get("ok"):
         return {"ok": True, "feed": False, "feed_error": feed_err}
     return {"ok": False, "feed": False, "error": d.get("error", "")}
@@ -952,6 +1503,7 @@ _ERRORS = {
     10903: ("bình luận này không nhắn riêng được nữa (quá 7 ngày, hoặc đã bị xoá hay ẩn)",
             "this comment can no longer get a private message (older than 7 days, or deleted or hidden)"),
     613: ("vượt hạn mức gửi của Messenger, thử lại sau", "Messenger rate limit reached, try again later"),
+    1200: ("Messenger tạm thời không gửi được, thử lại sau", "Messenger could not send for now, try again later"),
 }
 
 

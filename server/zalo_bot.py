@@ -28,6 +28,9 @@ BỐN CHỖ KHÁC TELEGRAM, và cả bốn đều đổi hành vi chứ không c
   5. **Không có `getFile`.** File người dùng gửi lên (ảnh, tin thoại) chỉ tới được qua một URL
      nằm sẵn trong payload, mà khuôn payload đó Zalo chưa công bố. Nên `_lay_url` thử một loạt
      tên trường, và khi trượt hết thì kêu ra stderr kèm mẫu chứ không im lặng bỏ file.
+  6. **No file event.** Zalo documents text, image, sticker, voice and `message.unsupported.received`; a PDF, a
+     spreadsheet or a video arrives as the last one, by Zalo's wording without its content. See `find_file`: a link
+     is looked for on every event the gateway does not know, and a message without one is answered, never dropped.
 
 Tin THOẠI nghe được như Telegram (Whisper qua Groq, xem `server/stt.py`): `stt_fn` do main.py
 cấp, chưa đấu key thì trả lời là cần dán API key Groq ở trang Models.
@@ -42,6 +45,7 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 import httpx
 
@@ -64,6 +68,24 @@ SK_TEXT = "message.text.received"
 SK_ANH = "message.image.received"
 SK_STICKER = "message.sticker.received"
 SK_VOICE = "message.voice.received"
+SK_UNSUPPORTED = "message.unsupported.received"
+_KNOWN_EVENTS = (SK_TEXT, SK_ANH, SK_STICKER, SK_VOICE)
+
+# ---- Files: anything that is not text, a photo, a sticker or a voice message ------------------------------------------
+# Until 2026-11-12 such a message was dropped without a word: the owner sent a PDF to the bot and nothing came back. Zalo has
+# no file event and does not publish what `message.unsupported.received` carries, so a link is looked for under every name
+# a file could travel under, on ANY event outside the four above. When Zalo passes the file (under that event or a later
+# `message.file.received`) it is downloaded and read like a file sent over personal Zalo; when it does not, the sender is
+# told so. Fields are tried in this order; a value is a link, an object holding one, or a list of either. A bare `url` is
+# left out on purpose: on an unknown message it is as likely a shared web link as a file.
+_FILE_FIELDS = ("file_url", "document_url", "video_url", "attachment_url", "media_url", "download_url",
+                "file", "document", "video", "attachment", "attachments", "media")
+_LINK_KEYS = ("url", "file_url", "download_url", "href", "link")
+_NAME_KEYS = ("file_name", "filename", "name", "title")
+_SIZE_KEYS = ("file_size", "size")
+_IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif")
+_MAGIC = ((b"%PDF", ".pdf"), (b"\x89PNG", ".png"), (b"\xff\xd8\xff", ".jpg"), (b"GIF8", ".gif"))
+_OFFICE_PARTS = (("word/", ".docx"), ("xl/", ".xlsx"), ("ppt/", ".pptx"))
 
 
 # `getUpdates` của Zalo KHÔNG trả `ok: true` với danh sách rỗng như Telegram khi hết giờ chờ.
@@ -128,6 +150,149 @@ def _lay_url(msg: dict, khoa_thu) -> str:
     return ""
 
 
+def find_file(msg) -> dict:
+    """The file a Zalo Bot message carries, in the shape `zalo_attachments.fetch_file` takes: {url, name, size}.
+    {} when the payload holds no link. The name falls back to the last part of the link, then to "file"."""
+    msg = msg if isinstance(msg, dict) else {}
+
+    def first(d, keys):
+        return next((d[k] for k in keys if isinstance(d.get(k), (str, int, float)) and not isinstance(d[k], bool)
+                     and d[k] != ""), None)
+
+    for field in _FILE_FIELDS:
+        v = msg.get(field)
+        if isinstance(v, list):
+            v = next((x for x in v if isinstance(x, (dict, str))), None)
+        holder = v if isinstance(v, dict) else {}
+        url = v if isinstance(v, str) else first(holder, _LINK_KEYS)
+        if not (isinstance(url, str) and url.startswith("http")):
+            continue
+        name = first(holder, _NAME_KEYS) or first(msg, _NAME_KEYS) or Path(unquote(urlparse(url).path)).name or "file"
+        try:
+            size = max(0, int(first(holder, _SIZE_KEYS) or first(msg, _SIZE_KEYS)))
+        except (TypeError, ValueError, OverflowError):
+            size = None
+        return {"url": url, "name": str(name), "size": size}
+    return {}
+
+
+def _with_suffix(path: Path) -> Path:
+    """A file saved without an extension (a link often has no file name) gets one from its first bytes, so the document
+    reader and the image path recognise it. Unknown content keeps its name."""
+    if path.suffix:
+        return path
+    try:
+        with path.open("rb") as f:
+            head = f.read(16)
+        suffix = next((suf for magic, suf in _MAGIC if head.startswith(magic)), "")
+        if not suffix and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+            suffix = ".webp"
+        if not suffix and head[:4] == b"PK\x03\x04":
+            import zipfile
+            with zipfile.ZipFile(path) as z:
+                names = z.namelist()
+            suffix = next((suf for part, suf in _OFFICE_PARTS if any(n.startswith(part) for n in names)), ".zip")
+        if not suffix:
+            return path
+        return path.rename(path.with_name(path.name + suffix))
+    except Exception:  # noqa: BLE001 - a file we cannot name better is still a file the turn can mention
+        return path
+
+
+# ---- Photos and voice messages ----------------------------------------------------------------------------------------
+# Owner report 2026-11-20 (PR #1642): three photos in a row were saved as 0-byte .jpg files and announced to the model as
+# downloaded. Zalo's file server answered HTTP 202, or 200 with an empty body, while the photo was not ready yet, and the
+# bare `client.get` wrote whatever came back. Same fault and same cure as Zalo OA (#1733, `zalo_oa_bot.ZaloOABot._download`):
+# ask plainly, then with the Zalo web app's headers; an empty or 202 answer means "not ready yet" and is asked again after
+# each of these waits. Kept short: the poll loop waits for it.
+#
+# The request goes through the gateway's own client, which honours HTTPS_PROXY: a server that reaches the internet only
+# through a proxy must keep its photos and voice messages. Never `zalo_attachments.fetch_file` (direct, pinned IP) here.
+MEDIA_RETRY_WAITS = (1.0, 2.0)
+MEDIA_BUDGET_SECONDS = 180.0      # the whole download, retries included: the per-request timeout photos always had
+_sleep = asyncio.sleep            # tests swap this for a no-op so the waits cost nothing
+
+
+async def _media_tries(client, url: str, seen: dict) -> tuple:
+    """(bytes, "") of the first non-empty 2xx answer that is not a 202, else (None, reason). `seen` gets the last
+    answer's status, content type and size, for the failure log."""
+    import zalo_oa_bot
+    why = ""
+    for wait in (0.0, *MEDIA_RETRY_WAITS):
+        if wait:
+            await _sleep(wait)
+        not_ready = False
+        for headers in (None, zalo_oa_bot.BROWSER_HEADERS):
+            try:
+                r = await client.get(url, headers=headers, timeout=httpx.Timeout(MEDIA_BUDGET_SECONDS),
+                                     follow_redirects=True)
+            except Exception as e:  # noqa: BLE001 - try the next way; the reason never quotes the signed link
+                why = f"network error ({type(e).__name__})"
+                continue
+            data = r.content or b""
+            seen.update(status=r.status_code, bytes=len(data),
+                        type=str(r.headers.get("content-type") or "").split(";")[0].strip().lower()[:80])
+            if r.status_code == 202 or (200 <= r.status_code < 300 and not data):
+                not_ready = True
+                continue
+            if not 200 <= r.status_code < 300:
+                why = f"Zalo's file server answered HTTP {r.status_code}"
+                continue
+            return data, ""
+        if not not_ready:
+            return None, why or "no answer"
+    return None, "Zalo's file server answered HTTP 202 or an empty file on every try (the file was not ready)"
+
+
+async def fetch_media(client, url: str, kind: str) -> tuple:
+    """(bytes, content type, "") of one photo or voice-message link, or (None, "", reason). Never an empty body.
+
+    `client` is the gateway's (proxy-honouring) client. A failure is logged with host, HTTP status, content type and byte
+    count only: the link is signed, so it is never logged nor put in the reason (an httpx error message quotes it)."""
+    seen = {"status": None, "type": "", "bytes": 0}
+    try:
+        # wait_for, not asyncio.timeout: install.sh still accepts Python 3.10, which has no asyncio.timeout, and there
+        # asyncio.TimeoutError is not the builtin TimeoutError.
+        data, why = await asyncio.wait_for(_media_tries(client, url, seen), MEDIA_BUDGET_SECONDS)
+    except (asyncio.TimeoutError, TimeoutError):
+        data, why = None, f"no file within {MEDIA_BUDGET_SECONDS:g} seconds"
+    if data is None:
+        print(f"[zalo {kind}] download failed: {why} (host={urlparse(url).hostname or '?'}, status={seen['status']}, "
+              f"type={seen['type'] or '?'}, bytes={seen['bytes']})", file=sys.stderr)
+        return None, "", why
+    return data, seen["type"], ""
+
+
+def not_a_recording(data: bytes, content_type: str) -> bool:
+    """True when a body that should be a voice recording is an error page or an API message (HTML, JSON, XML, plain
+    text). A body `stt` recognises as audio never counts, whatever its label; an unknown binary body is left to
+    speech-to-text, which knows more formats than the sniffer."""
+    if stt._sniff_audio(data):
+        return False
+    ct = str(content_type or "").split(";")[0].strip().lower()
+    return (data[:64].lstrip()[:1] in (b"<", b"{", b"[") or ct.startswith("text/")
+            or ct in ("application/json", "application/xml", "application/problem+json"))
+
+
+def _save_new(folder: Path, stem: str, ext: str, data: bytes) -> Path:
+    """Write `data` as a new file `<stem><ext>` in `folder` (`_1`, `_2`... when the name is taken). Whole or not at all:
+    the bytes go to a `.part` file renamed once complete. Never an empty file. Blocking: run it off the event loop."""
+    if not data:
+        raise ValueError("empty file")
+    folder.mkdir(parents=True, exist_ok=True)
+    dest, i = folder / f"{stem}{ext}", 1
+    while dest.exists():
+        dest = folder / f"{stem}_{i}{ext}"
+        i += 1
+    part = dest.with_name(dest.name + ".part")
+    try:
+        part.write_bytes(data)
+        part.replace(dest)
+    finally:
+        part.unlink(missing_ok=True)
+    return dest
+
+
 def _chat_type(raw, chat_id: str = "", sender_id: str = "") -> str:
     """Zalo dùng PRIVATE/GROUP, UNETI AI dùng private/group ở mọi nơi khác (xem
     `chatbot_runtime._ly_do_im`). Quy về MỘT bảng chữ ngay tại cửa vào, chứ đừng bắt mỗi
@@ -152,8 +317,12 @@ class ZaloBot(HangLuot):
 
     def __init__(self, token, chat_id, answer_fn, command_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
-                 giau_trang_thai=False, stt_fn=None, cfg_fn=None):
+                 giau_trang_thai=False, stt_fn=None, cfg_fn=None, download_ok_fn=None):
         self.token = token
+        # chat id -> may this chat's photos, voice messages and files be downloaded? The owner's bot (main.py) passes its
+        # allow-list, so a stranger waiting for approval cannot make the server fetch, transcribe or parse anything.
+        # None (a customer bot: every sender is a customer) downloads for everyone.
+        self.download_ok_fn = download_ok_fn
         # Live chatbot config (#885): the names the owner gave this bot in UNETI AI, read on every message so a rename on
         # the Chatbot page applies at once. None for the owner's own bot (main.py), which only knows its handle.
         self.cfg_fn = cfg_fn
@@ -173,6 +342,7 @@ class ZaloBot(HangLuot):
         self.stt_fn = stt_fn
         # Đã kêu một lần về payload thoại không có đường dẫn file chưa (xem `_nghe_tin_thoai`).
         self._da_bao_khuon_thoai = False
+        self._warned_no_file_link = False     # same one-time warning for a non-text message without a link (`_ingest_file`)
         self._task = None
         self._current = {}
         self._cho = {}
@@ -418,12 +588,17 @@ class ZaloBot(HangLuot):
                       f"{str(msg)[:400]}", file=sys.stderr)
             return stt.loi_thanh_dong("loi", "Zalo không kèm đường dẫn file ghi âm nên UNETI AI "
                                              "không tải về nghe được")
-        try:
-            rr = await client.get(url, timeout=httpx.Timeout(180.0))
-            rr.raise_for_status()
-            data = rr.content
-        except Exception as e:
-            return stt.loi_thanh_dong("loi", f"không tải được file ghi âm ({type(e).__name__}: {e})")
+        # Never hand speech-to-text an empty body or an error page: it would fail or "hear" nothing, and the note would
+        # blame the listening step for a download that never brought the recording.
+        data, ctype, why = await fetch_media(client, url, "voice")
+        if data is None:
+            return (f"[The user sent a voice message on Zalo, but UNETI AI could NOT download the recording ({why}). UNETI AI "
+                    "has not heard it: do not guess what it says; ask them to send it again or type it.]")
+        if not_a_recording(data, ctype):
+            print(f"[zalo voice] downloaded body is not a recording (type={ctype or '?'}, {len(data)} bytes), dropped",
+                  file=sys.stderr)
+            return ("[The user sent a voice message on Zalo, but Zalo's file server returned an error page instead of the "
+                    "recording. UNETI AI has not heard it: do not guess what it says; ask them to send it again or type it.]")
         if len(data) > MAX_TAI_MB * 1024 * 1024:
             return stt.loi_thanh_dong("qua_lon", f"({len(data) // (1024 * 1024)}MB, "
                                                  f"trần tải về của UNETI AI là {MAX_TAI_MB}MB)")
@@ -439,13 +614,49 @@ class ZaloBot(HangLuot):
         khoi = stt.khoi_thoai(kq.get("text"), "Zalo")
         return khoi + ("\n" + caption if caption and not caption.startswith("/") else "")
 
+    def _inbox(self, msg) -> Path:
+        """Where this chat's incoming files are saved: the inbox of the brain its session runs on."""
+        chat = str((msg.get("chat") or {}).get("id", ""))
+        ddir = self.download_dir(chat) if callable(self.download_dir) else self.download_dir
+        return Path(ddir) if ddir else Path("zalo-inbox")
+
+    async def _ingest_file(self, ev, msg, with_caption):
+        """A message that is not text, a photo, a sticker or a voice message -> the line(s) for the engine.
+
+        With a link in the payload the file is downloaded (public https only, size cap, see `zalo_attachments`) and a PDF,
+        Word or Excel file is turned into text, so every brain reads it. Without one the turn still runs, on a note that
+        says the content never reached the bot: the model then asks for a photo or typed text instead of the silence
+        this branch used to be."""
+        info = find_file(msg)
+        if not info:
+            if not self._warned_no_file_link:
+                self._warned_no_file_link = True
+                print(f"[zalo file] no file link in the payload of {ev}: {str(msg)[:400]}", file=sys.stderr)
+            return with_caption(
+                "[Người dùng vừa gửi qua Zalo một file hoặc một loại tin mà Zalo Bot KHÔNG chuyển nội dung cho bot. UNETI AI "
+                "không nhận được nó và không biết bên trong có gì. Hãy nói thật điều đó trong một câu ngắn, rồi nhờ họ dán "
+                "nội dung thành chữ hoặc gửi ảnh chụp. Không đoán nội dung.]")
+        import zalo_attachments
+        saved, why = await zalo_attachments.fetch_file(info, self._inbox(msg))
+        if not saved:
+            return with_caption(f"[Người dùng gửi file '{info['name']}' qua Zalo nhưng UNETI AI không tải về được: {why}. "
+                                "Hãy nói thật điều đó, không đoán nội dung.]")
+        saved = _with_suffix(saved)
+        if saved.suffix.lower() in _IMAGE_SUFFIXES:
+            return with_caption(f"[Người dùng gửi một ảnh qua Zalo, đã tải về: {saved}]")
+        return with_caption(await asyncio.to_thread(zalo_attachments.turn_text, saved))
+
     async def _ingest_attachment(self, client, ev, msg):
-        """Tải ảnh người dùng gửi về inbox của brain / nghe tin thoại, trả chuỗi cho engine."""
-        caption = str(msg.get("caption") or "").strip()
+        """Tải ảnh và file người dùng gửi về inbox của brain / nghe tin thoại, trả chuỗi cho engine."""
+        caption = str(msg.get("caption") or (msg.get("text") if ev != SK_TEXT else "") or "").strip()
 
         def _with_cap(s):
             return s + ("\n" + caption if caption else "")
 
+        if ev != SK_TEXT and self.download_ok_fn and not self.download_ok_fn(str((msg.get("chat") or {}).get("id", ""))):
+            # Not allowed yet: nothing is fetched. The line only keeps the turn alive so the precheck answers this
+            # person (the owner's bot replies with the pairing code).
+            return _with_cap("[Người dùng gửi một tin đính kèm qua Zalo. UNETI AI chưa tải về vì chat này chưa được cho phép.]")
         if ev == SK_STICKER:
             return _with_cap("[Người dùng gửi một sticker Zalo. Không có nội dung chữ để đọc.]")
         if ev == SK_VOICE:
@@ -453,41 +664,42 @@ class ZaloBot(HangLuot):
             # đĩa rồi báo "đã tải về path" - người ta ghi âm để RA LỆNH, không phải để gửi
             # UNETI AI một file .ogg.
             return await self._nghe_tin_thoai(client, msg, caption)
-        if ev not in (SK_ANH,):
+        if ev == SK_TEXT:
             return None
+        if ev != SK_ANH:
+            return await self._ingest_file(ev, msg, _with_cap)
 
         url = _lay_url(msg, ("photo_url", "photo", "image_url", "url", "file_url"))
         if not url:
             return _with_cap("[Người dùng gửi một ảnh qua Zalo nhưng UNETI AI không lấy được "
                              "đường dẫn ảnh.]")
+        # Nothing is written or announced as downloaded unless it is a real image: an empty body, an error page or a
+        # 202 "not ready" answer used to be saved as a 0-byte .jpg the model was told it could look at (2026-11-20).
+        data, ctype, why = await fetch_media(client, url, "photo")
+        if data is None:
+            return _with_cap(f"[The user sent a photo on Zalo, but UNETI AI could NOT download it ({why}). UNETI AI has not seen "
+                             "this photo: do not claim to have seen it; say the download failed and ask them to send it "
+                             "again.]")
+        if len(data) > MAX_TAI_MB * 1024 * 1024:
+            return _with_cap(f"[Người dùng gửi một ảnh lớn hơn {MAX_TAI_MB}MB, UNETI AI không "
+                             "tải về.]")
+        import image_vision
+        if not image_vision.sniff_image_type(data[:16]):
+            print(f"[zalo photo] downloaded body is not JPEG/PNG/GIF/WebP (type={ctype or '?'}, {len(data)} bytes), "
+                  "dropped", file=sys.stderr)
+            return _with_cap("[The user sent a photo on Zalo, but what Zalo's file server returned is NOT a readable "
+                             "image (an error page or an unsupported format). UNETI AI has not seen this photo: do not claim "
+                             "to have seen it; ask them to send it again or send a screenshot.]")
+        import zalo_oa_bot
+        # Named by its first bytes (#1733): a PNG behind a ".jpg" link is saved as .png, so the vision path reads it right.
+        stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", f"zalo_{msg.get('message_id') or int(time.time())}")
         try:
-            rr = await client.get(url, timeout=httpx.Timeout(180.0))
-            rr.raise_for_status()
-            noi_dung = rr.content
-            if len(noi_dung) > MAX_TAI_MB * 1024 * 1024:
-                return _with_cap(f"[Người dùng gửi một ảnh lớn hơn {MAX_TAI_MB}MB, UNETI AI không "
-                                 "tải về.]")
-            chat = str((msg.get("chat") or {}).get("id", ""))
-            ddir = self.download_dir(chat) if callable(self.download_dir) else self.download_dir
-            d = Path(ddir) if ddir else Path("zalo-inbox")
-            d.mkdir(parents=True, exist_ok=True)
-            duoi = ".jpg"
-            for k in (".png", ".webp", ".gif", ".jpeg", ".jpg"):
-                if k in url.lower():
-                    duoi = k
-                    break
-            safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_",
-                          f"zalo_{msg.get('message_id') or int(time.time())}{duoi}")
-            dest = d / safe
-            i = 1
-            while dest.exists():
-                dest = d / f"{Path(safe).stem}_{i}{Path(safe).suffix}"
-                i += 1
-            dest.write_bytes(noi_dung)
-            return _with_cap(f"[Người dùng gửi một ảnh qua Zalo, đã tải về: {dest}]")
-        except Exception as e:
-            return _with_cap(f"[Người dùng gửi một ảnh qua Zalo nhưng tải về hỏng: "
-                             f"{type(e).__name__}: {e}]")
+            dest = await asyncio.to_thread(_save_new, self._inbox(msg), stem,
+                                           zalo_oa_bot.file_extension(data, ctype, url, image=True), data)
+        except OSError as e:
+            return _with_cap(f"[The user sent a photo on Zalo, but UNETI AI could not save it ({type(e).__name__}). UNETI AI has "
+                             "not seen this photo: do not claim to have seen it.]")
+        return _with_cap(f"[Người dùng gửi một ảnh qua Zalo, đã tải về: {dest}]")
 
     async def send_text(self, chat, text):
         """Gửi MỘT tin chữ và nói kết quả: (ok, lỗi). Cùng lý do với `TelegramBot.send_text`."""
@@ -684,10 +896,11 @@ class ZaloBot(HangLuot):
                             await self._send(client, chat, "Bạn không có quyền dùng bot UNETI AI này.")
                             continue
                         text = str(msg.get("text") or "").strip()
-                        if not text:
+                        # A file event may carry its caption as `text`: the file must not be lost to it.
+                        if not text or (ev not in _KNOWN_EVENTS and find_file(msg)):
                             from telegram_bot import _caption_command_text
                             ingested = await self._ingest_attachment(client, ev, msg) or ""
-                            text = _caption_command_text(ingested, msg.get("caption"))
+                            text = _caption_command_text(ingested, msg.get("caption") or text)
                         if not text:
                             continue
                         await self._dispatch(client, chat, text, meta)

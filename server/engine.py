@@ -29,6 +29,8 @@ import limit_learner
 import localefmt
 import vision_input
 import steer_inbox   # 0.206.0: messages the owner sends while a turn runs
+import tool_result_reuse   # 2026-11-17: repeated results become references, JSON compact
+import section_select   # 2026-11-18: the turn's request, for choosing the parts of a long skill
 
 
 TEAM_REQUEST_OBSERVER = contextvars.ContextVar("team_request_observer", default=None)
@@ -906,7 +908,9 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/compl
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 # Groq đổi tên model khá nhanh (model cũ bị deprecate rồi gỡ). Để một chỗ duy nhất, và
 # picker vẫn nạp danh sách LIVE từ /openai/v1/models nên mặc định này chỉ là lưới an toàn.
-GROQ_DEFAULT_MODEL = "llama-3.3-70b-versatile"
+# Groq shut llama-3.3-70b-versatile down on 16/08/2026 (its 404 "does not exist" broke every turn that relied on the
+# default); openai/gpt-oss-120b is the replacement Groq names.
+GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
 
 # DeepSeek (endpoint OpenAI-compatible). The picker loads the LIVE list from /models; this
 # default is only the safety net. `deepseek-chat` and `deepseek-reasoner` were retired on
@@ -1117,11 +1121,27 @@ def _thinking_rejected(status, body_text):
     return "reasoning_content" in low or "thinking" in low
 
 
+# "gemini-2.5-flash" -> ("2", "5"), "gemini-4-argon" -> ("4", None).
+_GEMINI_VERSION = re.compile(r"(?:^|/)gemini-(\d+)(?:\.(\d+))?(?![\d.])")
+
+
 def _gemini_is_reasoning(model):
-    """Gemini: model 'thinking' (2.5 trở lên) nhận reasoning_effort qua endpoint OpenAI-compat.
-    Model cũ (1.5 / 2.0-flash không thinking) → KHÔNG gửi để tránh 400."""
+    """True when a Gemini model takes `reasoning_effort` on the OpenAI-compatible endpoint.
+
+    Every Gemini from 2.5 on thinks. The old check listed versions by hand ("2.5", "gemini-3"),
+    so Gemini 4 (Hydrogen, Argon, Carbon) was read as a model that cannot think: UNETI AI never sent
+    the Effort level, and the slider silently did nothing on those models. Compare the version
+    number instead, so the next family is covered too. Only 1.x and 2.0 stay out (they answer
+    400 to the field), plus models that carry no Gemini version at all (gemma, learnlm).
+    """
     m = (model or "").lower()
-    return "2.5" in m or "gemini-3" in m or "thinking" in m
+    if "thinking" in m:
+        return True
+    v = _GEMINI_VERSION.search(m)
+    if v:
+        return (int(v.group(1)), int(v.group(2) or 0)) >= (2, 5)
+    # Moving aliases such as "gemini-flash-latest" always point at a current, thinking model.
+    return m.rsplit("/", 1)[-1].startswith("gemini-") and m.endswith("-latest")
 
 
 # ── Ollama (Local): its OWN thinking level, not the shared Effort button (0.95.1) ─────────────────
@@ -1755,9 +1775,19 @@ def _codex_input(messages):
 
 
 async def openai_responses_stream(access_token, account_id, model, messages, reasoning="off"):
-    """ChatGPT plan (OAuth) through the Codex Responses backend; Fast mode with one retry (0.164.0)."""
-    async for ev in _fast_retry("openai-oauth", fast_mode.current(), lambda fast: _openai_responses_stream_once(
-            access_token, account_id, model, messages, reasoning, fast)):
+    """ChatGPT plan through Codex Responses; chatbot calls rotate plan accounts.
+
+    Rotation is scoped to the trusted chatbot turn context. Owner turns and
+    single-account installations keep precisely the existing behavior.
+    """
+    import bot_oauth_rotation
+
+    async def one(token, aid):
+        async for ev in _fast_retry("openai-oauth", fast_mode.current(), lambda fast: _openai_responses_stream_once(
+                token, aid, model, messages, reasoning, fast)):
+            yield ev
+
+    async for ev in bot_oauth_rotation.stream(one, access_token, account_id):
         yield ev
 
 
@@ -1853,6 +1883,19 @@ async def _openai_responses_stream_once(access_token, account_id, model, message
 # ============================================================
 # MCP đa-model - vòng tool-calling để model API/OAuth dùng MCP của UNETI AI (qua mcp_client)
 # ============================================================
+async def _call_tool_for_model(mcp_route, fn, args):
+    """One tool call whose result a MODEL reads next. The hub shapes a connection's result for that reader
+    (tool_result_shaper): a large one is stored whole and replaced by a view with a reference, so the cut below
+    no longer has anything to cut. Internal callers of `call_route` keep getting the untouched result."""
+    import mcp_client
+    try:
+        import tool_result_shaper
+    except Exception:  # noqa: BLE001 - never let an optimisation stop a tool call
+        return await mcp_client.call_route(mcp_route, fn, args)
+    with tool_result_shaper.for_model():
+        return await mcp_client.call_route(mcp_route, fn, args)
+
+
 def _clip_tool_result(result, max_chars: int = 0, head_ratio: float = 0.6, ten: str = "") -> str:
     """Cắt kết quả tool quá dài kiểu head+tail KÈM marker, thay cho hard-cut `[:max]`.
     Tail của kết quả MCP (POS/Ads) hay chứa total/summary/pagination → cắt cụt đầu là
@@ -1875,6 +1918,29 @@ def _clip_tool_result(result, max_chars: int = 0, head_ratio: float = 0.6, ten: 
     return (text[:head_n]
             + f"\n\n… [KẾT QUẢ TOOL BỊ CẮT - bỏ {omitted:,} ký tự giữa / tổng {len(text):,}] …\n\n"
             + text[-tail_n:])
+
+
+def _note_question(messages) -> None:
+    """Remember the request of this turn (the last user message) for section_select, which picks the parts of a long
+    skill this request needs. Text parts only; nothing when there is no user message."""
+    for m in reversed(messages or []):
+        if not isinstance(m, dict) or m.get("role") != "user":
+            continue
+        c = m.get("content")
+        if isinstance(c, list):
+            c = " ".join(str(b.get("text") or "") for b in c
+                         if isinstance(b, dict) and b.get("type") in ("text", "input_text"))
+        if isinstance(c, str) and c.strip():
+            section_select.QUESTION.set(c[-2000:])
+        return
+
+
+def _result_text_for_model(result, fn, args, reuse) -> str:
+    """The text a model gets for one tool result in the tool loop: compact JSON first (so the cut below keeps more),
+    then the usual cut, then a reference instead of a byte-identical repeat (tool_result_reuse)."""
+    fn = fn or ""
+    text = _clip_tool_result(tool_result_reuse.compact_json(str(result), fn), ten=fn)
+    return reuse.text_for(fn, args, text) if reuse is not None else text
 
 
 def _mcp_to_openai_tools(mcp_tools):
@@ -2187,7 +2253,8 @@ async def schedule_cancel_gateway(messages, mcp_tools, mcp_route):
     if not _schedule_cancel_request(messages):
         return None
     names = {t.get("fn") for t in (mcp_tools or [])}
-    if "uneti_schedule" not in names:
+    # Lazy tier on: uneti_schedule is hidden behind uneti_run_tool, and call_route still reaches it.
+    if "uneti_schedule" not in names and "uneti_run_tool" not in names:
         return {
             "handled": False,
             "error": "uneti_schedule không có trong MCP của phiên",
@@ -2291,8 +2358,12 @@ def _gon_ket_qua_cu(hoi_thoai, ngan_sach: int | None = None) -> int:
         cu = d[k]
         if len(cu) <= GON_DAU * 2 or _GON_DAU_HIEU in cu:
             continue
+        # A stored result keeps its reference in the first lines, so the model reads it back instead of calling
+        # the source again (a second call is slow, and for a tool that acts it would act twice).
+        cach_lay_lai = ("Cần lại thì đọc bằng uneti_query(ref=...) với ref ở trên, đừng gọi lại tool nguồn."
+                        if "uneti_stored_result" in cu[:GON_DAU] else "Cần lại thì gọi lại tool.")
         moi = (cu[:GON_DAU] + f"\n\n… {_GON_DAU_HIEU} để lượt dài không tràn ngữ cảnh: bỏ "
-               f"{len(cu) - GON_DAU:,} ký tự. Cần lại thì gọi lại tool.] …")
+               f"{len(cu) - GON_DAU:,} ký tự. {cach_lay_lai}] …")
         tong -= len(cu) - len(moi)
         d[k] = moi
         da_gon += 1
@@ -2319,6 +2390,8 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
     usage_in = usage_out = 0
     thinking_on = thinking_fallback is not None
     guard = _LapGuard()   # phanh chống kẹt vòng lặp (xem _LapGuard)
+    reuse = tool_result_reuse.RepeatResults()   # identical repeated results become references
+    _note_question(messages)
     # Chỉ chờ cửa sổ hạn mức MỘT lần mỗi lượt: chờ hai lần là người dùng ngồi nhìn màn hình
     # đứng im nửa phút mà không hiểu chuyện gì.
     waited_for_window = False
@@ -2388,6 +2461,7 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
     da_hien = False   # đã nhả chữ xem trước ở vòng nào chưa (để chèn dòng trống giữa hai vòng)
     for _vong in range(_n_vong):
         _gon_ket_qua_cu(msgs)
+        reuse.after_trim()
         payload = {"model": model, "messages": msgs, "stream": False}
         # Bỏ hẳn khoá "tools" khi rỗng: vài endpoint OpenAI-compat từ chối mảng rỗng, và
         # nhánh cứu hộ ở dưới (model vấp cú pháp gọi tool) dựa vào đúng chỗ này.
@@ -2517,10 +2591,12 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
                     args = {}
                 if _schedule_tool_allowed(messages, fn, args):
                     yield {"type": "tool_call", "name": fn, "input": args}
-                    result = await mcp_client.call_route(mcp_route, fn, args)
+                    result = await _call_tool_for_model(mcp_route, fn, args)
                 else:
                     result = _schedule_tool_blocked_result()
-                msgs.append({"role": "tool", "tool_call_id": tc.get("id"), "content": _clip_tool_result(result, ten=fn)})
+                msgs.append({"role": "tool", "tool_call_id": tc.get("id"),
+                             "content": _result_text_for_model(result, fn, args, reuse)})
+                reuse.remember(fn, args, msgs[-1], "content")
             guard.ghi([((tc.get("function") or {}).get("name"),
                         (tc.get("function") or {}).get("arguments") or "") for tc in tcs],
                       [m.get("content") for m in msgs[-len(tcs):]])
@@ -2597,7 +2673,9 @@ TRAN_CHU_TOI_DA = 2000
 KHONG_TRAN = 1_000_000      # biến = 0: không đặt trần, vòng chỉ dừng khi model chốt hoặc _LapGuard cắt
 CAT_KET_QUA_CODING = 60_000
 CAT_RONG = frozenset({"uneti_read_file", "uneti_terminal", "uneti_process", "uneti_search_files",
-                      "uneti_edit_file", "uneti_web_fetch", "uneti_web_search", "uneti_run_command"})
+                      "uneti_edit_file", "uneti_web_fetch", "uneti_web_search", "uneti_run_command",
+                      # pages its own answer by whole records and honours `max_chars` (tool_result_tools)
+                      "uneti_query"})
 # Còn ngần này vòng thì nhắc model chốt việc, để lượt kết thúc bằng một bản tóm tắt chứ không bị
 # cắt ngang giữa chừng.
 NHAC_KHI_CON = 10
@@ -2840,6 +2918,19 @@ async def openrouter_chat_with_mcp(api_key, model, messages, reasoning, mcp_tool
 
 
 async def responses_with_mcp(access_token, account_id, model, messages, reasoning, mcp_tools, mcp_route):
+    """Use account rotation for bot tool loops only; preserve the hub's exact permissions."""
+    import bot_oauth_rotation
+
+    async def one(token, aid):
+        async for ev in _responses_with_mcp_account(
+                token, aid, model, messages, reasoning, mcp_tools, mcp_route):
+            yield ev
+
+    async for ev in bot_oauth_rotation.stream(one, access_token, account_id):
+        yield ev
+
+
+async def _responses_with_mcp_account(access_token, account_id, model, messages, reasoning, mcp_tools, mcp_route):
     """ChatGPT OAuth (Codex Responses API) + tool MCP. EXPERIMENTAL (backend Codex).
 
     "EXPERIMENTAL" ở đây KHÔNG phải lời rào đón: tới 0.24.0 hàm này chưa từng được gọi từ đâu
@@ -2871,9 +2962,12 @@ async def responses_with_mcp(access_token, account_id, model, messages, reasonin
     async with httpx.AsyncClient(timeout=timeout) as client:
         usage_in = usage_out = 0
         guard = _LapGuard()   # phanh chống kẹt vòng lặp (xem _LapGuard)
+        reuse = tool_result_reuse.RepeatResults()   # identical repeated results become references
+        _note_question(messages)
         _n_vong = _max_tool_rounds()
         for _vong in range(_n_vong):
             _gon_ket_qua_cu(items)
+            reuse.after_trim()
             # Backend Codex BẮT BUỘC stream=True → đọc SSE, lấy response.completed.output để chạy vòng tool
             payload = {"model": model, "instructions": instructions, "input": items,
                        "tools": tools, "stream": True, "store": False}
@@ -2983,10 +3077,12 @@ async def responses_with_mcp(access_token, account_id, model, messages, reasonin
                         args = {}
                     if _schedule_tool_allowed(messages, fc.get("name"), args):
                         yield {"type": "tool_call", "name": fc.get("name"), "input": args}
-                        result = await mcp_client.call_route(mcp_route, fc.get("name"), args)
+                        result = await _call_tool_for_model(mcp_route, fc.get("name"), args)
                     else:
                         result = _schedule_tool_blocked_result()
-                    items.append({"type": "function_call_output", "call_id": fc.get("call_id"), "output": _clip_tool_result(result, ten=fc.get("name") or "")})
+                    items.append({"type": "function_call_output", "call_id": fc.get("call_id"),
+                                  "output": _result_text_for_model(result, fc.get("name"), args, reuse)})
+                    reuse.remember(fc.get("name") or "", args, items[-1], "output")
                 guard.ghi([(fc.get("name"), fc.get("arguments") or "") for fc in fcalls],
                           [it.get("output") for it in items[-len(fcalls):]])
                 nhac = guard.loi_nhac() + _nhac_sap_het(_vong, _n_vong)
@@ -3055,10 +3151,13 @@ async def anthropic_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools
     async with httpx.AsyncClient(timeout=timeout) as client:
         usage_in = usage_out = 0
         guard = _LapGuard()   # phanh chống kẹt vòng lặp (xem _LapGuard)
+        reuse = tool_result_reuse.RepeatResults()   # identical repeated results become references
+        _note_question(messages)
         _n_vong = _max_tool_rounds()
         da_hien = False   # 0.438.5: đã nhả chữ xem trước ở vòng nào chưa
         for _vong in range(_n_vong):
             _gon_ket_qua_cu(conv)
+            reuse.after_trim()
             # Cache theo lối không-mutate (system dựng mới mỗi vòng, conv copy-khi-đánh-dấu)
             # → marker KHÔNG tích luỹ qua vòng tool, tối đa 3 breakpoint/request (trần API là 4).
             # Vòng tool là nơi cache lãi nhất: mỗi vòng 1 request chở lại nguyên system+tools+conv.
@@ -3133,11 +3232,12 @@ async def anthropic_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools
                     args = tu.get("input") or {}
                     if _schedule_tool_allowed(messages, tu.get("name"), args):
                         yield {"type": "tool_call", "name": tu.get("name"), "input": args}
-                        res = await mcp_client.call_route(mcp_route, tu.get("name"), args)
+                        res = await _call_tool_for_model(mcp_route, tu.get("name"), args)
                     else:
                         res = _schedule_tool_blocked_result()
                     results.append({"type": "tool_result", "tool_use_id": tu.get("id"),
-                                    "content": _clip_tool_result(res, ten=tu.get("name") or "")})
+                                    "content": _result_text_for_model(res, tu.get("name"), args, reuse)})
+                    reuse.remember(tu.get("name") or "", args, results[-1], "content")
                 guard.ghi([(tu.get("name"), json.dumps(tu.get("input") or {}, sort_keys=True,
                                                        ensure_ascii=False)) for tu in tool_uses],
                           [r.get("content") for r in results])

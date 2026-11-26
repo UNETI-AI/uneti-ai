@@ -64,7 +64,7 @@ BRAIN_PROVIDERS = {
     "codex": {"label": "ChatGPT (gói ChatGPT, qua Codex)", "key_field": "", "default_model": ""},
     "claude": {"label": "Claude Code (gói Claude)", "key_field": "", "default_model": "haiku"},
     "grok": {"label": "Grok Build (gói SuperGrok / X Premium+)", "key_field": "", "default_model": ""},
-    "groq": {"label": "Groq (API)", "key_field": "groq_api_key", "default_model": "llama-3.3-70b-versatile"},
+    "groq": {"label": "Groq (API)", "key_field": "groq_api_key", "default_model": "openai/gpt-oss-120b"},
     "gemini": {"label": "Google Gemini (API)", "key_field": "gemini_api_key", "default_model": "gemini-2.5-flash"},
     "openai": {"label": "OpenAI (API)", "key_field": "openai_api_key", "default_model": "gpt-4o-mini"},
     "openrouter": {"label": "OpenRouter", "key_field": "openrouter_key", "default_model": "google/gemini-2.5-flash"},
@@ -769,8 +769,8 @@ class ClaudeVoiceBrain(VoiceBrain):
             kw["model"] = self.model
         try:
             import claude_cli
-            _cli = (os.environ.get("UNETI_CLAUDE_CLI") or "").strip() or (claude_cli.tim_binary("claude") or "")
-            if _cli and "_bundled" not in _cli.replace("\\", "/") and "cli_path" in fields:
+            _cli = claude_cli.claude_cli_for_sdk()
+            if _cli and "cli_path" in fields:
                 kw["cli_path"] = _cli
         except Exception:
             pass

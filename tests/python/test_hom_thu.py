@@ -55,13 +55,25 @@ check("thư mới nhất đứng đầu", inbox.danh_sach()[0]["title"] == "Xong
 # Tiêu đề đi thẳng ra thông báo đẩy của hệ điều hành, nơi không ai dịch markdown. Cắt kiểu cũ
 # (chỉ lstrip) để lại cái đuôi "**" lơ lửng ngay giữa màn hình khoá.
 check("tiêu đề bỏ dấu nhấn markdown ở CẢ HAI ĐẦU",
-      inbox._tieu_de("**Nhắc bạn:** họp lúc 3h") == "Nhắc bạn: họp lúc 3h",
-      inbox._tieu_de("**Nhắc bạn:** họp lúc 3h"))
+      inbox._title_from_text("**Nhắc bạn:** họp lúc 3h") == "Nhắc bạn: họp lúc 3h",
+      inbox._title_from_text("**Nhắc bạn:** họp lúc 3h"))
 check("CANARY: dấu câu trong tiêu đề giữ nguyên",
-      inbox._tieu_de("- **Kết quả:** 12 đơn (tăng 3)") == "Kết quả: 12 đơn (tăng 3)",
-      inbox._tieu_de("- **Kết quả:** 12 đơn (tăng 3)"))
+      inbox._title_from_text("- **Kết quả:** 12 đơn (tăng 3)") == "Kết quả: 12 đơn (tăng 3)",
+      inbox._title_from_text("- **Kết quả:** 12 đơn (tăng 3)"))
 check("CANARY: tiêu đề không có markdown thì y nguyên",
-      inbox._tieu_de("✅ Loop 'sang' vừa chạy (cron).") == "✅ Loop 'sang' vừa chạy (cron).")
+      inbox._title_from_text("✅ Loop 'sang' vừa chạy (cron).") == "✅ Loop 'sang' vừa chạy (cron).")
+# Owner, 22/11/2026 (screenshot): a reminder starting "Anh ơi, 20:00 tối nay là [UNETI AI K8 Buổi 2](https://www.google.com/
+# calendar/event?eid=...)" put the whole raw link in the bell card's title, and the unbroken URL ran past the card's
+# edge. A markdown link keeps only its words, in a title made from the text and in one passed in.
+_cal = "Anh ơi, 20:00 tối nay là [UNETI AI K8 Buổi 2](https://www.google.com/calendar/event?eid=a2E4dTM4Zm5zbDRk) nhé"
+check("a markdown link in the title keeps only its words",
+      inbox._title_from_text(_cal) == "Anh ơi, 20:00 tối nay là UNETI AI K8 Buổi 2 nhé", inbox._title_from_text(_cal))
+_given = inbox.add("x", title="Xem [lịch](https://calendar.google.com/x?eid=abc) tối nay", read=True)
+check("a markdown link in a title passed in keeps only its words", _given["title"] == "Xem lịch tối nay", _given["title"])
+check("an image link keeps its alt text",
+      inbox._title_from_text("![Ảnh bìa](https://x.io/a.png) xong") == "Ảnh bìa xong")
+check("CANARY: brackets that are not a link stay",
+      inbox._title_from_text("Đơn [mới] (3 cái)") == "Đơn [mới] (3 cái)", inbox._title_from_text("Đơn [mới] (3 cái)"))
 check("tiêu đề bỏ dấu markdown mở đầu", inbox.danh_sach()[0]["title"][0] != "#")
 check("đếm chưa đọc = 2", inbox.so_chua_doc() == 2)
 
@@ -115,7 +127,18 @@ finally:
 check("_notify_owner vẫn gửi qua kênh như cũ", len(gui) == 1 and gui[0][0] == "web:phien-abc")
 check("_notify_owner trả ok", ok is True and err == "")
 moi = inbox.danh_sach(10_000)
-check("CANARY: mọi lượt báo đều để lại MỘT mẩu thư", len(moi) == n0 + 1, f"{n0} -> {len(moi)}")
+# 2026-11-19 (owner): "answers of chats, partners and teams need no notification, a red dot on the menu is enough".
+# A result that lands in a chat with its own unread dot is not filed in the bell; one that needs the owner still is.
+check("CANARY: kết quả đã nằm trong khung chat có chấm đỏ riêng thì không vào chuông", len(moi) == n0, f"{n0} -> {len(moi)}")
+gui.clear()
+main._gui_qua_kenh = _gia_kenh
+try:
+    asyncio.get_event_loop().run_until_complete(
+        main._notify_owner("web:phien-abc", "Cần anh duyệt\nchi tiết ở đây", kind="answer", level="urgent"))
+finally:
+    main._gui_qua_kenh = that_kenh
+moi = inbox.danh_sach(10_000)
+check("CANARY: tin cần chủ ra tay vẫn để lại MỘT mẩu thư", len(moi) == n0 + 1, f"{n0} -> {len(moi)}")
 check("thư bóc đúng mã phiên từ tiền tố web:", moi[0]["session_id"] == "phien-abc", moi[0]["session_id"])
 
 # Kênh hỏng (chưa đấu Telegram) mà thư vẫn vào hòm thì lượt báo vẫn tính là TỚI ĐƯỢC người
@@ -147,7 +170,10 @@ main._CHAT_RUNTIME.publish = _bat_publish
 main._gui_qua_kenh = _gia_kenh
 try:
     asyncio.get_event_loop().run_until_complete(
-        main._notify_owner("web:phien-xyz", "Xong rồi nhé"))
+        main._notify_owner("web:phien-xyz", "Xong rồi nhé", level="urgent"))
+    # 2026-11-19: a plain answer is not filed in the bell, but the rail dot still hears about it at once.
+    asyncio.get_event_loop().run_until_complete(
+        main._notify_owner("web:phien-xyz", "Câu trả lời thường"))
 finally:
     main._CHAT_RUNTIME.publish = that_publish
     main._gui_qua_kenh = that_kenh
@@ -157,6 +183,9 @@ check("CANARY: có thư mới thì bắn sự kiện WebSocket cho chuông cập
       len(inbox_ev) == 1, [e.get("type") for e in su_kien])
 check("sự kiện mang mã phiên để khung chat đang mở tự đánh dấu đã đọc",
       inbox_ev and inbox_ev[0].get("session_id") == "phien-xyz")
+check("câu trả lời thường bắn chat_unread cho chấm đỏ trên menu",
+      any(e.get("type") == "chat_unread" and e.get("session_id") == "phien-xyz" for e in su_kien),
+      [e.get("type") for e in su_kien])
 
 
 # ─────────── 4b. Mẩu thư mang theo KÊNH để bấm vào là về đúng trang (0.59.22) ───────────
@@ -177,9 +206,9 @@ main.get_store = lambda: _GiaStore()
 main._gui_qua_kenh = _gia_kenh
 try:
     asyncio.get_event_loop().run_until_complete(
-        main._notify_owner("web:phien-cs", "Quy trình chạy xong", kind="answer"))
+        main._notify_owner("web:phien-cs", "Quy trình chạy xong", kind="answer", level="urgent"))
     asyncio.get_event_loop().run_until_complete(
-        main._notify_owner("web:phien-thuong", "Việc thường chạy xong", kind="answer"))
+        main._notify_owner("web:phien-thuong", "Việc thường chạy xong", kind="answer", level="urgent"))
     asyncio.get_event_loop().run_until_complete(
         main._notify_owner("12345678", "Tin đi Telegram", kind="report"))
 finally:
@@ -214,8 +243,9 @@ check("cảnh báo ngân sách vào hòm với nhãn hệ thống",
       '_notify_owner("", tin, kind="system", source="cost",' in _mp)   # 0.403.0: + its group for UNETI AI Core
 
 _tk = (ROOT / "server" / "tasks.py").read_text(encoding="utf-8")
-check("CANARY: việc Kanban vẫn giữ luật cũ (xong thì lặng, chặn/chờ duyệt thì kêu)",
-      'quiet=(status == "done")' in _tk)
+# 2026-11-21: a done job that leaves steps for the owner ("Left for you", `handoff`) rings like a review.
+check("CANARY: việc Kanban vẫn giữ luật cũ (xong thì lặng, chặn/chờ duyệt thì kêu, còn bước để lại cho chủ thì kêu)",
+      'quiet=(status == "done" and not clean_lines((task.get("metadata") or {}).get(HANDOFF)))' in _tk)
 
 
 # ─────────── 5. Nhắc hẹn phải đi qua cùng một cửa ───────────

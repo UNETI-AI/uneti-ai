@@ -90,6 +90,26 @@ _AUTH_FINAL_PATTERNS = ("please run /login", "not logged in", "invalid api key",
                         "log out and sign in again")
 _AUTH_FINAL_MAX = 400   # câu lỗi đăng nhập luôn ngắn; final dài là nội dung thật, đừng nghi oan
 
+# Providers signed in as the Models page counts them, `fn(settings) -> [id, ...]` (main._routing_connected_ids, set by
+# main at import). None when this module runs alone: the chain then follows the saved order only, as before 2026-11-22.
+CONNECTED_IDS = None
+
+# Effort of one Codex / Grok Build / Antigravity link, `fn(engine, provider, level)` (main._link_effort, set by main at
+# import). 25/11/2026: those links ran at the CLI's own default whatever effort the step asked for (an assistant's own
+# level, or a fallback card's setting). None when this module runs alone: such links keep their default, as before.
+LINK_EFFORT = None
+
+
+def _apply_link_effort(engines, prov: str, level: str):
+    if LINK_EFFORT is None or not level or level == "off":
+        return engines
+    for e in engines:
+        try:
+            LINK_EFFORT(e, prov, level)
+        except Exception as ex:  # noqa: BLE001 - a depth setting must never cost the link
+            print(f"[aux] effort {prov}/{level}: {type(ex).__name__}: {ex}", file=sys.stderr)
+    return engines
+
 
 def final_loi_dang_nhap(text: str) -> bool:
     """Final này có phải câu báo mất đăng nhập của engine CLI không."""
@@ -107,12 +127,17 @@ def final_loi_dang_nhap(text: str) -> bool:
 # thật thì watchdog idle-timeout của engine bắt sớm hơn nhiều, nên đặt trần theo việc nền
 # DÀI NHẤT hợp lệ chứ không theo việc trung bình. Chỉnh qua env UNETI_BG_MAX_WALL_S
 # (giây; giá trị rác hoặc <= 0 thì về mặc định).
-BG_MAX_WALL_S_DEFAULT = 3600
+#
+# 2026-11-07 the owner removed every model time cap ("bỏ hết các trần của các model"): the default is now 0 = no
+# cap. A positive UNETI_BG_MAX_WALL_S still sets one. Kanban runs keep their lease by heartbeat, not by this number,
+# so a long run is never reclaimed while its worker lives; the Stop button on the Tasks page still ends it.
+BG_MAX_WALL_S_DEFAULT = 0
 
 
 def bg_max_wall_s() -> int:
+    """The wall-clock cap for one background run, in seconds; 0 = no cap. Engines read 0 as no cap (`if max_wall_s`)."""
     try:
-        v = int(os.getenv("UNETI_BG_MAX_WALL_S", "") or 0)
+        v = int(float(os.getenv("UNETI_BG_MAX_WALL_S", "") or 0))
         if v > 0:
             return v
     except (TypeError, ValueError):
@@ -168,7 +193,78 @@ async def pick_openrouter_free(key: str = "") -> str:
     return best
 
 
-def read_spec(settings: dict = None) -> dict:
+# Tags of the work UNETI AI starts on its own. On an Automatic background model these run on the LIGHT pick;
+# everything else (reminder, loop, Kanban dispatch, workflow, ingest) is work the owner handed over and runs
+# on the MID pick. See model_routing.background_spec.
+LIGHT_TAGS = ("next-prompt", "learn", "reply-policy", "habit-coach", "web-watch-summary", "incident-triage",
+              "agent-judge", "auto-learning", "curator",
+              # uneti_scout with effort="quick" (scout.py). A "careful" scout carries the tag "scout" and runs MID.
+              "scout-quick")
+
+
+def tier_for_tag(tag) -> str:
+    t = str(tag or "")
+    return "light" if any(t == x or t.startswith(x + "-") or t.startswith(x + ":") for x in LIGHT_TAGS) else "mid"
+
+
+def _rung_model(m: dict, provider: str, tier: str, start_model: str) -> str:
+    """The model an Automatic background job runs NOW (job_scorecard.py): the job's own rung on the provider's
+    ladder when a job is running, else the starting rung of its tier, moved by what the owner asked for.
+    No ladder yet (nothing picked, or the brain was not sure) -> `start_model`, as before the scorecard."""
+    try:
+        import job_scorecard
+        ladder = [x for x in (model_routing.background_picks(m, provider).get("ladder") or []) if x]
+        if not ladder:
+            return start_model
+        main_model = model_routing.profile(m, provider)["model"]
+        rungs = ladder + ([main_model] if main_model not in ladder else [])
+        job_scorecard.remember_ladder(provider, rungs)
+        r = job_scorecard.active()
+        if r is not None:
+            return r.choose(provider, ladder, tier, main_model, start_model)
+        base = rungs.index(start_model) if start_model in rungs else None
+        return rungs[job_scorecard.start_index(tier, len(rungs), job_scorecard.intent(), base)]
+    except Exception as e:   # noqa: BLE001 - the scorecard must never stop a background job
+        print(f"[aux] scorecard: {type(e).__name__}: {e}", file=sys.stderr)
+        return start_model
+
+
+def _score_link(e, error=None) -> None:
+    """Tell the running job's scorecard which link answered, or why one did not."""
+    try:
+        import job_scorecard
+        r = job_scorecard.active()
+        if r is None:
+            return
+        model = getattr(e, "model", None) or ""
+        if error is None:
+            r.link_answered(model)
+            return
+        low = str(error).lower()
+        # The model itself is not usable here (the plan does not carry it, it was withdrawn) or it gave nothing
+        # usable: that is about the rung. A sign-in, a spent quota or an outage is not.
+        about_model = "model" in low and any(k in low for k in ("not found", "does not exist", "not supported",
+                                                                "no access", "unknown model", "invalid model"))
+        r.link_failed(model, quota=not about_model and cooldown_for(error) > 0)
+    except Exception:   # noqa: BLE001
+        pass
+
+
+def _score_tokens(ev) -> None:
+    try:
+        import job_scorecard
+        r = job_scorecard.active()
+        if r is None or not isinstance(ev, dict):
+            return
+        if ev.get("type") == "final":
+            r.add_tokens((ev.get("tokens_in") or 0) + (ev.get("tokens_out") or 0))
+        elif ev.get("type") == "usage":
+            r.add_tokens((ev.get("input") or 0) + (ev.get("output") or 0))
+    except Exception:   # noqa: BLE001
+        pass
+
+
+def read_spec(settings: dict = None, tag: str = None) -> dict:
     """{'provider','model'} của model việc nền. Cấu hình cũ chỉ có 'model' (luôn là alias
     Claude) nên thiếu provider = anthropic-cli - giữ nguyên hành vi bản cũ.
 
@@ -179,8 +275,11 @@ def read_spec(settings: dict = None) -> dict:
     phần tiêu tiền lúc người ta không ngồi nhìn.
     """
     s = settings if settings is not None else cfgmod.read_settings()
-    aux = (s.get("model", {}) or {}).get("auxiliary") or {}
-    spec = {"provider": (aux.get("provider") or CLAUDE), "model": (aux.get("model") or "")}
+    # `tag` names the job, and with it the tier an Automatic background model runs (tier_for_tag).
+    bg = model_routing.background_spec(s.get("model", {}) or {}, tier_for_tag(tag))
+    spec = {"provider": (bg.get("provider") or CLAUDE), "model": (bg.get("model") or "")}
+    if bg.get("auto"):
+        spec["model"] = _rung_model(s.get("model", {}) or {}, spec["provider"], tier_for_tag(tag), spec["model"])
     if spec["provider"] not in API_PROVIDERS:
         return spec                      # gói thuê bao: không tính tiền theo token, kệ phanh
     try:
@@ -259,6 +358,11 @@ def api_key_for(provider: str, settings: dict = None) -> str:
         return (m.get(field) or "none") if (m.get("openai_compat_base") or "").strip() else ""
     if provider == "anthropic-compat":
         return (m.get(field) or "none") if (m.get("anthropic_compat_base") or "").strip() else ""
+    if provider == "ollama-local":
+        # Ollama at home has no auth: an empty key is normal. Same placeholder as the chat path (main.py, the key of a
+        # routed provider) and `ollama_local_chat_with_mcp`. Before this, `_ApiAuxEngine` read "" as "no key", so a
+        # Team turn said "engine ollama-local is not ready" and background work answered "no API key" (#1218).
+        return ((m.get(field) or "").strip() or "local") if (m.get("ollama_local_endpoint") or "").strip() else ""
     return m.get(field) or ""
 
 
@@ -406,7 +510,10 @@ class _ApiAuxEngine:
                 print(f"[aux discover] {e}", file=sys.stderr)
 
         messages = []
-        sysprompt = self.system_prompt or ""
+        # Token saving, phase 3 (owner, 18/11/2026): a Kanban job, loop or reminder on an API key carries the short
+        # background rule set in place of CLAUDE.md, for a share of jobs at the saving levels (background_prompt.py).
+        import background_prompt
+        sysprompt = background_prompt.for_api(self.system_prompt or "", self.tag, prompt)
         # Khai THẬT năng lực của engine này. Không có dòng này, model chỉ thấy "gọi tool X
         # không được" rồi tự dựng một lý do nghe hợp lý mà sai - hay gặp nhất là đổ cho quyền
         # ("phiên này bị chặn quyền"), khiến chủ đi sửa mức quyền trong khi mức quyền không hề
@@ -634,6 +741,35 @@ def _cool_key(e) -> str:
     return (f"{kind}:{getattr(e, 'model', '') or ''}" + (f":{acc}" if acc else "")) if kind else ""
 
 
+# Plan CLI link classes -> their provider id, for a link not pointed at one account (no `account_provider`).
+_PLAN_CLASS_PROVIDER = {"ClaudeSDK": CLAUDE, "CodexCLI": CODEX, "GrokCLI": GROK_CLI, "AntigravityCLI": ANTIGRAVITY}
+
+
+def _note_plan_limit(e, error) -> None:
+    """A plan link was refused for running out of plan quota: the usage ring turns red and UNETI AI's own work waits,
+    exactly as after a refused chat turn (the chat path does this in main._limit_frame). Before, only chat recorded
+    it, so background work could run a plan dry while the ring stayed green. Same detector as chat: the plan's own
+    sentence, or plain quota words for Grok and Antigravity, which print no fixed sentence. Never raises."""
+    try:
+        prov = getattr(e, "account_provider", None)
+        if not (isinstance(prov, str) and prov):
+            prov = _PLAN_CLASS_PROVIDER.get(type(e).__name__, "")
+        import limit_learner
+        hint = limit_learner.ENGINE_HINT_BY_PROVIDER.get(prov, "")
+        if not hint:
+            return                      # an API key has no plan to run out of
+        import plan_limits
+        hit = limit_learner.parse_subscription_limit(str(error or ""), engine_hint=hint)
+        model = getattr(e, "model", "")
+        model = model if isinstance(model, str) else ""
+        if hit is not None:
+            plan_limits.ghi_het(hint, float(hit.reset_epoch or 0), model=model)
+        elif hint in ("grok-cli", "antigravity-cli") and plan_limits.la_het_han_muc(error):
+            plan_limits.ghi_het(hint, model=model)
+    except Exception as exc:  # noqa: BLE001 - a meter must never break the routing
+        print(f"[aux router] plan limit: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+
 def _resting(e, now: float) -> float:
     """Monotonic time a resting link wakes, 0 when it is not resting."""
     key = _cool_key(e)
@@ -653,6 +789,32 @@ class _FallbackChain:
 
     def __init__(self, engines):
         object.__setattr__(self, "_engines", [e for e in (engines or []) if e is not None])
+        object.__setattr__(self, "_last_run", {})
+
+    @staticmethod
+    def _link_spec(e) -> tuple[str, str]:
+        prov = str(
+            getattr(e, "account_provider", None)
+            or getattr(e, "provider", None)
+            or _PLAN_CLASS_PROVIDER.get(type(e).__name__)
+            or CLAUDE
+        )
+        mod = str(getattr(e, "model", None) or "")
+        return prov, mod
+
+    def last_run(self) -> dict:
+        return dict(object.__getattribute__(self, "_last_run") or {})
+
+    @classmethod
+    def _error_run_info(cls, link, err_text: str, engines, p_prov: str, p_model: str, reason: str) -> dict:
+        if link is None:
+            return {"provider": p_prov, "model": p_model, "error": err_text[:240]}
+        prov, mod = cls._link_spec(link)
+        info = {"provider": prov, "model": mod, "error": err_text[:240]}
+        if engines and link is not engines[0]:
+            info["fallback_from"] = p_prov
+            info["fallback_reason"] = str(reason or "primary unavailable")[:240]
+        return info
 
     def _all(self):
         return object.__getattribute__(self, "_engines")
@@ -700,6 +862,7 @@ class _FallbackChain:
 
     @staticmethod
     def _rest(e, error) -> None:
+        _note_plan_limit(e, error)
         key, secs = _cool_key(e), cooldown_for(error)
         if key and secs:
             _COOLDOWN[key] = time.monotonic() + secs
@@ -719,13 +882,26 @@ class _FallbackChain:
     async def query(self, prompt: str):
         fail = "chuỗi engine việc nền rỗng"
         dau = ""      # lỗi của mắt xích ĐẦU TIÊN thật sự chạy - thường là lỗi có nghĩa nhất
+        engines = self._all()
+        p_prov, p_model = self._link_spec(engines[0]) if engines else ("", "")
+        skip_reason = ""
+        if engines:
+            now = time.monotonic()
+            rem = _resting(engines[0], now)
+            if rem > now:
+                skip_reason = f"{p_prov} in cooldown ({int(rem - now)}s)"
+        last_ran_engine = None
+        primary_err = ""
+        object.__setattr__(self, "_last_run", {})
         for e in self._order():
             try:
                 if not e.is_available():
                     fail = f"{self._name(e)} không sẵn sàng"
+                    skip_reason = skip_reason or fail
                     continue
+                last_ran_engine = e
                 got_final, got_error, acted = False, None, False
-                async for ev in e.query(prompt):
+                async for ev in _query_retrying_hub(e, prompt, self._name(e)):
                     t = (ev or {}).get("type")
                     if t == "tool_call":
                         acted = True
@@ -739,6 +915,11 @@ class _FallbackChain:
                                   "không thử mắt kế tiếp.", file=sys.stderr)
                             # Giữ cả lỗi của mắt TRƯỚC (vd Claude hết lượt gói): tasks._het_luot
                             # đọc nó để hoãn tới giờ gói mở lại. Lý do hub đứng đầu vì ô lỗi bị cắt.
+                            if engines and e is engines[0] and not primary_err:
+                                primary_err = str(got_error)
+                            object.__setattr__(self, "_last_run", self._error_run_info(
+                                e, str(got_error), engines, p_prov, p_model, primary_err or skip_reason or dau,
+                            ))
                             yield {"type": "error",
                                    "content": got_error + (f" | {dau}" if dau else "")}
                             return
@@ -766,13 +947,24 @@ class _FallbackChain:
                         got_error = ((ev.get("content") or "").strip()[:300]
                                      or f"{self._name(e)} kết thúc lỗi ({ev.get('subtype') or 'final'})")
                         break
+                    _score_tokens(ev)
                     yield ev
                     if t == "final":
                         got_final = True
                 if got_final:
                     _COOLDOWN.pop(_cool_key(e), None)            # it works again: no more rest
+                    _score_link(e)
+                    c_prov, c_model = self._link_spec(e)
+                    run_info = {"provider": c_prov, "model": c_model}
+                    if engines and e is not engines[0]:
+                        run_info["fallback_from"] = p_prov
+                        run_info["fallback_reason"] = str(dau or skip_reason or "primary unavailable")[:240]
+                    object.__setattr__(self, "_last_run", run_info)
                     return                                       # mắt này chạy ngon → xong
                 fail = got_error or f"{self._name(e)} kết thúc mà không có final"
+                if engines and e is engines[0] and not primary_err:
+                    primary_err = str(fail)
+                _score_link(e, fail)
                 self._rest(e, fail)
                 if acted:
                     # 0.350.0 (spec 2.7): this link already called a tool before it broke. Running the prompt again on
@@ -780,10 +972,16 @@ class _FallbackChain:
                     # says why. This is what lets `full` jobs have a fallback chain at all.
                     print(f"[aux router] {self._name(e)} hỏng SAU khi đã gọi công cụ - dừng, không chạy lại "
                           "bằng engine khác.", file=sys.stderr)
+                    object.__setattr__(self, "_last_run", self._error_run_info(
+                        e, str(fail), engines, p_prov, p_model, primary_err or skip_reason or dau,
+                    ))
                     yield {"type": "error", "content": str(fail) + (f" | {dau}" if dau and dau != str(fail) else "")}
                     return
             except Exception as exc:
                 fail = f"{self._name(e)}: {type(exc).__name__}: {exc}"
+                if engines and e is engines[0] and not primary_err:
+                    primary_err = str(fail)
+                _score_link(e, fail)
                 self._rest(e, fail)
             print(f"[aux router] {self._name(e)} lỗi → thử mắt xích kế tiếp. Lý do: {str(fail)[:300]}",
                   file=sys.stderr)
@@ -792,7 +990,40 @@ class _FallbackChain:
         # là câu "hết lượt gói Claude" của mắt đầu bị nuốt, và hàng đợi việc không nhận ra để hoãn
         # tới giờ gói mở lại (tasks._het_luot đọc câu này).
         noi = str(fail) if (not dau or dau == str(fail)) else f"{dau} | {fail}"
+        object.__setattr__(self, "_last_run", self._error_run_info(
+            last_ran_engine, noi, engines, p_prov, p_model, primary_err or skip_reason,
+        ))
         yield {"type": "error", "content": noi}
+
+
+def execution_info(engine, configured: dict = None) -> dict:
+    """Return actual provider/model and fallback metadata from an engine or fallback chain."""
+    info = {}
+    if isinstance(engine, _FallbackChain):
+        info = engine.last_run()
+        if not info.get("provider"):
+            engines = engine._all()
+            if engines:
+                prov, mod = _FallbackChain._link_spec(engines[0])
+                info = {"provider": prov, "model": mod}
+    elif engine is not None:
+        prov, mod = _FallbackChain._link_spec(engine)
+        info = {"provider": prov, "model": mod}
+    if not info.get("provider") and isinstance(configured, dict):
+        info["provider"] = str(configured.get("provider") or CLAUDE)
+        if not info.get("model"):
+            info["model"] = str(configured.get("model") or "")
+    if "fallback_from" not in info and isinstance(configured, dict):
+        cfg_prov = str(configured.get("provider") or "").strip()
+        if cfg_prov and info.get("provider") and info["provider"] != cfg_prov:
+            info["fallback_from"] = cfg_prov
+            info.setdefault("fallback_reason", "configured provider unavailable")
+    return {
+        k: v
+        for k, v in info.items()
+        if k in ("provider", "model", "fallback_from", "fallback_reason")
+        and (v != "" or k in ("provider", "model"))
+    }
 
 
 def cli_cho_bash(cli) -> bool:
@@ -844,12 +1075,17 @@ def _build_codex(spec, claude_cli_obj, mode, tag, codex_profile=None):
         cc.hub_turn = bool(cc.profile) and bool(cfgmod.read_settings().get("mcp", {}).get("hub", True))
     except Exception as e:  # noqa: BLE001 - no key means "nobody", never a broken job
         print(f"[aux codex turn] {e}", file=sys.stderr)
+    # Brain and level ride as `-c mcp_servers.uneti.http_headers.*` overrides, which only make sense when the profile's
+    # `uneti` entry IS the hub. With the hub off (or no profile) there is no `uneti` entry, and a header override alone
+    # creates a half entry without `url`: Codex then refuses to load its config ("invalid transport in
+    # mcp_servers.uneti") and the background job never starts. Same rule as `hub_turn` above.
     try:
         import mcp_hub
-        mcp_hub.dat_codex_vault(cc.extra_config, getattr(claude_cli_obj, "uneti_vault", None))
-        # The job's own level, not the profile's `full` (see mcp_hub.dat_codex_mode).
-        mcp_hub.dat_codex_mode(cc.extra_config,
-                               mode or getattr(claude_cli_obj, "uneti_mode", None) or "full")
+        if cc.hub_turn:
+            mcp_hub.dat_codex_vault(cc.extra_config, getattr(claude_cli_obj, "uneti_vault", None))
+            # The job's own level, not the profile's `full` (see mcp_hub.dat_codex_mode).
+            mcp_hub.dat_codex_mode(cc.extra_config,
+                                   mode or getattr(claude_cli_obj, "uneti_mode", None) or "full")
     except Exception as e:
         print(f"[aux codex vault] {e}", file=sys.stderr)
     # Việc nền theo lịch: hub bắt buộc, không app ChatGPT - xem mcp_hub.CODEX_REQUIRED_KEY. Chat
@@ -889,6 +1125,42 @@ def _hub_bat_buoc_hong(text) -> bool:
         return codex_loi_hub_bat_buoc(text)
     except Exception:
         return False
+
+
+# One more try when the required hub was late (#1306). Codex exits on that error BEFORE it calls the model, so running
+# the same link again costs no model turn and cannot repeat an action. Without it the run was dropped until the
+# schedule's next slot. The pause lets the hub finish whatever made it slow (connector discovery for several sessions
+# opening in the same minute). A second failure goes up unchanged and stops the chain as before.
+HUB_RETRY_WAIT_S = 30.0
+
+
+async def _query_retrying_hub(e, prompt, name=""):
+    """`e.query(prompt)`, run a second time when its first event of substance is the required-hub failure."""
+    import asyncio
+    for attempt in (0, 1):
+        stream = e.query(prompt)
+        started, late_hub = False, False
+        try:
+            async for ev in stream:
+                t = (ev or {}).get("type")
+                if t == "error" and attempt == 0 and not started and _hub_bat_buoc_hong(ev.get("content")):
+                    late_hub = True
+                    break
+                if t in ("text", "tool_call", "tool_result", "final"):
+                    started = True
+                yield ev
+        finally:
+            close = getattr(stream, "aclose", None)
+            if close is not None:
+                try:
+                    await close()
+                except Exception:  # noqa: BLE001 - a stream that will not close must not hide the run's own result
+                    pass
+        if not late_hub:
+            return
+        print(f"[aux router] {name or type(e).__name__}: required hub was late, one more try in "
+              f"{int(HUB_RETRY_WAIT_S)} s.", file=sys.stderr)
+        await asyncio.sleep(HUB_RETRY_WAIT_S)
 
 
 def _build_grok(spec, claude_cli_obj, mode, tag):
@@ -1093,13 +1365,13 @@ def _links_for_step(step: dict, cli, mode, tag, codex_profile, settings, claude_
         return []
     try:
         if prov == CODEX:
-            return _per_account(CODEX, _build_codex(sp, cli, mode, tag, codex_profile), settings,
-                                lambda: _build_codex(sp, cli, mode, tag, codex_profile))
+            return _apply_link_effort(_per_account(CODEX, _build_codex(sp, cli, mode, tag, codex_profile), settings,
+                                                   lambda: _build_codex(sp, cli, mode, tag, codex_profile)), prov, level)
         if prov == GROK_CLI:
-            return _per_account(GROK_CLI, _build_grok(sp, cli, mode, tag), settings,
-                                lambda: _build_grok(sp, cli, mode, tag))
+            return _apply_link_effort(_per_account(GROK_CLI, _build_grok(sp, cli, mode, tag), settings,
+                                                   lambda: _build_grok(sp, cli, mode, tag)), prov, level)
         if prov == ANTIGRAVITY:
-            return [_build_antigravity(sp, cli, mode, tag)]
+            return _apply_link_effort([_build_antigravity(sp, cli, mode, tag)], prov, level)
         if prov in API_PROVIDERS:
             s = settings if settings is not None else cfgmod.read_settings()
             m = s.get("model", {}) or {}
@@ -1128,7 +1400,8 @@ def swap(cli, mode: str = None, tag: str = None, spec: dict = None,
     """Engine Claude đã dựng -> ROUTER việc nền (0.350.0, docs/dev/2026-10-model-routing-spec.md part 2.4).
 
     Order: the background model (or `spec`, e.g. an assistant's own model) -> fallback 1, 2, ... of the Models page
-    usage order, each on its provider's starting config -> MAIN last, on its starting config. An API card contributes
+    usage order, each on the model picked on its card. 25/11/2026: the usage order is walked from the top (MAIN, then
+    fallback 1, 2, ...), each card at its own model and effort; MAIN used to come last. An API card contributes
     one link per usable key. The chain is the same at every permission level: a link that already called a tool and
     then broke stops the chain (_FallbackChain), so nothing is sent twice. Before 0.350.0 the chain was fixed
     (Claude, the main brain, OpenRouter free) and `full` jobs had none.
@@ -1138,20 +1411,42 @@ def swap(cli, mode: str = None, tag: str = None, spec: dict = None,
     try:
         s = settings if settings is not None else cfgmod.read_settings()
         m = s.get("model", {}) or {}
-        sp = spec if spec is not None else read_spec(s)
+        sp = spec if spec is not None else read_spec(s, tag=tag)
         first = {"provider": sp.get("provider") or CLAUDE, "model": sp.get("model") or "",
                  "reasoning": (sp.get("reasoning") if sp.get("reasoning") in model_routing.LEVELS
                                else model_routing.background_spec(m)["reasoning"] if spec is None else "off")}
         # Settings not yet moved to 0.350.0 have no stored order: MAIN plus every API card holding a key, which is
         # exactly what the migration will store.
         conn = None
-        if not model_routing.stored_order(m):
+        stored = model_routing.stored_order(m)
+        if not stored:
             conn = [model_routing.main_provider(m)] + [p for p in API_PROVIDERS if api_key_for(p, s)]
+        elif CONNECTED_IDS is not None:
+            # 2026-11-22: a card signed in after the order was saved (Antigravity signs in from a terminal) joins the
+            # chain at the end, as the Models page draws it. Claude Code and ChatGPT were both signed out and the jobs
+            # never reached the Antigravity that was signed in. Cards of the saved order all stay, as before.
+            try:
+                extra = [p for p in (CONNECTED_IDS(s) or []) if p not in stored]
+            except Exception as e:  # noqa: BLE001 - the saved order still runs
+                print(f"[aux router] signed-in cards: {type(e).__name__}: {e}", file=sys.stderr)
+                extra = []
+            if extra:
+                conn = stored + extra
         chain, claude_used = [], []
         # A plan's quota belongs to the account, not the model: a second Claude step after Claude ran dry would only
         # cost another failed call, so each plan provider appears once.
         for st in model_routing.background_chain(m, conn, first=first, once=(CLAUDE, CODEX, GROK_CLI, ANTIGRAVITY)):
             chain.extend(_links_for_step(st, cli, mode, tag, codex_profile, s, claude_used))
+        # Automatic background model on a plan: the pick is a model UNETI AI chose from the provider's list, and a
+        # plan provider appears only once above. If the provider refuses that model (the plan does not carry it,
+        # it was withdrawn), the job must still run: one last link on MAIN's own model, as before Automatic.
+        if spec is None and first["provider"] in (CLAUDE, CODEX, GROK_CLI, ANTIGRAVITY) \
+                and model_routing.background_auto(m):
+            main_prof = model_routing.profile(m, first["provider"])
+            if (main_prof["model"] or "") != (first["model"] or ""):
+                chain.extend(_links_for_step({"provider": first["provider"], "model": main_prof["model"],
+                                              "reasoning": first["reasoning"], "step": "main"},
+                                             cli, mode, tag, codex_profile, s, claude_used))
         if not chain:
             return cli
         return chain[0] if len(chain) == 1 else _FallbackChain(chain)

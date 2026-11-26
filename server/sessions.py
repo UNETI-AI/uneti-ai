@@ -27,6 +27,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import zlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -36,6 +37,7 @@ import weakref
 import reaction_values as RV
 import team_migration
 import subscription_context_store
+import sqlite_tune
 
 # DB nằm cùng nơi settings.json/.sessions.json (UNETI_STATE_DIR, mặc định server/).
 _STATE_DIR = Path(os.getenv("UNETI_STATE_DIR", str(Path(__file__).parent)))
@@ -55,6 +57,36 @@ KENH_BOT = ("bot:",)
 # Nhóm chat team: phiên chung của nhóm (`team:<id>`) và mạch engine riêng của từng thành viên (`teammate:<id>:<mã>`).
 # Chúng thuộc trang Nhóm, không hiện ở lịch sử trang Trò chuyện.
 KENH_TEAM = ("team:", "teammate:")
+
+# Chats whose replies the owner reads on the dashboard (2026-11-06, red unread dot in every history list). A chat
+# from Telegram, Zalo or a customer bot was read where it happened, so it never shows as unread here.
+UNREAD_CHANNELS = ("web", "dashboard", "")
+UNREAD_PREFIXES = KENH_CONG_SU
+UNREAD_SQL = (
+    "(CASE WHEN (s.channel IN ({chs}) OR {pre}) AND EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id "
+    "AND m.role = 'assistant' AND m.ts > COALESCE((SELECT r.read_at FROM session_read r WHERE r.session_id = s.id), 0)) "
+    "THEN 1 ELSE 0 END)"
+).format(chs=", ".join("'%s'" % c for c in UNREAD_CHANNELS),
+         pre=" OR ".join("s.channel LIKE '%s%%'" % p for p in UNREAD_PREFIXES))
+
+
+# 2026-11-20 (owner): "a chat still working, already read, keeps the folder dot on; it should show only once the chat has
+# finished and is unread". The dashboard sends the chats it sees running and the one open on screen; the folder, the
+# "Chưa xếp nhóm" row and the rail dot leave them out. Bounded so a bad query string cannot build a huge SQL.
+SKIP_UNREAD_MAX = 50
+
+
+def _skip_sql(skip: Any) -> Tuple[str, List[str]]:
+    ids = []
+    for x in (skip or ()):
+        x = str(x or "").strip()
+        if x and x not in ids and len(x) <= 128:
+            ids.append(x)
+        if len(ids) >= SKIP_UNREAD_MAX:
+            break
+    if not ids:
+        return "", []
+    return " AND s.id NOT IN (%s)" % ", ".join("?" for _ in ids), ids
 
 # T2 (0.154.0, thiết kế 2026-10-15 mục 4.1): reaction trên câu trả lời của chat riêng. Kho có từ trước được chụp một bản
 # `conversations.db.pre-0.154.0` trước khi tạo bảng (khôi phục khi hạ phiên bản; bản cũ bỏ qua hai bảng mới).
@@ -111,6 +143,85 @@ CREATE TABLE IF NOT EXISTS pin_order (
 CREATE TABLE IF NOT EXISTS project_order (
     project_id TEXT PRIMARY KEY,
     pos        INTEGER NOT NULL
+);
+"""
+
+# 2026-11-13: what UNETI AI learnt about ONE project while working in it, and a one-line description of each attached
+# file and link ("which document holds what"). The owner asked for a project that fills in its own context instead of
+# a box they have to write by hand. Tables of their own for the same reason as pin_order above: the columns of
+# `projects`, `project_files` and `project_links` are exact lists the qualified native trial context reads.
+# `project_asset_notes` is keyed by the stored path or URL, so no asset table needed a new column.
+_PROJECT_LEARN_SQL = """
+CREATE TABLE IF NOT EXISTS project_notes (
+    id         TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    text_norm  TEXT NOT NULL,
+    source     TEXT NOT NULL,
+    session_id TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pn_project ON project_notes(project_id, created_at DESC);
+-- The same one-line description for a document attached to a CHAT, which is where a team keeps its documents
+-- (`teams.session_id`). Unlike the project tables it can declare its foreign key: it is new, created whole, so deleting
+-- the chat takes its descriptions along.
+CREATE TABLE IF NOT EXISTS session_asset_notes (
+    session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,
+    ref         TEXT NOT NULL,
+    description TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    updated_at  REAL NOT NULL,
+    PRIMARY KEY (session_id, kind, ref)
+);
+CREATE TABLE IF NOT EXISTS project_asset_notes (
+    project_id  TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    ref         TEXT NOT NULL,
+    description TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    updated_at  REAL NOT NULL,
+    PRIMARY KEY (project_id, kind, ref)
+);
+"""
+
+# 2026-11-15: GitHub repos of a project. Owner: "ở chức năng project cũng có khả năng thêm repo để dễ dàng tạo các dự án
+# code". Each chat of the project gets them attached on its next turn (github_repos.seed_session), on its own branch,
+# so a project becomes a code project with one pick. A table of its own for the same reason as project_notes above.
+# Only the repo's full name is stored: the clone and its registry live in github_repos (outside the brain tree).
+_PROJECT_REPOS_SQL = """
+CREATE TABLE IF NOT EXISTS project_repos (
+    project_id TEXT NOT NULL,
+    full_name  TEXT NOT NULL,
+    added_at   REAL NOT NULL,
+    PRIMARY KEY (project_id, full_name)
+);
+"""
+PROJECT_REPOS_MAX = 10           # repos per project: each chat of the project gets a worktree of every one
+
+# 2026-11-06: when the owner last had each chat on screen (red unread dot in every history list). Its own table for the
+# 25/11/2026: what one chat window chose for itself, beside the model pin (owner: "model và suy nghĩ của các cửa sổ
+# chat không nhảy chồng chéo sang cửa sổ chat khác"). Its own table for the same reason as session_read below: a new
+# column on `sessions` stops the qualified native trial context (improvement_trial_sql_context is hash-pinned).
+#   pinned_reasoning: the window's effort; NULL = its setting (the assistant's level, else the card's).
+#   pinned_by_owner:  1 = the owner picked `sessions.pinned_provider/model` in this window; NULL/0 = a stamp or the
+#                     assistant's model copied at creation, so an assistant's chat follows the assistant's CURRENT model.
+_PREFS_SQL = """
+CREATE TABLE IF NOT EXISTS session_prefs (
+    session_id       TEXT PRIMARY KEY,
+    pinned_reasoning TEXT,
+    pinned_by_owner  INTEGER
+);
+"""
+
+# same reason as pin_order above: a `read_at` column on `sessions` would stop the qualified native trial context.
+# A chat without a row was never read: any reply in it is unread.
+_READ_SQL = """
+CREATE TABLE IF NOT EXISTS session_read (
+    session_id TEXT PRIMARY KEY,
+    read_at    REAL NOT NULL
 );
 """
 
@@ -423,6 +534,26 @@ def title_from_message(msg: str, gioi_han: int = TITLE_MAX) -> str:
 # không âm thầm nuốt ngân sách token của mọi câu hỏi trong đó.
 PROJECT_INSTRUCTIONS_MAX = 4000
 
+# What UNETI AI learnt about a project (2026-11-13). A note is ONE short line, never a document: the block built from
+# these rows rides on every chat turn of the project, so the caps below are the price list of that block.
+PROJECT_NOTE_KINDS = ("fact", "decision", "term")
+PROJECT_NOTE_SOURCES = ("uneti", "owner")
+PROJECT_NOTE_MAX = 300          # characters of one note
+PROJECT_NOTES_CAP = 60          # notes kept per project; past it the oldest note UNETI AI wrote itself makes room
+PROJECT_ASSET_NOTE_MAX = 200    # characters of the description of one file or link
+
+
+def project_note_norm(text: str) -> str:
+    """Comparison form of a note: case, accents and punctuation do not make two notes different."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(text or "").lower()).replace("đ", "d")
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", t)).strip()
+
+
+def _one_line(text: str, limit: int) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip()[:limit].rstrip()
+
 # Trần số tài liệu/link người dùng gắn tay vào MỘT cuộc trò chuyện. Cùng loại chi phí như trên
 # (khối này cũng ghép vào system prompt mỗi lượt của cuộc đó), nhưng để rộng hơn vì đây là
 # danh sách TÊN chứ không phải nội dung: phần nạp nội dung đã có trần riêng ở tầng prompt.
@@ -448,6 +579,11 @@ def _sach_icon(icon: Optional[str]) -> Optional[str]:
     """
     v = (icon or "").strip().lower()
     return v if _ICON_RE.match(v) else None
+
+
+# The column holding a chat's Antigravity conversation (agy --conversation, 2026-11-24). It is Gemini CLI's old
+# column: see the comment on `gemini_session_id` in the schema for why it is not a new one.
+AGY_THREAD_COLUMN = "gemini_session_id"
 
 
 class SessionStore:
@@ -490,6 +626,7 @@ class SessionStore:
     def _apply_wal(self) -> None:
         try:
             self._conn.execute("PRAGMA journal_mode=WAL")
+            sqlite_tune.normal_if_wal(self._conn)   # 2026-11-10: no fsync per message, see sqlite_tune.py
         except sqlite3.OperationalError:
             try:
                 self._conn.execute("PRAGMA journal_mode=DELETE")
@@ -534,6 +671,10 @@ class SessionStore:
                               # Mạch native của Gemini CLI (UUID). Cùng vai với codex_thread_id
                               # nhưng phải là cột RIÊNG: đổi bộ não giữa chừng mà dùng chung một
                               # cột là lượt sau đưa UUID của engine này cho engine kia resume.
+                              # Since 2026-11-24 it holds Antigravity's conversation id instead
+                              # (AGY_THREAD_COLUMN): Gemini CLI left in 0.50.0, and a NEW column
+                              # would be refused by the improvement trials' schema check, whose
+                              # column list is pinned by the native qualification evidence.
                               ("gemini_session_id", "TEXT"),
                               # Mạch native của Grok Build CLI. Cột RIÊNG, cùng lý do như
                               # gemini_session_id ngay trên: đổi bộ não giữa chừng mà dùng
@@ -591,6 +732,16 @@ class SessionStore:
             self._conn.executescript(_DM_REACTION_SQL)
             self._conn.executescript(_MSG_PIN_SQL)
             self._conn.executescript(_ORDER_SQL)
+            self._conn.executescript(_PROJECT_LEARN_SQL)
+            self._conn.executescript(_PROJECT_REPOS_SQL)
+            had_read = self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_read'").fetchone()
+            self._conn.executescript(_READ_SQL)
+            self._conn.executescript(_PREFS_SQL)
+            if not had_read:
+                # Chats from before the upgrade count as read, so the history does not light up all at once.
+                self._conn.execute("INSERT OR IGNORE INTO session_read(session_id, read_at) "
+                                   "SELECT id, COALESCE(updated_at, 0) FROM sessions")
             if self._probe_fts5():
                 try:
                     self._conn.executescript(_FTS_SQL)
@@ -712,9 +863,13 @@ class SessionStore:
                                    session_id=session_id)
 
     def append_message(self, session_id: str, role: str, content: Optional[str],
-                       tool_calls: Any = None, report: Optional[Dict[str, str]] = None) -> int:
+                       tool_calls: Any = None, report: Optional[Dict[str, str]] = None,
+                       client_msg_id: Optional[str] = None) -> int:
         """`report` (Resonance M4): {"key", "goal_id"} của tin báo cáo do host gửi. Biên nhận ghi trong CÙNG giao dịch
-        với tin, nên không có trạng thái "tin đã lưu mà chưa có biên nhận" hay ngược lại."""
+        với tin, nên không có trạng thái "tin đã lưu mà chưa có biên nhận" hay ngược lại.
+
+        `client_msg_id`: the id the dashboard gave a typed message, so a resend after a dropped socket is recognised
+        (message_by_client_id) instead of running the turn twice. Unique per session (idx_messages_client)."""
         tc_json = json.dumps(tool_calls, ensure_ascii=False) if tool_calls else None
         stored = content if (content is None or isinstance(content, str)) \
             else json.dumps(content, ensure_ascii=False)
@@ -722,13 +877,16 @@ class SessionStore:
 
         def _do(conn):
             cur = conn.execute(
-                "INSERT INTO messages (session_id, role, content, ts, tool_calls_json) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (session_id, role, stored, now, tc_json),
+                "INSERT INTO messages (session_id, role, content, ts, tool_calls_json, client_msg_id) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (session_id, role, stored, now, tc_json, client_msg_id or None),
             )
+            # 2026-11-09: a new message from a person brings an archived chat back to the list (like a mail reply).
+            # UNETI AI's own replies and background reports do not: a report into an archived chat stays out of sight.
             conn.execute(
-                "UPDATE sessions SET msg_count = msg_count + 1, updated_at = ? WHERE id = ?",
-                (now, session_id),
+                "UPDATE sessions SET msg_count = msg_count + 1, updated_at = ?, "
+                "archived = CASE WHEN ? THEN 0 ELSE archived END WHERE id = ?",
+                (now, 1 if role == "user" else 0, session_id),
             )
             if report and report.get("key") and report.get("goal_id"):
                 conn.execute(
@@ -943,8 +1101,10 @@ class SessionStore:
 
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
         rows = self._read("SELECT s.*, COALESCE(c.input_tokens,0) AS last_context_input_tokens, "
-                          "COALESCE(c.provider,'') AS last_context_provider FROM sessions s "
-                          "LEFT JOIN subscription_request_context c ON c.session_id=s.id WHERE s.id = ?",
+                          "COALESCE(c.provider,'') AS last_context_provider, "
+                          "p.pinned_reasoning AS pinned_reasoning, p.pinned_by_owner AS pinned_by_owner FROM sessions s "
+                          "LEFT JOIN subscription_request_context c ON c.session_id=s.id "
+                          "LEFT JOIN session_prefs p ON p.session_id=s.id WHERE s.id = ?",
                           (session_id,))
         return dict(rows[0]) if rows else None
 
@@ -1176,18 +1336,35 @@ class SessionStore:
                           f"({','.join('?' * len(ids))})", tuple([session_id, reactor] + ids))
         return {int(r["message_id"]): self._dm_reaction(r) for r in rows}
 
-    def set_message_pinned(self, session_id: str, message_id: int, pinned: bool) -> bool:
-        """Pin or unpin one message of a chat. False when the message is not in that chat."""
+    def set_message_pinned(self, session_id: str, message_id: int, pinned: bool, top: bool = False) -> bool:
+        """Pin or unpin one message of a chat. False when the message is not in that chat.
+
+        `top` (2026-11-24, the pin bar's "Move to top"): a pinned message takes the newest pin time, so it leads the bar."""
         if self.message_row(session_id, int(message_id)) is None:
             return False
         if pinned:
-            self._write(lambda c: c.execute(
-                "INSERT OR IGNORE INTO message_pins (session_id, message_id, created_at) VALUES (?, ?, ?)",
-                (session_id, int(message_id), time.time())))
+            def _pin(c):
+                c.execute("INSERT OR IGNORE INTO message_pins (session_id, message_id, created_at) VALUES (?, ?, ?)",
+                          (session_id, int(message_id), time.time()))
+                if top:
+                    c.execute("UPDATE message_pins SET created_at = ? WHERE session_id = ? AND message_id = ?",
+                              (time.time(), session_id, int(message_id)))
+            self._write(_pin)
         else:
             self._write(lambda c: c.execute(
                 "DELETE FROM message_pins WHERE session_id = ? AND message_id = ?", (session_id, int(message_id))))
         return True
+
+    def pinned_messages(self, session_id: str, limit: int = 100, text_max: int = 600) -> List[Dict[str, Any]]:
+        """The pinned messages of a chat for the pin bar above it, newest pin first (2026-11-24): message id, role,
+        the start of the text, its time and when it was pinned."""
+        rows = self._read(
+            "SELECT m.id, m.role, substr(m.content, 1, ?) AS content, m.ts, p.created_at FROM message_pins p "
+            "JOIN messages m ON m.id = p.message_id AND m.session_id = p.session_id "
+            "WHERE p.session_id = ? ORDER BY p.created_at DESC, m.id DESC LIMIT ?",
+            (int(text_max), session_id, int(limit)))
+        return [{"message_id": int(r["id"]), "role": r["role"], "text": r["content"] or "", "ts": r["ts"],
+                 "pinned_at": r["created_at"]} for r in rows]
 
     def pinned_message_ids(self, session_id: str, message_ids: List[int]) -> set:
         """The ids among `message_ids` that are pinned in this chat (one read)."""
@@ -1303,6 +1480,31 @@ class SessionStore:
         )
         return [self._tin(r) for r in rows]
 
+    def messages_fingerprint(self, session_id: str, upto_id: Optional[int] = None) -> Tuple[int, int, int, int]:
+        """(how many messages, the highest id, the id of the newest message, a checksum of its text) of a conversation,
+        or of its messages up to `upto_id`. Tells a reader whether the messages changed since it last looked without
+        loading them (session_assets_scan.py): it costs two index lookups and one message, however long the chat is.
+
+        It covers every way this store changes messages today: an append and a rewind move the count or the highest
+        id, a delete moves the count, and the one in-place edit (`replace_last_message`) changes the newest message.
+        A NEW method that rewrites the text of an older message must be reflected here, or those readers go stale."""
+        where, params = "session_id = ?", [session_id]
+        if upto_id is not None:
+            where += " AND id <= ?"
+            params.append(int(upto_id))
+        rows = self._read(f"SELECT COUNT(*), COALESCE(MAX(id), 0) FROM messages WHERE {where}", tuple(params))
+        n, top = (int(rows[0][0] or 0), int(rows[0][1] or 0)) if rows else (0, 0)
+        last = self._read(f"SELECT id, content FROM messages WHERE {where} ORDER BY ts DESC, id DESC LIMIT 1",
+                          tuple(params))
+        if not last:
+            return (n, top, 0, 0)
+        return (n, top, int(last[0][0]), zlib.crc32(str(last[0][1] or "").encode("utf-8", "replace")))
+
+    def messages_after(self, session_id: str, after_id: int = 0) -> List[sqlite3.Row]:
+        """Rows (id, role, content, ts) of the messages with an id above `after_id`, oldest first."""
+        return self._read("SELECT id, role, content, ts FROM messages WHERE session_id = ? AND id > ? ORDER BY ts, id",
+                          (session_id, int(after_id or 0)))
+
     def count_messages(self, session_id: str) -> int:
         rows = self._read("SELECT COUNT(*) AS n FROM messages WHERE session_id = ?",
                           (session_id,))
@@ -1345,7 +1547,9 @@ class SessionStore:
                       include_archived: bool = False,
                       project: Optional[str] = None,
                       channel: Optional[str] = None,
-                      also_channels: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+                      also_channels: Optional[List[str]] = None,
+                      archived_only: bool = False,
+                      unread_first: bool = False) -> List[Dict[str, Any]]:
         """Danh sách hội thoại, MỤC GHIM luôn nằm trên đầu.
 
         `project`: bỏ trống = tất cả; "none" = các cuộc chưa xếp vào project nào;
@@ -1363,14 +1567,61 @@ class SessionStore:
         `also_channels` (0.65.0): kênh phụ được gộp vào khi đã chọn `channel`. Lịch sử của một Agent gồm cả
         hội thoại của các bot chuyên trách dùng Agent đó (`bot:<tên>`), nên trang Cộng sự truyền chúng vào đây.
         Mặc định (không chọn kênh) loại cả kênh cộng sự lẫn kênh bot khỏi lịch sử trang Trò chuyện.
+
+        `archived_only` (2026-11-09): only the archived chats (the "Archived" view of the history column).
+
+        `unread_first` (2026-11-19, owner: "những tin chấm đỏ mà chưa đọc em sắp xếp kéo lên trên đầu"): unread chats
+        right after the pinned ones, so the first page of the history column holds every red dot. Only the history
+        column asks for it: "the latest chat to continue" (limit=1) and every other caller keep plain newest first.
         """
+        where_sql, params = self._list_where(brain, include_archived, project, channel, also_channels, archived_only)
+        params.append(limit)
+        chua_doc_truoc = ("CASE WHEN s.pinned = 1 THEN 0 ELSE %s END DESC," % UNREAD_SQL) if unread_first else ""
+        rows = self._read(
+            f"""
+            SELECT s.id, s.title, s.brain, s.engine, s.model, s.channel, s.cli_session_id,
+                   s.created_at, s.updated_at, s.msg_count,
+                   s.pinned, s.project_id, s.pinned_provider, s.pinned_model, s.archived,
+                   (SELECT substr(content, 1, 80) FROM messages
+                    WHERE session_id = s.id AND role = 'user'
+                    ORDER BY ts, id LIMIT 1) AS preview,
+                   {UNREAD_SQL} AS unread
+            FROM sessions s
+            LEFT JOIN pin_order po ON po.session_id = s.id
+            {where_sql}
+            -- rowid breaks a tie on updated_at (two writes in one time.time() tick): the
+            -- row created later counts as newer, never left to SQLite's scan order.
+            -- 0.454.0: pinned chats keep the order the owner dragged them into (table pin_order),
+            -- unordered pinned ones after them; chats that are not pinned stay newest first.
+            ORDER BY s.pinned DESC,
+                     CASE WHEN s.pinned = 1 THEN (po.pos IS NULL) ELSE 0 END,
+                     CASE WHEN s.pinned = 1 THEN po.pos ELSE 0 END,
+                     {chua_doc_truoc}
+                     s.updated_at DESC, s.rowid DESC
+            LIMIT ?
+            """,
+            tuple(params),
+        )
+        return [{**dict(r), "unread": bool(r["unread"]), "archived": bool(r["archived"])} for r in rows]
+
+    def count_archived(self, brain: Any = None, project: Optional[str] = None, channel: Optional[str] = None,
+                       also_channels: Optional[List[str]] = None) -> int:
+        """How many archived chats the same list would have (the count on the history column's "Archived" row)."""
+        where_sql, params = self._list_where(brain, True, project, channel, also_channels, True)
+        rows = self._read(f"SELECT COUNT(*) AS n FROM sessions s {where_sql}", tuple(params))
+        return int(rows[0]["n"]) if rows else 0
+
+    def _list_where(self, brain, include_archived, project, channel, also_channels, archived_only):
+        """The WHERE of list_sessions and count_archived, so the list and its count never disagree."""
         where = []
         params: list = []
         cond, bparams = loc_brain(brain)
         if cond:
             where.append(cond)
             params += bparams
-        if not include_archived:
+        if archived_only:
+            where.append("s.archived = 1")
+        elif not include_archived:
             where.append("s.archived = 0")
         if project == "none":
             where.append("(s.project_id IS NULL OR s.project_id = '')")
@@ -1391,31 +1642,53 @@ class SessionStore:
                 where.append("s.channel NOT LIKE ?")
                 params.append(tien_to + "%")
         where_sql = ("WHERE " + " AND ".join(where)) if where else ""
-        params.append(limit)
-        rows = self._read(
-            f"""
-            SELECT s.id, s.title, s.brain, s.engine, s.model, s.channel, s.cli_session_id,
-                   s.created_at, s.updated_at, s.msg_count,
-                   s.pinned, s.project_id, s.pinned_provider, s.pinned_model,
-                   (SELECT substr(content, 1, 80) FROM messages
-                    WHERE session_id = s.id AND role = 'user'
-                    ORDER BY ts, id LIMIT 1) AS preview
-            FROM sessions s
-            LEFT JOIN pin_order po ON po.session_id = s.id
-            {where_sql}
-            -- rowid breaks a tie on updated_at (two writes in one time.time() tick): the
-            -- row created later counts as newer, never left to SQLite's scan order.
-            -- 0.454.0: pinned chats keep the order the owner dragged them into (table pin_order),
-            -- unordered pinned ones after them; chats that are not pinned stay newest first.
-            ORDER BY s.pinned DESC,
-                     CASE WHEN s.pinned = 1 THEN (po.pos IS NULL) ELSE 0 END,
-                     CASE WHEN s.pinned = 1 THEN po.pos ELSE 0 END,
-                     s.updated_at DESC, s.rowid DESC
-            LIMIT ?
-            """,
-            tuple(params),
-        )
-        return [dict(r) for r in rows]
+        return where_sql, params
+
+    def unread_summary(self, brain: Any = None, skip: Any = None) -> Dict[str, int]:
+        """Unread chats per rail entry (2026-11-19): `chat` (the Chat page's own list) and `workspace` (partner and
+        workflow chats), archived ones left out. Same unread rule as the dot on each history row (UNREAD_SQL).
+        `skip`: chat ids not counted, the ones still running or open on screen (_skip_sql)."""
+        skip_sql, skip_params = _skip_sql(skip)
+        # With no channel, _list_where keeps only the Chat page's chats (partner, bot and team chats left out).
+        where, params = self._list_where(brain, False, None, None, None, False)
+        rows = self._read(f"SELECT COUNT(*) FROM sessions s {where} AND {UNREAD_SQL} = 1{skip_sql}",
+                          list(params) + skip_params)
+        chat = int(rows[0][0] or 0) if rows else 0
+        cond, bparams = loc_brain(brain)
+        pre = " OR ".join("s.channel LIKE ?" for _ in KENH_CONG_SU)
+        q = (f"SELECT COUNT(*) FROM sessions s WHERE s.archived = 0 AND ({pre}) AND {UNREAD_SQL} = 1"
+             + (f" AND {cond}" if cond else "") + skip_sql)
+        ws = self._read(q, [p + "%" for p in KENH_CONG_SU] + list(bparams) + skip_params)
+        return {"chat": chat, "workspace": int(ws[0][0] or 0) if ws else 0}
+
+    def count_unread(self, brain: Any = None, project: Optional[str] = None, skip: Any = None) -> int:
+        """Unread chats of the Chat page's history (archived ones left out), optionally in one project or, with
+        `project="none"`, in no project. Feeds the dot on "Chưa xếp nhóm" in the project picker (2026-11-20).
+        `skip`: chat ids not counted, the ones still running or open on screen (_skip_sql)."""
+        skip_sql, skip_params = _skip_sql(skip)
+        where, params = self._list_where(brain, False, project, None, None, False)
+        rows = self._read(f"SELECT COUNT(*) FROM sessions s {where} AND {UNREAD_SQL} = 1{skip_sql}",
+                          list(params) + skip_params)
+        return int(rows[0][0] or 0) if rows else 0
+
+    def mark_read(self, session_id: str, at: Optional[float] = None) -> bool:
+        """The owner has this chat on screen: every message up to now is read. False when no such chat exists yet
+        (a brand-new chat whose id the dashboard minted before the server stored it)."""
+        when = float(at if at is not None else time.time())
+        return bool(self._write(lambda c: c.execute(
+            "INSERT INTO session_read(session_id, read_at) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET read_at = excluded.read_at WHERE session_read.read_at < excluded.read_at",
+            (session_id, when, session_id)).rowcount))
+
+    def mark_unread(self, session_id: str) -> bool:
+        """"Mark as unread" from the chat's menu (2026-11-09): forget when it was read, so its replies count as new
+        again and the dot comes back. Only chats whose channel shows a dot at all (UNREAD_SQL) get one."""
+        self._write(lambda c: c.execute("DELETE FROM session_read WHERE session_id = ?", (session_id,)))
+        return self.is_unread(session_id)
+
+    def is_unread(self, session_id: str) -> bool:
+        rows = self._read(f"SELECT {UNREAD_SQL} AS unread FROM sessions s WHERE s.id = ?", (session_id,))
+        return bool(rows and rows[0]["unread"])
 
     def brain_gan_nhat(self) -> str:
         """Brain của cuộc trò chuyện được cập nhật GẦN NHẤT, tức "brain đang mở".
@@ -1514,7 +1787,8 @@ class SessionStore:
         return True
 
     def set_pinned_model(self, session_id: str, provider: Optional[str],
-                         model: Optional[str], *, brain: Optional[str] = None) -> bool:
+                         model: Optional[str], *, brain: Optional[str] = None,
+                         by_owner: Optional[bool] = None) -> bool:
         """Ghim model riêng cho MỘT phiên (provider rỗng = gỡ ghim, phiên quay về mặc
         định chung). Cùng khuôn set_project: `brain` khác None thì tạo hàng nếu phiên
         chưa kịp tồn tại - dashboard mint id phía client, user có thể đổi model trước
@@ -1530,6 +1804,26 @@ class SessionStore:
         self._write(lambda c: c.execute(
             "UPDATE sessions SET pinned_provider = ?, pinned_model = ? WHERE id = ?",
             (prov, mdl, session_id)))
+        if by_owner is not None:   # None = a stamp: who chose the model does not change
+            flag = 1 if (by_owner and prov) else 0
+            self._write(lambda c: c.execute(
+                "INSERT INTO session_prefs(session_id, pinned_by_owner) VALUES(?, ?) "
+                "ON CONFLICT(session_id) DO UPDATE SET pinned_by_owner = excluded.pinned_by_owner",
+                (session_id, flag)))
+        return True
+
+    def set_pinned_reasoning(self, session_id: str, level: Optional[str], *,
+                             brain: Optional[str] = None) -> bool:
+        """Ghim mức suy nghĩ cho MỘT phiên (rỗng = gỡ, phiên theo lại cài đặt). Cùng khuôn set_pinned_model."""
+        lv = (level or "").strip() or None
+        if brain and not self.get_session(session_id):
+            self.create_session(brain=brain, session_id=session_id)
+        if not self.get_session(session_id):
+            return False
+        self._write(lambda c: c.execute(
+            "INSERT INTO session_prefs(session_id, pinned_reasoning) VALUES(?, ?) "
+            "ON CONFLICT(session_id) DO UPDATE SET pinned_reasoning = excluded.pinned_reasoning",
+            (session_id, lv)))
         return True
 
     # ── projects (nhóm hội thoại) ──
@@ -1545,14 +1839,22 @@ class SessionStore:
         ))
         return pid
 
-    def list_projects(self, brain: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Project kèm số hội thoại đang nằm trong đó (đếm cả cuộc đã cất vào kho lưu:
-        con số này để người dùng biết xoá project sẽ gỡ nhãn bao nhiêu cuộc)."""
+    def list_projects(self, brain: Optional[str] = None, skip: Any = None) -> List[Dict[str, Any]]:
+        """Projects with total chats and unread chats visible in the dashboard history.
+
+        Total chats include archived ones because deleting a project unlinks those too.
+        Unread counts use the history's channel/archive rules and cover every page, minus `skip` (chats still
+        running or open on screen, see _skip_sql).
+        """
         where_sql, params = ("WHERE p.brain = ?", (brain,)) if brain else ("", ())
+        unread_where, unread_params = self._list_where(None, False, None, None, None, False)
+        skip_sql, skip_params = _skip_sql(skip)
         rows = self._read(
             f"""
             SELECT p.id, p.name, p.icon, p.brain, p.pinned, p.created_at, p.updated_at,
                    (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id) AS session_count,
+                   (SELECT COUNT(*) FROM sessions s {unread_where}
+                    AND s.project_id = p.id AND {UNREAD_SQL}{skip_sql}) AS unread_count,
                    (SELECT COUNT(*) FROM project_files f WHERE f.project_id = p.id) AS file_count,
                    (SELECT COUNT(*) FROM project_links l WHERE l.project_id = p.id) AS link_count,
                    -- Chỉ CÓ hay KHÔNG, không kéo cả 4000 ký tự về cho một danh sách bên trái.
@@ -1565,7 +1867,7 @@ class SessionStore:
             -- pinned first, then the most recent.
             ORDER BY (po.pos IS NULL), po.pos, p.pinned DESC, p.updated_at DESC, p.rowid DESC
             """,
-            params,
+            (*unread_params, *skip_params, *params),
         )
         return [dict(r) for r in rows]
 
@@ -1618,6 +1920,13 @@ class SessionStore:
         p["links"] = [dict(r) for r in self._read(
             "SELECT id, url, label, pinned, added_at FROM project_links "
             "WHERE project_id = ? ORDER BY pinned DESC, added_at DESC, rowid DESC", (project_id,))]
+        # 2026-11-13: what UNETI AI learnt about the project, and the one-line description of each file and link.
+        described = self.project_asset_notes(project_id)
+        for kind, rows, key in (("file", p["files"], "path"), ("link", p["links"], "url")):
+            for row in rows:
+                row["description"] = (described.get((kind, str(row.get(key) or ""))) or {}).get("description", "")
+        p["notes"] = self.list_project_notes(project_id)
+        p["repos"] = self.list_project_repos(project_id)
         return p
 
     def update_project(self, project_id: str, *, name: Optional[str] = None,
@@ -1663,6 +1972,10 @@ class SessionStore:
             conn.execute("DELETE FROM project_files WHERE project_id = ?", (project_id,))
             conn.execute("DELETE FROM project_links WHERE project_id = ?", (project_id,))
             conn.execute("DELETE FROM project_order WHERE project_id = ?", (project_id,))
+            conn.execute("DELETE FROM project_notes WHERE project_id = ?", (project_id,))
+            conn.execute("DELETE FROM project_asset_notes WHERE project_id = ?", (project_id,))
+            # Only the project's list goes: the clones and each chat's branch stay (github_repos), never lost code.
+            conn.execute("DELETE FROM project_repos WHERE project_id = ?", (project_id,))
             conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
             return n
         return self._write(_do)
@@ -1705,9 +2018,13 @@ class SessionStore:
     def remove_project_file(self, project_id: str, file_id: str) -> bool:
         # Kèm project_id trong WHERE: id là uuid nên khó đụng, nhưng một route nhận id từ
         # client thì không được phép xoá bản ghi của project khác chỉ vì đoán trúng id.
-        return bool(self._write(lambda c: c.execute(
-            "DELETE FROM project_files WHERE id = ? AND project_id = ?",
-            (file_id, project_id))).rowcount)
+        def _do(c):
+            # The description is keyed by the stored path, so it goes first, while the row still says which path.
+            c.execute("DELETE FROM project_asset_notes WHERE project_id = ? AND kind = 'file' AND ref IN "
+                      "(SELECT path FROM project_files WHERE id = ? AND project_id = ?)",
+                      (project_id, file_id, project_id))
+            return c.execute("DELETE FROM project_files WHERE id = ? AND project_id = ?", (file_id, project_id))
+        return bool(self._write(_do).rowcount)
 
     def set_project_file_pinned(self, project_id: str, file_id: str, pinned: bool) -> bool:
         return bool(self._write(lambda c: c.execute(
@@ -1730,14 +2047,159 @@ class SessionStore:
         return lid
 
     def remove_project_link(self, project_id: str, link_id: str) -> bool:
-        return bool(self._write(lambda c: c.execute(
-            "DELETE FROM project_links WHERE id = ? AND project_id = ?",
-            (link_id, project_id))).rowcount)
+        def _do(c):
+            c.execute("DELETE FROM project_asset_notes WHERE project_id = ? AND kind = 'link' AND ref IN "
+                      "(SELECT url FROM project_links WHERE id = ? AND project_id = ?)",
+                      (project_id, link_id, project_id))
+            return c.execute("DELETE FROM project_links WHERE id = ? AND project_id = ?", (link_id, project_id))
+        return bool(self._write(_do).rowcount)
 
     def set_project_link_pinned(self, project_id: str, link_id: str, pinned: bool) -> bool:
         return bool(self._write(lambda c: c.execute(
             "UPDATE project_links SET pinned = ? WHERE id = ? AND project_id = ?",
             (1 if pinned else 0, link_id, project_id))).rowcount)
+
+    # ── what UNETI AI learnt about a project (2026-11-13) ──
+    #
+    # Two kinds of row. A NOTE is one durable line about the project (a fact, a settled decision, a term). An ASSET
+    # NOTE says in one line what an attached file or link holds, so the model picks the right document without
+    # opening each one. Both are written by UNETI AI while it works (tool `uneti_project`) or by the owner in the
+    # project drawer; the owner's rows are never dropped to make room.
+
+    def list_project_notes(self, project_id: str) -> List[Dict[str, Any]]:
+        return [dict(r) for r in self._read(
+            "SELECT id, kind, text, source, created_at, updated_at FROM project_notes "
+            "WHERE project_id = ? ORDER BY created_at DESC, rowid DESC", (project_id,))]
+
+    def add_project_note(self, project_id: str, text: str, *, kind: str = "fact", source: str = "uneti",
+                         session_id: str = "") -> Dict[str, Any]:
+        """Save one note. Returns {"id", "created", "dropped"}; id is "" when nothing could be saved (empty text, or
+        the project is full of the owner's own notes). The same note in other words of case or accents is one note:
+        `created` is then False and the existing id comes back. `dropped` is the text of the note that made room."""
+        line = _one_line(text, PROJECT_NOTE_MAX)
+        norm = project_note_norm(line)
+        if not line or not norm:
+            return {"id": "", "created": False, "dropped": ""}
+        kind = kind if kind in PROJECT_NOTE_KINDS else "fact"
+        source = source if source in PROJECT_NOTE_SOURCES else "uneti"
+
+        def _do(c):
+            old = c.execute("SELECT id FROM project_notes WHERE project_id = ? AND text_norm = ?",
+                            (project_id, norm)).fetchone()
+            if old:
+                return {"id": str(old[0]), "created": False, "dropped": ""}
+            dropped = ""
+            count = c.execute("SELECT COUNT(*) FROM project_notes WHERE project_id = ?", (project_id,)).fetchone()[0]
+            if count >= PROJECT_NOTES_CAP:
+                oldest = c.execute(
+                    "SELECT id, text FROM project_notes WHERE project_id = ? AND source = 'uneti' "
+                    "ORDER BY created_at ASC, rowid ASC LIMIT 1", (project_id,)).fetchone()
+                if not oldest:
+                    return {"id": "", "created": False, "dropped": ""}
+                c.execute("DELETE FROM project_notes WHERE id = ?", (oldest[0],))
+                dropped = str(oldest[1])
+            nid, now = uuid.uuid4().hex[:8], time.time()
+            c.execute("INSERT INTO project_notes (id, project_id, kind, text, text_norm, source, session_id, "
+                      "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                      (nid, project_id, kind, line, norm, source, (session_id or "")[:200] or None, now, now))
+            return {"id": nid, "created": True, "dropped": dropped}
+        return self._write(_do)
+
+    def update_project_note(self, project_id: str, note_id: str, *, text: Optional[str] = None,
+                            kind: Optional[str] = None, source: Optional[str] = None) -> bool:
+        """Rewrite a note. `source` is passed when the OWNER edits: the note is then theirs and is never dropped."""
+        sets, params = [], []
+        if text is not None:
+            line = _one_line(text, PROJECT_NOTE_MAX)
+            norm = project_note_norm(line)
+            if not line or not norm:
+                return False
+            sets += ["text = ?", "text_norm = ?"]
+            params += [line, norm]
+        if kind in PROJECT_NOTE_KINDS:
+            sets.append("kind = ?")
+            params.append(kind)
+        if source in PROJECT_NOTE_SOURCES:
+            sets.append("source = ?")
+            params.append(source)
+        if not sets:
+            return False
+        sets.append("updated_at = ?")
+        params += [time.time(), note_id, project_id]
+        return bool(self._write(lambda c: c.execute(
+            f"UPDATE project_notes SET {', '.join(sets)} WHERE id = ? AND project_id = ?", tuple(params))).rowcount)
+
+    def remove_project_note(self, project_id: str, note_id: str) -> bool:
+        return bool(self._write(lambda c: c.execute(
+            "DELETE FROM project_notes WHERE id = ? AND project_id = ?", (note_id, project_id))).rowcount)
+
+    def project_asset_notes(self, project_id: str) -> Dict[tuple, Dict[str, Any]]:
+        """{(kind, ref): {"description", "source"}} of a project; kind is "file" or "link", ref the path or URL."""
+        return {(str(r["kind"]), str(r["ref"])): {"description": str(r["description"]), "source": str(r["source"])}
+                for r in self._read("SELECT kind, ref, description, source FROM project_asset_notes "
+                                    "WHERE project_id = ?", (project_id,))}
+
+    def set_project_asset_note(self, project_id: str, kind: str, ref: str, description: str,
+                               source: str = "uneti") -> bool:
+        """Describe one attached file or link in one line; an empty description removes it. False when the project
+        has no such file or link: a description of something that is not attached would never be shown."""
+        if kind not in ("file", "link"):
+            return False
+        ref = str(ref or "").strip()
+        table, column = ("project_files", "path") if kind == "file" else ("project_links", "url")
+        if not ref or not self._read(f"SELECT 1 FROM {table} WHERE project_id = ? AND {column} = ?",
+                                     (project_id, ref)):
+            return False
+        line = _one_line(description, PROJECT_ASSET_NOTE_MAX)
+        source = source if source in PROJECT_NOTE_SOURCES else "uneti"
+        if not line:
+            self._write(lambda c: c.execute(
+                "DELETE FROM project_asset_notes WHERE project_id = ? AND kind = ? AND ref = ?",
+                (project_id, kind, ref)))
+            return True
+        self._write(lambda c: c.execute(
+            "INSERT INTO project_asset_notes (project_id, kind, ref, description, source, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project_id, kind, ref) DO UPDATE SET "
+            "description = excluded.description, source = excluded.source, updated_at = excluded.updated_at",
+            (project_id, kind, ref, line, source, time.time())))
+        return True
+
+    # ── GitHub repos of a project (2026-11-15) ──
+    #
+    # The list only. Cloning, the chat's worktree and the push all stay in github_repos; this store keeps which repos
+    # the project's chats should work on. Removing one here never touches a clone or a chat that already has it.
+
+    def list_project_repos(self, project_id: str) -> List[Dict[str, Any]]:
+        return [dict(r) for r in self._read(
+            "SELECT full_name, added_at FROM project_repos WHERE project_id = ? ORDER BY added_at, rowid",
+            (project_id,))]
+
+    def project_repo_names(self, project_id: str) -> List[str]:
+        return [str(r["full_name"]) for r in self.list_project_repos(project_id) if r.get("full_name")]
+
+    def set_project_repos(self, project_id: str, full_names: List[str]) -> Dict[str, List[str]]:
+        """Make the project's repo list exactly `full_names` (already checked by the caller), case-insensitively.
+        A repo kept keeps its place and its `added_at`. Returns {"added": [...], "removed": [...]}."""
+        wanted: List[str] = []
+        for n in full_names or []:
+            n = str(n or "").strip()
+            if n and n.lower() not in {w.lower() for w in wanted}:
+                wanted.append(n)
+        wanted = wanted[:PROJECT_REPOS_MAX]
+        have = self.project_repo_names(project_id)
+        added = [n for n in wanted if n.lower() not in {h.lower() for h in have}]
+        removed = [h for h in have if h.lower() not in {n.lower() for n in wanted}]
+
+        def go(c):
+            for h in removed:
+                c.execute("DELETE FROM project_repos WHERE project_id = ? AND full_name = ?", (project_id, h))
+            now = time.time()
+            for i, n in enumerate(added):
+                c.execute("INSERT OR IGNORE INTO project_repos (project_id, full_name, added_at) VALUES (?, ?, ?)",
+                          (project_id, n, now + i * 1e-6))
+        if added or removed:
+            self._write(go)
+        return {"added": added, "removed": removed}
 
     # ── tài liệu & link người dùng TỰ GẮN vào một cuộc trò chuyện ──
     #
@@ -1780,9 +2242,12 @@ class SessionStore:
     def remove_session_file(self, session_id: str, file_id: str) -> bool:
         # Kèm session_id trong WHERE vì id đến từ client: đoán trúng một uuid không được phép
         # thành quyền xoá bản ghi của cuộc khác.
-        return bool(self._write(lambda c: c.execute(
-            "DELETE FROM session_files WHERE id = ? AND session_id = ?",
-            (file_id, session_id))).rowcount)
+        def _do(c):
+            c.execute("DELETE FROM session_asset_notes WHERE session_id = ? AND kind = 'file' AND ref IN "
+                      "(SELECT path FROM session_files WHERE id = ? AND session_id = ?)",
+                      (session_id, file_id, session_id))
+            return c.execute("DELETE FROM session_files WHERE id = ? AND session_id = ?", (file_id, session_id))
+        return bool(self._write(_do).rowcount)
 
     def set_session_file_pinned(self, session_id: str, file_id: str, pinned: bool) -> bool:
         return bool(self._write(lambda c: c.execute(
@@ -1807,9 +2272,42 @@ class SessionStore:
         return lid
 
     def remove_session_link(self, session_id: str, link_id: str) -> bool:
-        return bool(self._write(lambda c: c.execute(
-            "DELETE FROM session_links WHERE id = ? AND session_id = ?",
-            (link_id, session_id))).rowcount)
+        def _do(c):
+            c.execute("DELETE FROM session_asset_notes WHERE session_id = ? AND kind = 'link' AND ref IN "
+                      "(SELECT url FROM session_links WHERE id = ? AND session_id = ?)",
+                      (session_id, link_id, session_id))
+            return c.execute("DELETE FROM session_links WHERE id = ? AND session_id = ?", (link_id, session_id))
+        return bool(self._write(_do).rowcount)
+
+    def session_asset_notes(self, session_id: str) -> Dict[tuple, Dict[str, Any]]:
+        """{(kind, ref): {"description", "source"}} of the documents attached to a chat (2026-11-13)."""
+        return {(str(r["kind"]), str(r["ref"])): {"description": str(r["description"]), "source": str(r["source"])}
+                for r in self._read("SELECT kind, ref, description, source FROM session_asset_notes "
+                                    "WHERE session_id = ?", (session_id,))}
+
+    def set_session_asset_note(self, session_id: str, kind: str, ref: str, description: str,
+                               source: str = "uneti") -> bool:
+        """Twin of `set_project_asset_note` for a chat's attached documents (a team's documents live there)."""
+        if kind not in ("file", "link"):
+            return False
+        ref = str(ref or "").strip()
+        table, column = ("session_files", "path") if kind == "file" else ("session_links", "url")
+        if not ref or not self._read(f"SELECT 1 FROM {table} WHERE session_id = ? AND {column} = ?",
+                                     (session_id, ref)):
+            return False
+        line = _one_line(description, PROJECT_ASSET_NOTE_MAX)
+        source = source if source in PROJECT_NOTE_SOURCES else "uneti"
+        if not line:
+            self._write(lambda c: c.execute(
+                "DELETE FROM session_asset_notes WHERE session_id = ? AND kind = ? AND ref = ?",
+                (session_id, kind, ref)))
+            return True
+        self._write(lambda c: c.execute(
+            "INSERT INTO session_asset_notes (session_id, kind, ref, description, source, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, kind, ref) DO UPDATE SET "
+            "description = excluded.description, source = excluded.source, updated_at = excluded.updated_at",
+            (session_id, kind, ref, line, source, time.time())))
+        return True
 
     def set_session_link_pinned(self, session_id: str, link_id: str, pinned: bool) -> bool:
         return bool(self._write(lambda c: c.execute(
@@ -1835,13 +2333,17 @@ class SessionStore:
         # ON DELETE CASCADE xoá messages; trigger dọn messages_fts.
         def _del(c):
             c.execute("DELETE FROM pin_order WHERE session_id = ?", (session_id,))   # 0.454.0
+            c.execute("DELETE FROM session_read WHERE session_id = ?", (session_id,))
+            c.execute("DELETE FROM session_prefs WHERE session_id = ?", (session_id,))
             c.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         self._write(_del)
 
     def archive(self, session_id: str, archived: bool = True) -> None:
+        # updated_at stays (2026-11-09): archiving is not activity, so a chat brought back sits at its own date in the
+        # list instead of jumping to the top as if someone had just written in it.
         self._write(lambda c: c.execute(
-            "UPDATE sessions SET archived = ?, updated_at = ? WHERE id = ?",
-            (1 if archived else 0, time.time(), session_id),
+            "UPDATE sessions SET archived = ? WHERE id = ?",
+            (1 if archived else 0, session_id),
         ))
 
     def archive_stale(self, channel: str, before_ts: float) -> int:
@@ -1858,6 +2360,15 @@ class SessionStore:
                 (channel, float(before_ts)),
             )
             return cur.rowcount or 0
+        return self._write(_do)
+
+    def relabel_channel(self, session_id: str, old: str, new: str) -> bool:
+        """Move one conversation from channel `old` to `new`, only while it is still on `old` (2026-11-08: an admin
+        channel's agent chat made before it carried its agent, so it shows in that agent's history). True if moved."""
+        def _do(conn):
+            cur = conn.execute("UPDATE sessions SET channel = ? WHERE id = ? AND channel = ?",
+                               (str(new), str(session_id), str(old)))
+            return bool(cur.rowcount)
         return self._write(_do)
 
     def set_compact(self, session_id: str, summary: str, count: int) -> None:
@@ -1909,6 +2420,9 @@ class SessionStore:
             return
 
         def _ghi(c):
+            row = c.execute("SELECT cli_session_id FROM sessions WHERE id=?", (session_id,)).fetchone()
+            if row and row[0] != cli_session_id:
+                subscription_context_store.clear(c, session_id, "claude-code")
             ts = time.time()
             c.execute(
                 "UPDATE sessions SET cli_session_id = ?, updated_at = ? WHERE id = ?",
@@ -1944,27 +2458,12 @@ class SessionStore:
 
     def clear_cli_session_id(self, session_id: str) -> None:
         """Mạch Claude Code thành stale khi engine khác chen một lượt vào cùng hội thoại."""
-        self._write(lambda c: c.execute(
-            "UPDATE sessions SET cli_session_id = NULL "
-            "WHERE id = ? AND cli_session_id IS NOT NULL",
-            (session_id,),
-        ))
+        def clear(c):
+            c.execute("UPDATE sessions SET cli_session_id = NULL "
+                      "WHERE id = ? AND cli_session_id IS NOT NULL", (session_id,))
+            subscription_context_store.clear(c, session_id, "claude-code")
+        self._write(clear)
 
-    def set_gemini_session_id(self, session_id: str, gemini_id: str) -> None:
-        """Gắn mạch native của Gemini CLI vào hội thoại để lượt sau `--resume` đúng chỗ."""
-        if not gemini_id:
-            return
-        self._write(lambda c: c.execute(
-            "UPDATE sessions SET gemini_session_id = ?, updated_at = ? WHERE id = ?",
-            (gemini_id, time.time(), session_id),
-        ))
-
-    def clear_gemini_session_id(self, session_id: str) -> None:
-        self._write(lambda c: c.execute(
-            "UPDATE sessions SET gemini_session_id = NULL "
-            "WHERE id = ? AND gemini_session_id IS NOT NULL",
-            (session_id,),
-        ))
 
     def set_grok_session_id(self, session_id: str, grok_id: str) -> None:
         """Gắn mạch native của Grok Build CLI vào hội thoại để lượt sau `--resume` đúng chỗ."""
@@ -1982,15 +2481,33 @@ class SessionStore:
             (session_id,),
         ))
 
+    def set_agy_conversation_id(self, session_id: str, conversation_id: str) -> None:
+        """The Antigravity conversation of this chat, resumed by the next turn (agy_warm.py). Stored in
+        AGY_THREAD_COLUMN, the column Gemini CLI used before it was removed."""
+        if not conversation_id:
+            return
+        self._write(lambda c: c.execute(
+            f"UPDATE sessions SET {AGY_THREAD_COLUMN} = ?, updated_at = ? WHERE id = ?",
+            (conversation_id, time.time(), session_id),
+        ))
+
+    def clear_agy_conversation_id(self, session_id: str) -> None:
+        self._write(lambda c: c.execute(
+            f"UPDATE sessions SET {AGY_THREAD_COLUMN} = NULL "
+            f"WHERE id = ? AND {AGY_THREAD_COLUMN} IS NOT NULL",
+            (session_id,),
+        ))
+
     # ── mạch native của các engine giữ phiên ──
     #
-    # Nhãn engine -> cột giữ mạch. Engine KHÔNG có mặt ở bảng này (Antigravity CLI và mọi
-    # engine API) không giữ mạch riêng: chúng dựng lại ngữ cảnh từ transcript ở MỌI lượt nên
+    # Nhãn engine -> cột giữ mạch. Engine KHÔNG có mặt ở bảng này (mọi engine API; Antigravity
+    # CLI giữ mạch từ 2026-11-24) không giữ mạch riêng: chúng dựng lại ngữ cảnh từ transcript ở MỌI lượt nên
     # không bao giờ stale. Thêm engine giữ phiên mới thì thêm một dòng ở đây, đừng rải thêm
     # một lệnh clear nữa vào main.py - đó chính là cách bảng này bị bỏ sót hai engine.
     _MACH_NATIVE = {"cli": "cli_session_id",
                     "codex": "codex_thread_id",
-                    "grok-cli": "grok_session_id"}
+                    "grok-cli": "grok_session_id",
+                    "antigravity-cli": AGY_THREAD_COLUMN}
 
     def clear_native_threads(self, session_id: str, keep: str = "") -> List[str]:
         """Vô hiệu mạch native của MỌI engine, TRỪ engine `keep` đang chạy lượt này.
@@ -2010,6 +2527,8 @@ class SessionStore:
                 continue
             if cot == "codex_thread_id":
                 self.clear_codex_thread_id(session_id)    # also drops its request measurement
+            elif cot == "cli_session_id":
+                self.clear_cli_session_id(session_id)
             else:
                 self._write(lambda c, _cot=cot: c.execute(
                     f"UPDATE sessions SET {_cot} = NULL WHERE id = ? AND {_cot} IS NOT NULL",
@@ -2094,7 +2613,8 @@ class SessionStore:
                 sql = f"""
                     SELECT m.session_id, m.role, m.ts,
                            snippet(messages_fts, 0, '>>>', '<<<', '…', 12) AS snippet,
-                           s.title, s.brain, s.engine, s.updated_at, COALESCE(s.pinned, 0) AS pinned
+                           s.title, s.brain, s.engine, s.updated_at, COALESCE(s.pinned, 0) AS pinned,
+                           COALESCE(s.archived, 0) AS archived, s.project_id, s.channel
                     FROM messages_fts
                     JOIN messages m ON m.id = messages_fts.rowid
                     JOIN sessions s ON s.id = m.session_id
@@ -2113,7 +2633,8 @@ class SessionStore:
         sql = f"""
             SELECT m.session_id, m.role, m.ts,
                    substr(m.content, max(1, instr(m.content, ?) - 30), 120) AS snippet,
-                   s.title, s.brain, s.engine, s.updated_at, COALESCE(s.pinned, 0) AS pinned
+                   s.title, s.brain, s.engine, s.updated_at, COALESCE(s.pinned, 0) AS pinned,
+                   COALESCE(s.archived, 0) AS archived, s.project_id, s.channel
             FROM messages m
             JOIN sessions s ON s.id = m.session_id
             WHERE m.content LIKE ? ESCAPE '\\'{brain_clause}

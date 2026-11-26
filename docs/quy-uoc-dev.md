@@ -17,6 +17,24 @@ thuế lên lượt chat nào cả.
   dưới. Sau khi merge, xác nhận workflow **Release** chạy xanh và `VERSION` trên `main` đã tăng.
   Không coi việc merge code là đã phát hành xong nếu bản mới chưa được xuất bản.
 
+## Xử lý issue và PR của người khác: xác minh, rồi làm tốt hơn (từ 2026-11-26)
+
+Chủ repo 26/11/2026: "mỗi lần anh yêu cầu xem pull request hoặc lỗi thì em phải xem xét có đúng là
+lỗi thật hay không, và nếu là lỗi thật thì mình phải làm tốt hơn bản pull request người ta gửi, chứ
+không chỉ merge vào ... những trải nghiệm sử dụng phải là cái số đông dùng được, chứ không customize
+cho một cá nhân".
+
+- **Xác minh trước.** Đối chiếu từng issue/PR với code `main` hiện tại (trích `file:dòng`): lỗi thật,
+  đã sửa rồi, trùng, hay không thuộc repo này (gói Store, plugin riêng của người dùng).
+- **Lỗi thật thì làm bản tốt hơn, không merge nguyên si.** Tìm gốc rễ và sửa cho mọi kênh, mọi
+  đường tương tự, không chỉ đúng chỗ người báo gặp. PR ngoài có ý hay mà còn hẹp (đoán theo tên
+  tool, chỉ một kênh, chỉ một ca) thì viết lại theo hướng chung và ghi công tác giả trong commit.
+- **Chỉ đưa vào lõi thứ số đông dùng được.** Yêu cầu riêng của một ngành, một khách (mã số thuế,
+  quy trình của một công ty...) thì tách phần dùng chung ra làm tính năng chung; phần riêng để gói
+  Store, skill hay plugin của người đó. Không nới cơ chế phân quyền để phục vụ một ca riêng.
+- PR ngoài đã đúng, gọn, CI xanh thì merge như thường. PR bị thay bằng bản tốt hơn thì đóng kèm lời
+  cảm ơn và đường dẫn tới bản thay thế.
+
 ## Số phiên bản: PR KHÔNG tự chọn số (từ 2026-11-04)
 
 Trước đây mỗi PR tự đặt số, tự sửa `VERSION` và đầu `CHANGELOG.md`. Vài phiên chạy song song là
@@ -62,6 +80,17 @@ Nếu bot đã lấy mất số của nó thì phiên đó đánh số lại nh�
 **PR từ người ngoài:** thiếu mảnh thì CI chỉ cảnh báo. Người merge thêm file `changelog.d/` vào
 nhánh trước khi merge, hoặc merge xong mở một PR nhỏ chỉ chứa mảnh đó.
 
+## Thiết kế giao diện: đọc `docs/dev/design-style.md` trước (từ 2026-11-15)
+
+Chủ repo 15/11/2026: "rà soát lại những lần anh sửa thiết kế để lưu lại phong cách thiết kế. Lần sau làm theo cho anh
+đỡ phải nhắc". `docs/dev/design-style.md` gom mọi lần chủ đã sửa giao diện (chữ, điện thoại, màu, bố cục, nút, câu chữ,
+trang của gói Store, cách làm việc), có danh sách kiểm trước khi gửi và bảng những lần đổi ý.
+
+- Việc nào có giao diện (dashboard, trang HTML của gói trong `javis-store`, trang HTML làm cho chủ) thì đọc file đó
+  trước khi vẽ, và chạy mục 0 "Kiểm trước khi gửi" trước khi báo xong.
+- Màn mới hoặc thiết kế lại: làm bản HTML cho chủ duyệt trước khi code, trừ khi chủ bảo làm thẳng.
+- Chủ chốt thêm một luật thiết kế mới thì ghi vào file đó (đúng mục, kèm ngày và lời chủ), cùng PR với thay đổi.
+
 ## Chữ hiện lên màn hình (từ 0.67.0)
 
 Giao diện chạy bằng tiếng Anh với người dùng trình duyệt tiếng Anh, nên chữ MỚI viết cho màn hình
@@ -72,8 +101,34 @@ không được là tiếng Việt trần:
   chạy mà không nằm trong danh sách ngoại lệ dữ liệu.
 - **Server:** chữ trả về cho màn hình (lỗi, thông báo, nhãn) viết `localefmt.chu("tiếng Việt",
   "English")`. Không có request (Telegram, việc nền) thì nó theo `ui_lang` của máy.
-- **KHÔNG dịch:** prompt và mô tả tool gửi cho model, regex nhận câu người dùng gõ hay nói, log,
-  nội dung ghi vào brain của người dùng. Lý do ở `docs/dev/them-mot-ngon-ngu.md`.
+- **Prompt gửi cho model viết tiếng Anh, MỘT bản cho mọi ngôn ngữ** (chủ repo chốt 15/11/2026: "dịch nốt
+  lõi UNETI AI sang tiếng Anh"). Không đi qua i18n, không dịch ra từng thứ tiếng: model trả lời theo ngôn
+  ngữ người dùng nhờ khối `# === NGÔN NGỮ ===`. Luật mới, mô tả tool mới viết tiếng Anh; phần cũ còn
+  tiếng Việt thì dịch khi PR đụng tới. Giữ nguyên tiêu đề `# === ... ===` (mốc đo token) và tên mà
+  chương trình tự viết hay tự đọc (`[Phiên chat: ...]`, `[NGỮ CẢNH GIAO DIỆN: ...]`...).
+  `tests/python/test_core_prompt_english.py` canh các khối lõi.
+- **KHÔNG dịch:** regex nhận câu người dùng gõ hay nói, log, nội dung ghi vào brain của người dùng.
+  Lý do ở `docs/dev/them-mot-ngon-ngu.md`.
+
+## Tên trong mã viết bằng tiếng Anh (từ 2026-11-06)
+
+Chủ repo chốt 06/11/2026: "đừng dùng các biến tiếng Việt, dự án quốc tế mà". UNETI AI có người dùng và người đóng góp
+ngoài Việt Nam, họ phải đọc được mã mà không cần biết tiếng Việt.
+
+- **Mọi tên MỚI viết bằng tiếng Anh:** biến, hàm, lớp, hằng số, tham số, tên file và module, tên test. Ví dụ
+  `vocabulary`, `fix_vocabulary`, `transcript_fix.py`, không phải `tu_vung`, `tu_vung_sua`, `chinh_nghe.py`.
+- **Tên tiếng Việt có sẵn:** không mở PR chỉ để đổi tên hàng loạt. Khi PR sửa một cụm mã, đổi tên cụm đó sang tiếng
+  Anh luôn, kèm mọi chỗ gọi và mọi test, trong cùng PR (06/11/2026: cụm `tu_vung` của `nghe_sua.py` thành
+  `vocabulary`, `split_vocabulary`, `BASE_VOCABULARY`, `MAX_VOCABULARY`).
+- **Không đổi tên những thứ đã thành hợp đồng** khi chưa có đường chuyển đổi: khoá trong file settings, khoá JSON
+  mà dashboard hay máy khác đọc (ví dụ `hotwords_goc` của `/voice/options`), tên route, tên tool gửi cho model.
+- **Luật cứng từ 2026-11-22** (chủ repo: "lưu cái luật này cứng vào bên trong hệ thống, tất cả các hàm, các biến phải
+  sử dụng bằng tiếng Anh"): `tests/python/test_english_identifiers.py` đỏ khi có tên tiếng Việt MỚI (hàm, lớp, biến,
+  tham số, tên file) trong `server/`, `tools/`, `cli/`, `dashboard/`. Tên cũ nằm trong
+  `tests/python/english_identifiers_baseline.json`, được ở yên tới khi PR đụng cụm đó. **Không bao giờ thêm tên mới vào
+  file mốc để cho xanh**, viết bằng tiếng Anh. Đổi tên xong không cần sửa file mốc.
+- **Không phải là tên nên không theo mục này:** chữ hiện lên màn hình (đi qua i18n, xem mục trên), prompt gửi cho
+  model (tiếng Anh, xem mục trên), regex nhận câu tiếng Việt người dùng nói, nội dung ghi vào brain.
 
 ## Chữ giải thích gập vào nút (i) (từ 0.214.0)
 
@@ -120,8 +175,29 @@ Nhóm và trang Hội thoại.
 - Các màn hiện có: chat chính (`app.js`, `composer-dictate.js`), Nhóm (`teams.js`), Hội thoại/Chatbot
   (`conversations.js`). Mic đọc chữ dùng chung `dictate.js`: tìm mọi chỗ gọi bằng `grep -n "UnetiDictate" dashboard/*.js`.
   Có màn chat mới thì thêm tên vào danh sách này.
+- Tự nhảy số thứ tự khi xuống dòng (`chat-list.js`, từ 11/11/2026) chạy bằng MỘT bộ nghe chung, nhận ô chat qua danh
+  sách `BOXES` trong file đó. Có ô chat mới thì thêm selector của nó vào `BOXES`, kèm một dòng kiểm trong
+  `tests/js/test_chat_list_continue.js`.
 - Màn nào cố ý để khác thì ghi lý do trong mô tả PR, và nói rõ với chủ.
 - Thêm test cho từng màn đã đổi, để lần sau lệch là CI đỏ.
+
+## Tính năng Zalo mới vào plugin `zalo-extras`, không tạo plugin mới (từ 2026-11-08)
+
+Chủ repo chốt 08/11/2026: "nếu mà update tính năng mới thì cho vào trong plugin của Zalo luôn chứ đừng tạo một plugin
+mới". Lý do: mỗi tính năng Zalo từng đẻ thêm một plugin (gửi ảnh, nhóm, đọc ảnh, kết bạn), trang Plugin bị phân mảnh
+thành bốn mục cho một thứ chủ coi là một. Gói `javis.zalo` 2.0.0 (kho `javis-store`) đã gộp cả bốn thành MỘT plugin.
+
+- Tool Zalo mới mà MCP của javis-zalo chưa có thì viết trong gói `javis.zalo` của `javis-store`, vào plugin
+  `packs/javis.zalo/plugins/zalo-extras/`: thêm hàm vào module đúng mảng (`send_media.py`, `group.py`,
+  `read_images.py`, `friend.py`), hoặc một module mới cạnh đó rồi thêm tên vào `_PARTS` trong `plugin.py`. Thêm tên
+  tool vào `tools` của `plugin.yaml`, nâng số bản của plugin và của gói cùng nhau.
+- **Không tạo thư mục plugin Zalo thứ hai**, trong gói đó hay trong `system/plugins/` của lõi.
+  `tests/javis.zalo/test_zalo_extras.py` của kho đỏ khi gói có thêm thư mục plugin, mất một tool hay một tool bị đổi
+  mức quyền.
+- Mỗi tool tự khai mức quyền khi đăng ký (`min_mode`): đọc là `readonly`, ghi vào brain là `safe`, gửi hay đổi gì trên
+  Zalo là `full`.
+- Không thuộc luật này: phần lõi của kênh Zalo (đăng nhập QR, vòng đọc Hộp thư, bot trả lời) vẫn nằm trong
+  `server/zalo_*.py` như trước. Luật chỉ nói về tool mới cho model gọi.
 
 ## Viết CHANGELOG.md
 
@@ -149,7 +225,7 @@ Repo mở cho người đóng góp quốc tế, nên phần NGƯỜI NGOÀI Đ�
   i18n (`vi.json` có dấu, `en.json`). Bảng từ điển định danh tiếng Việt cũ cho người nước ngoài ở
   `docs/dev/GLOSSARY.md`, kiến trúc ở `ARCHITECTURE.md`.
 - **Giữ tiếng Việt:** `CHANGELOG.md` (bản gốc, chủ repo đọc), file quy ước này, spec trong
-  `docs/dev/`, và prompt gửi cho model (lý do ở `docs/dev/them-mot-ngon-ngu.md`).
+  `docs/dev/`. Prompt gửi cho model thì viết tiếng Anh từ 15/11/2026 (xem mục "Chữ hiện lên màn hình").
 - PR từ người ngoài không cần đụng `VERSION`/CHANGELOG: người merge thêm file `changelog.d/`.
 
 ## Bản dịch README và hướng dẫn cài nhanh (từ 0.69.0)
@@ -166,6 +242,9 @@ Repo mở cho người đóng góp quốc tế, nên phần NGƯỜI NGOÀI Đ�
   bản dịch dùng chung. Chú thích (alt) của hình thì dịch theo từng bản.
 - `tests/python/test_machine_translations.py` canh link chết, anchor lệch và dấu gạch dài trong
   các bản dịch, nên dịch lại xong phải chạy test này.
+- **Giao diện chỉ có tiếng Anh và tiếng Việt** (chủ repo chốt 08/11/2026: "gỡ tiếng Đức, chỉ để tiếng Anh và tiếng
+  Việt"). File `dashboard/i18n/de.json` đã bị gỡ; đừng nhận thêm từ điển giao diện thứ tiếng khác. Cơ chế đọc từ điển
+  chỉ-giao-diện (`dashboard_only_languages`) vẫn để đó, nhưng không có file nào để nó nhận. Mục dưới là lịch sử.
 - Server, giọng đọc và tài liệu hướng dẫn đầy đủ chỉ giữ tiếng Anh và tiếng Việt. Chủ repo chốt
   ngày 2026-10-03: thêm thứ tiếng ĐẦY ĐỦ (lang_registry) khi có người dùng thật cần. Từ 0.99.0
   (chủ chốt 2026-10-12, nhận tiếng Đức của @sirschnake) bản dịch CHỈ DASHBOARD (`dashboard/i18n/xx.json`)

@@ -35,7 +35,8 @@ check("blocks: UNETI AI Core alone in the first block, above needs-you and pinne
 // 2026-11-05 (owner): "keep UNETI AI Core exactly like the other agents; only it is the system one you cannot remove, it
 // starts with my system prompt, and Auto is on and cannot be turned off".
 check("row: System badge, Auto switch always on and locked, no ... menu",
-  /var he = laAgent && !!x\.system;/.test(src) && /\(he \? '<span class="ws-sys">' \+ esc\(t\("ws\.system_badge"\)\)/.test(src)
+  /var he = laAgent && !!x\.system;/.test(src) && /function cardSubInner\(x, he, max\) \{\s*return \(he \? '<span class="ws-sys">' \+ esc\(t\("ws\.system_badge"\)\)/.test(src)
+  && /\(laAgent \? cardSubHtml\(x, he\) : ""\)/.test(src)
   && /rowToggleHtml\(he \? coreAutoRow\(x\) : S\.rs\[x\.slug\],\s*\{ saving: !he && !!S\.rsSaving\[x\.slug\], locked: he \}\)/.test(src)
   && /function coreAutoRow\(x\) \{[\s\S]{0,200}enabled: true, status: "active"/.test(src)
   && /\(he \? "" : '<button type="button" class="ws-item-more"/.test(src));
@@ -47,12 +48,44 @@ check("right column: the same agent editor as every assistant, without Export an
   && /if \(!item\.system\) \{\s*host\.querySelector\("#wsExport"\)/.test(src));
 check("opening it goes to the brain's default chat (where reports land)",
   /if \(!id && !moiHan && item\.system\) \{[\s\S]{0,300}api\("\/uneti-ai-core\/session", \{ method: "POST"/.test(src));
-check("its Auto panel always shows", /function veAuto\(item\) \{[\s\S]{0,300}!\(item\.system \|\| autoBat\(S\.rs, item\.slug\)\)\) \{ box\.innerHTML = ""; return; \}/.test(src)
+// veAuto run for real: cut out of the source and given a fake #wsAuto box plus the rows the server would send.
+const vm = require("vm");
+function autoShown(item, rs) {
+  const box = { innerHTML: "", querySelector: () => null };
+  const ctx = vm.createContext({ window: { UnetiResonanceAgent: {} }, ganCongHuong() {}, autoBat: W.autoBat,
+    autoBlocked: W.autoBlocked, S: { rs: rs, el: { querySelector: (q) => (q === "#wsAuto" ? box : null) } } });
+  vm.runInContext(src.slice(src.indexOf("  function veAuto(item) {"), src.indexOf("  function ganCongHuong(")) + "\nveAuto(" + JSON.stringify(item) + ");", ctx);
+  return box.innerHTML.includes('id="wsResonance"');
+}
+check("its Auto panel always shows", autoShown({ slug: "uneti-ai-core", system: true }, {})
   && !/!item \|\| item\.system\) return;/.test(src));
+check("Auto panel: shown while on, hidden while off or unregistered",
+  autoShown({ slug: "a" }, { a: { enabled: true, status: "active" } })
+  && !autoShown({ slug: "a" }, { a: { enabled: false, status: "active" } }) && !autoShown({ slug: "a" }, {}));
+// 0.521.0 (reported by a user): a recreated assistant said "Auto: needs confirming", but the block holding the two
+// confirm buttons only drew for an assistant whose Auto was already on, which a `missing` one can never be.
+check("Auto panel: a missing or retired assistant shows it, so the confirm buttons are reachable",
+  autoShown({ slug: "a" }, { a: { enabled: true, status: "missing" } })
+  && autoShown({ slug: "a" }, { a: { enabled: false, status: "missing" } })
+  && autoShown({ slug: "a" }, { a: { enabled: false, status: "retired" } }));
 check("the list asks the server for it (system=1)", /\/agents\?brain=" \+ b \+ "&prompt=0&system=1"/.test(src));
 check("i18n vi/en", vi["ws.system_badge"] === "Hệ thống" && en["ws.system_badge"] === "System");
 check("CSS for the badge", css.includes(".ws-sys {") && !css.includes(".ws-core-card {"));
-check("the separate Core card script is gone", !fs.existsSync(path.join(root, "dashboard", "core-model.js"))
+// 2026-11-08 (owner: "chữ Hệ thống nên cho xuống dòng bên dưới, bên trái, cạnh avatar"): the badge leaves the name's row
+// and opens the line under it, before any tag chips.
+const subSrc = src.slice(src.indexOf("  var CHIP_TOI_DA = 3;"), src.indexOf("  // HTML của MỘT hàng."));
+const subCtx = vm.createContext({ t: (k) => k, esc: (s) => String(s), tagsCua: (x) => x.tags || [] });
+vm.runInContext(subSrc + "\nglobalThis.cardSubHtml = cardSubHtml;", subCtx);
+const coreSub = subCtx.cardSubHtml({ name: "UNETI AI Core", tags: ["Ops"] }, true);
+check("UNETI AI Core card: System badge on the line under the name, then its tags",
+  coreSub.startsWith('<span class="ws-item-sub"><span class="ws-sys">ws.system_badge</span><span class="ws-tags"')
+  && coreSub.includes('title="Ops"') && subCtx.cardSubHtml({ name: "X" }, false) === ""
+  && !/<\/strong>' \+\s*\(he \? '<span class="ws-sys">/.test(src), coreSub);
+check("CSS: the sub line is one row, chips shrink, 14px on phones",
+  /\.ws-item-sub \{ display: flex;[^}]*overflow: hidden; \}/.test(css)
+  && /\.ws-item-sub \.ws-tags \{[^}]*flex-wrap: nowrap;/.test(css)
+  && /@media \(max-width: 900px\) \{\s*\.ws-item-sub \.ws-sys, \.ws-item-sub \.ws-tag \{ font-size: 14px;/.test(css));
+check("the separate Core card script is gone",!fs.existsSync(path.join(root, "dashboard", "core-model.js"))
   && !fs.readFileSync(path.join(root, "dashboard", "index.html"), "utf8").includes("core-model.js"));
 
 if (fails) { console.log("\nFAIL " + fails); process.exit(1); }

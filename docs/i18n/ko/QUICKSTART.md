@@ -1,4 +1,4 @@
-<!-- translated-from: QUICKSTART.en.md sha256:2f4928f341af -->
+<!-- translated-from: QUICKSTART.en.md sha256:338011fb77ad -->
 # UNETI AI - 빠른 시작
 
 *[English](../../../QUICKSTART.en.md) · [Tiếng Việt](../../../QUICKSTART.md) · [简体中文](../zh/QUICKSTART.md) · [Español](../es/QUICKSTART.md) · [日本語](../ja/QUICKSTART.md) · [हिन्दी](../hi/QUICKSTART.md) · [Português](../pt-BR/QUICKSTART.md) · **한국어** · [Русский](../ru/QUICKSTART.md) · [Deutsch](../de/QUICKSTART.md) · [Français](../fr/QUICKSTART.md) · [Bahasa Indonesia](../id/QUICKSTART.md)*
@@ -11,18 +11,36 @@
 
 UNETI AI를 일반 앱처럼 설치하세요. 파일 하나를 내려받아 열면 매일 클릭할 UNETI AI 아이콘이 생깁니다. 설치 프로그램은 컴퓨터에 없는 것(Git, Python, Node, AI 브레인)을 확인하고 그것만 설치합니다.
 
-- **Windows 10/11:** [UNETI-AI-Setup.exe](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-Setup.exe)를 내려받아 더블클릭하고 끝까지 Next를 누르세요. 검은 창에 설치 진행 상황이 표시됩니다(몇 분). 끝나면 바탕 화면과 시작 메뉴에 UNETI AI 아이콘이 생깁니다.
-- **macOS 11 이상:** [UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg)를 내려받아 열고 **UNETI AI**를 **Applications**로 끌어 놓은 뒤 Launchpad에서 여세요. 처음에는 설치를 위해 터미널이 열립니다(UNETI AI 관리자 계정 설정과 Mac 암호를 한 번 물어볼 수 있습니다).
+- **Windows 10/11:** [UNETI-AI-Setup.exe](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-Setup.exe)를 내려받아 더블클릭하고 끝까지 Next를 누르세요. 설치 진행 상황은 Setup 창 안에 단계별로 표시되며(몇 분), 별도의 검은 창은 뜨지 않습니다. 끝나면 바탕 화면과 시작 메뉴에 UNETI AI 아이콘이 생깁니다.
+- **macOS 11 이상:** **터미널**을 열고(Launchpad에서 Terminal 입력) 아래 한 줄을 붙여 넣은 뒤 Enter를 누르세요. 이렇게 설치하면 macOS 경고가 뜨지 않습니다:
+  ```
+  curl -fsSL https://raw.githubusercontent.com/uneti-ai/uneti-ai/main/packaging/macos/get-uneti.sh | bash
+  ```
+  이 명령은 UNETI AI를 내려받아 **UNETI AI**를 **Applications**에 복사하고 그 터미널 창에서 바로 설치합니다(UNETI AI 관리자 계정 설정과 Mac 암호를 한 번 물어볼 수 있습니다). 설치가 끝나면 Launchpad에서 UNETI AI를 여세요.
+
+  파일로 설치하고 싶다면 [UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg)를 내려받아 열고 **UNETI AI**를 **Applications**로 끌어 놓은 뒤 Launchpad에서 여세요. 아직 Apple Developer ID로 서명되지 않아 처음 열 때 macOS가 차단합니다. 허용하는 방법은 아래 "차단된 경우"에 있습니다.
 
 아이콘을 클릭하면 UNETI AI가 별도 창(주소 표시줄 없음)으로 열리고, 컴퓨터와 함께 자동으로 시작되며, 앱의 **Update** 버튼도 평소처럼 동작합니다. 데이터는 사용자 폴더의 `UNETI-AI` 폴더에 있으며, 앱을 제거해도 이 폴더는 남습니다.
 
-두 설치 프로그램 모두 아직 코드 서명이 없어 처음 한 번 확인을 묻습니다:
+**Windows: 경고 화면 없이 설치하기(권장).** Windows 설치 프로그램은 아직 코드 서명이 없어, 브라우저로 내려받으면 처음에 차단됩니다. 대신 한 줄을 붙여 넣으면 UNETI AI 로고가 있는 같은 설치 프로그램이 차단 없이 열립니다. 시작을 누르고 `PowerShell`을 입력해 연 다음, 아래 한 줄을 붙여 넣고 Enter를 누르세요:
+```
+irm https://raw.githubusercontent.com/uneti-ai/uneti-ai/main/packaging/windows/get-uneti.ps1 | iex
+```
+
+설치 프로그램이 컴퓨터에서 무엇을 바꾸는지, 누가 서명하는지, UNETI AI가 무엇을 어디로 보내는지: [Code signing policy](../../../docs/code-signing-policy.md) · [Privacy policy](../../../PRIVACY.md) (영어).
+
+이미 브라우저로 파일을 내려받았는데 차단된 경우:
+- Edge나 Chrome에서 "UNETI-AI-Setup.exe isn't commonly downloaded"라고 나오고 파일이 저장되지 않으면: 다운로드 상자에서 그 줄에 마우스를 올리고 점 세 개를 누른 뒤 **Keep**을 선택하고, 이어서 **Show more**와 **Keep anyway**를 누르세요.
 - Windows에서 "Windows protected your PC"가 나오면 **More info**를 누른 다음 **Run anyway**를 누르세요.
+- 백신 프로그램이 파일을 지우거나, Windows가 **Run anyway** 버튼 없이 차단하면(Smart App Control이 켜져 있음): .exe 없이 설치하세요. [Git](https://git-scm.com/download/win)을 설치하고 PowerShell을 연 다음, 아래 한 줄을 붙여 넣고 Enter를 누르세요. 끝나면 UNETI AI가 http://localhost:7777 에서 열리고 컴퓨터와 함께 자동으로 시작됩니다:
+  ```
+  git clone https://github.com/uneti-ai/uneti-ai.git "$env:USERPROFILE\UNETI-AI"; cd "$env:USERPROFILE\UNETI-AI"; powershell -ExecutionPolicy Bypass -File install.ps1
+  ```
 - macOS에서 앱을 열 수 없다고 나오면 **System Settings → Privacy & Security**로 가서 아래로 내려 **Open Anyway**를 누른 뒤 UNETI AI를 다시 여세요.
 
 ## 방법 1 - Hostinger VPS (Docker Manager, 원클릭)
 
-> 🛒 **아직 VPS가 없나요?** [여기서 Hostinger VPS 신청하기](https://www.hostinger.com?REFERRALCODE=UTRBLOGMIDSN). Docker Manager가 기본 탑재되어 있어 UNETI AI를 원클릭으로 설치합니다. 준비되면 아래 단계로 돌아오세요.
+> 🛒 **아직 VPS가 없나요?** [여기서 Hostinger VPS 신청하기](https://www.hostinger.com?REFERRALCODE=UNETIOS). Docker Manager가 기본 탑재되어 있어 UNETI AI를 원클릭으로 설치합니다. 준비되면 아래 단계로 돌아오세요.
 
 1. hPanel → VPS → **Docker Manager** → **Compose** → **Compose from URL**.
 2. 다음 URL을 붙여 넣습니다.
@@ -41,7 +59,7 @@ UNETI AI를 일반 앱처럼 설치하세요. 파일 하나를 내려받아 열�
 
 ## 방법 2 - 아무 컴퓨터나 VPS에서 Docker로
 
-> 🛒 **VPS가 필요하신가요?** 이 방법도 [Hostinger VPS](https://www.hostinger.com?REFERRALCODE=UTRBLOGMIDSN)에서 동작합니다.
+> 🛒 **VPS가 필요하신가요?** 이 방법도 [Hostinger VPS](https://www.hostinger.com?REFERRALCODE=UNETIOS)에서 동작합니다.
 
 ```
 docker compose -f docker-compose.yml up -d

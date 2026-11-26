@@ -54,6 +54,7 @@ import localefmt   # múi giờ theo cấu hình, thay UTC+7 nhúng cứng
 import asyncio
 import sys
 import json
+import kept
 import re
 import time
 import unicodedata
@@ -68,6 +69,8 @@ from fastapi import APIRouter, Form, Query
 
 from claude_cli import claude_engine, cancel_all, _empty_mcp_file
 import aux_engine   # engine viec nen theo model phu nguoi dung chon
+import job_scorecard
+import memory_control   # #1165: background writers are not stamped with a chat source
 import channel_context   # bóc khối UNETI_* trước khi báo Telegram - kênh chữ, không phải web
 
 LEGACY_SLUG = "vong-lap-goc"
@@ -182,6 +185,12 @@ class LoopDeps:
     # finish_agent_run(brain, slug, task, output) -> output without the UNETI_LESSON lines (written to its memory).
     build_agent_prompt: Optional[Callable[[str, str], str]] = None
     finish_agent_run: Optional[Callable[[str, str, str, str], str]] = None
+    # ...and on that assistant's own model and effort, like a Kanban job given to it (ported from PR #1847).
+    # agent_job_spec(brain, slug) -> {provider, model, reasoning}, or None to keep the background model;
+    # aux_swap_spec(cli, mode, tag, spec) -> the background chain with that spec as its first link. The independent
+    # verification run stays on the background model. None = the background model, as before.
+    agent_job_spec: Optional[Callable[[str, str], Optional[dict]]] = None
+    aux_swap_spec: Optional[Callable] = None
 
 
 _AGENT_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}")
@@ -583,7 +592,7 @@ class LoopFeature:
         out, seen = [], set()
         for b in cands:
             try:
-                root = str(Path(self.deps.brain_root(b)).resolve())
+                root = kept.resolved(self.deps.brain_root(b))   # from memory on the event loop (kept.py)
             except Exception:
                 continue
             if root in seen:
@@ -820,8 +829,10 @@ class LoopFeature:
         ), ""
 
     def _make_cli(self, loop: dict, cwd: str, sysprompt: Optional[str], for_verify: bool = False,
-                  brain: str = ""):
+                  brain: str = "", agent_spec: Optional[dict] = None):
         """Dựng CLI cho 1 vòng loop.
+        `agent_spec`: the model and effort of the assistant this round runs as (`_agent_model`); never for the
+        verification run, which stays on the background model.
         - profile 'code' (nâng cao, chỉ đặt qua .md): Bash/Web + file, cwd=workspace, VẪN 0 MCP
           (fail-closed nếu không tạo được file MCP rỗng) - cho loop sửa mã repo.
         - MẶC ĐỊNH (mọi loop tạo qua form): file tools + MCP do UNETI AI quản lý (POS/ads/lịch...).
@@ -902,8 +913,24 @@ class LoopFeature:
                     self.deps.apply_mcp(cli)   # deps cũ (test) không nhận mode
             else:
                 _isolate(cli)              # không có hook (vd unit test) → giữ 0-MCP như cũ
+        if agent_spec and not for_verify and self.deps.aux_swap_spec:
+            # The assistant's own model at its own effort first, then the usage order's fallbacks at their own settings.
+            return self.deps.aux_swap_spec(cli, mode, "loop", agent_spec)
         cli = aux_engine.apply(self.deps, cli, mode=("suggest" if for_verify else mode), tag="loop")
         return cli
+
+    async def _agent_model(self, brain: str, slug: str) -> Optional[dict]:
+        """{provider, model, reasoning} of the assistant a loop round runs as, None to keep the background model."""
+        if not (slug and self.deps.agent_job_spec and self.deps.aux_swap_spec):
+            return None
+        try:
+            # Worker thread: it reads the assistant's file, like build_agent_prompt (2026-11-09).
+            spec = await asyncio.to_thread(self.deps.agent_job_spec, brain, slug)
+        except Exception as e:  # noqa: BLE001 - the round still runs, on the background model
+            print(f"[loops] assistant '{slug}' model unreadable, background model: {type(e).__name__}: {e}",
+                  file=sys.stderr)
+            return None
+        return spec if isinstance(spec, dict) and spec.get("provider") else None
 
     def _chay_nen(self, brain: str, slug: str, reason: str) -> None:
         async def _run():
@@ -932,7 +959,12 @@ class LoopFeature:
                 return {"ok": False, "error": localefmt.chu(f"Không tìm thấy loop '{slug}'", f"Loop '{slug}' not found")}
             self._running = (str(Path(self.deps.brain_root(brain)).resolve()), slug)
             try:
-                return await self._run_cycle_inner(brain, slug, loop, reason)
+                # #1165: memories this loop writes are not stamped with a chat open at the same time.
+                with memory_control.background_writer(self.deps.brain_root(brain), loop.get("mode") or "full"):
+                    # Scored per loop (job_scorecard.py): its verify run is what tells a model that is too
+                    # weak for THIS loop from one that is enough.
+                    with job_scorecard.run(f"loop:{slug}@{brain}", "loop", str(loop.get("name") or slug)[:80]):
+                        return await self._run_cycle_inner(brain, slug, loop, reason)
             finally:
                 self._running = None
 
@@ -1059,13 +1091,20 @@ class LoopFeature:
         if loop.get("agent") and self.deps.build_agent_prompt:
             # made in a partner chat -> this round runs as that assistant. Assistant gone -> plain UNETI AI.
             try:
-                sysprompt, as_agent = self.deps.build_agent_prompt(brain, loop["agent"]), loop["agent"]
+                sysprompt = await asyncio.to_thread(self.deps.build_agent_prompt, brain, loop["agent"])
+                as_agent = loop["agent"]
             except Exception as _e:
                 print(f"[loops] {slug}: assistant '{loop['agent']}' unavailable, running as UNETI AI: "
                       f"{type(_e).__name__}: {_e}", file=sys.stderr)
         if sysprompt is None:
-            sysprompt = self.deps.build_system_prompt(brain)
-        gcli = self._make_cli(loop, cwd, sysprompt, brain=brain)
+            # 2026-11-09: built on a worker thread. It reads every skill, agent and plugin of the brain; on the event loop it
+            # froze the whole server for 2 to 5 s on the owner's VPS (GET /health/loop).
+            sysprompt = await asyncio.to_thread(self.deps.build_system_prompt, brain)
+        agent_spec = await self._agent_model(brain, as_agent) if as_agent else None
+        if agent_spec:
+            gcli = self._make_cli(loop, cwd, sysprompt, brain=brain, agent_spec=agent_spec)
+        else:
+            gcli = self._make_cli(loop, cwd, sysprompt, brain=brain)
         if gcli is None:
             return _finish("Lỗi: không tạo được file MCP rỗng để cô lập (profile code từ chối chạy)", "", True)
         if not gcli.is_available():
@@ -1137,6 +1176,14 @@ class LoopFeature:
                         verify_line = "Kiểm chứng: không parse được"
 
         failed = (not summary) or summary.startswith("Lỗi:") or verify_failed
+        _score = job_scorecard.active()
+        if _score:
+            if verify_failed:
+                _score.fail(job_scorecard.CAUSE_MODEL, verify_line[:120])      # the work did not pass its own check
+            elif failed:
+                _score.fail(job_scorecard.CAUSE_OTHER, (summary or "không phản hồi")[:120])
+            else:
+                _score.ok()
         return _finish(summary or "Lỗi: fork không phản hồi", verify_line, failed)
 
     # ══════════════════════ helpers cho API/automations ══════════════════════
@@ -1179,7 +1226,7 @@ class LoopFeature:
         # ---------- API mới /loops/* ----------
 
         @router.get("/loops")
-        async def loops_list(brain: str = Query("brain")):
+        def loops_list(brain: str = Query("brain")):
             self.ensure_migrated()
             st_all = self.read_state(brain)
             loops = [self.loop_view(brain, lp, st_all) for lp in self.list_loops(brain)]

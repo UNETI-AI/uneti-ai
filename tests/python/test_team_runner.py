@@ -305,9 +305,10 @@ tm.set_caps(T["team_id"], {"task_steps": 8, "daily_turns": len(tm.turns(T["team_
 fake.calls.clear()
 sd = r.submit(T["team_id"], "Còn lượt không?", client_msg_id="k3")
 run(r.run_replies(sd))
-check("TC13 hết lượt ngày của nhóm: tin vẫn lưu, không có lượt", sd["created"] and sd["replies"] == []
-      and "daily_cap" in sd["notes"] and fake.calls == [])
-tm.set_caps(T["team_id"], {"daily_turns": 100})
+# 17/11/2026: nhóm không còn trần lượt mỗi ngày. Số gửi lên không lưu, tin vẫn có trả lời.
+check("TC13 không còn trần lượt ngày: số gửi lên không lưu, tin có trả lời", tm.get(T["team_id"])["caps"]["daily_turns"]
+      is None and sd["created"] and sd["replies"] and "daily_cap" not in sd["notes"] and fake.calls,
+      (sd["replies"], sd["notes"], len(fake.calls)))
 
 # ---------- TC18: bị chặn rời chỗ chạy, hàng đi tiếp, nhắc sau 24 giờ ----------
 fake.calls.clear()
@@ -604,7 +605,7 @@ check("0.257.0 trần theo engine: một chỗ thì hai nhóm lần lượt, kh�
 lim = {row["key"]: row["value"] for row in r.limits_table(X["team_id"])}
 check("0.257.0 bảng giới hạn có trần theo engine và số nhóm song song",
       lim.get("engine_slots_api") == 1 and lim.get("engine_slots_cli") == TR.ENGINE_SLOTS_CLI
-      and lim.get("max_parallel_teams") == TR.MAX_PARALLEL_TEAMS, lim)
+      and lim.get("max_parallel_teams") is None and TR.MAX_PARALLEL_TEAMS == 0, lim)   # 17/11/2026: no cap by default
 check("0.257.0 engine gói đăng ký dùng trần CLI, engine khác dùng trần API",
       r.slots_for("anthropic-cli") == TR.ENGINE_SLOTS_CLI and r.slots_for("openrouter") == 1)
 
@@ -667,9 +668,12 @@ tu2 = tm.reserve_turn(T["team_id"], j2["task_id"], st2["step_id"], "ag_hoa", "wo
 tm.mark_engine(tu2, "fake", "fake-model")
 fake.calls.clear()
 rep = r.recover()
-check("TC17 restart sau mốc engine: lượt interrupted tính một lần, việc chặn interrupted, không tự chạy lại",
-      tm.turn(tu2)["status"] == "interrupted" and ts.get_task(j2["task_id"])["block_kind"] == "interrupted"
-      and tm.step(st2["step_id"])["status"] == "interrupted" and fake.calls == [])
+# 16/11/2026 (owner: "sau mỗi lần cập nhật thì các team tự khởi động lại để tiếp tục công việc"): the job is no longer
+# blocked for the owner to press Continue; it carries on with a new step (tests/python/test_team_resume_after_restart.py).
+check("TC17 restart sau mốc engine: lượt interrupted tính một lần, bước interrupted, việc tự làm tiếp bằng một bước mới",
+      tm.turn(tu2)["status"] == "interrupted" and tm.step(st2["step_id"])["status"] == "interrupted"
+      and j2["task_id"] in rep["resumed"] and ts.get_task(j2["task_id"])["status"] == "team_running"
+      and [s["status"] for s in tm.steps(j2["task_id"])].count("queued") == 1 and fake.calls == [])
 
 # ---------- Review Focus 5: khối UNETI_TEAM sai khuôn ----------
 ss, ts, tm, fake, r, pub, inbox, gone = world("badops")
@@ -961,4 +965,68 @@ j = r.submit(TID, "Việc lần lượt", as_job=True, client_msg_id="w6")
 run(r.dispatch_once(wait=True))
 check("0.260.0 một chỗ mỗi việc: bước Làm chạy lần lượt", live["peak"] == 1
       and ts.get_task(j["task_id"])["status"] == "done", live)
+
+# Regression: malformed UNETI_TEAM directive in plan step must block instead of finishing as done.
+ss_m, ts_m, tm_m, fake_m, r_m, _pub_m, _inbox_m, _gone_m = world("malformed_plan")
+team_m = make_team(tm_m, ss_m, "Malformed Plan")
+
+# 1. Unclosed directive block (missing closing -->) with no valid assign.
+fake_m.say("ag_lan", "plan", 'Plan 3 parts.\n<!-- UNETI_TEAM: {"op": "assign", "agent": "ag_minh", "brief": "do x"}}')
+job_unclosed = r_m.submit(team_m["team_id"], "Unclosed plan directive", as_job=True, client_msg_id="mp1")
+run(r_m.dispatch_once(wait=True))
+task_unclosed = ts_m.get_task(job_unclosed["task_id"])
+plan_msg_unclosed = [m for m in msgs(ss_m, team_m) if m["task_id"] == job_unclosed["task_id"] and m["meta"].get("role") == "plan"][0]
+plan_steps_unclosed = tm_m.steps(job_unclosed["task_id"])
+check("plan with unclosed UNETI_TEAM directive blocks instead of finishing done",
+      task_unclosed["status"] == "team_blocked" and task_unclosed["block_kind"] == "failed"
+      and plan_steps_unclosed[0]["status"] == "failed"
+      and not plan_msg_unclosed["meta"].get("job_result")
+      and "UNETI_TEAM" not in plan_msg_unclosed["content"]
+      and any("-->" in n for n in plan_msg_unclosed["meta"].get("notes", []))
+      and [c["role"] for c in fake_m.calls] == ["plan"],
+      (task_unclosed["status"], task_unclosed["block_kind"], plan_steps_unclosed[0]["status"], plan_msg_unclosed["meta"]))
+ts_m.team_cancel(job_unclosed["task_id"])
+
+# 2. Closed-but-invalid JSON directive with no valid assign.
+fake_m.calls.clear()
+fake_m.say("ag_lan", "plan", "Plan.\n<!-- UNETI_TEAM: {broken -->")
+job_bad_json = r_m.submit(team_m["team_id"], "Broken JSON plan directive", as_job=True, client_msg_id="mp2")
+run(r_m.dispatch_once(wait=True))
+task_bad_json = ts_m.get_task(job_bad_json["task_id"])
+plan_msg_bad_json = [m for m in msgs(ss_m, team_m) if m["task_id"] == job_bad_json["task_id"] and m["meta"].get("role") == "plan"][0]
+plan_steps_bad_json = tm_m.steps(job_bad_json["task_id"])
+check("plan with invalid JSON UNETI_TEAM directive and no assigns blocks instead of finishing done",
+      task_bad_json["status"] == "team_blocked" and task_bad_json["block_kind"] == "failed"
+      and plan_steps_bad_json[0]["status"] == "failed"
+      and not plan_msg_bad_json["meta"].get("job_result")
+      and any("JSON" in n for n in plan_msg_bad_json["meta"].get("notes", []))
+      and [c["role"] for c in fake_m.calls] == ["plan"],
+      (task_bad_json["status"], task_bad_json["block_kind"], plan_steps_bad_json[0]["status"]))
+ts_m.team_cancel(job_bad_json["task_id"])
+
+# 3. Multi-line unclosed directive followed by a valid closed directive fails regex JSON parse and blocks cleanly.
+fake_m.calls.clear()
+fake_m.say("ag_lan", "plan",
+           'Plan.\n<!-- UNETI_TEAM: {"op": "assign", "agent": "ag_minh", "brief": "a"}}\n'
+           '<!-- UNETI_TEAM: {"op": "assign", "agent": "ag_hoa", "brief": "b"} -->')
+job_swallowed = r_m.submit(team_m["team_id"], "Swallowed plan directive", as_job=True, client_msg_id="mp3")
+run(r_m.dispatch_once(wait=True))
+task_swallowed = ts_m.get_task(job_swallowed["task_id"])
+check("plan where unclosed directive breaks subsequent block blocks instead of finishing done",
+      task_swallowed["status"] == "team_blocked" and task_swallowed["block_kind"] == "failed"
+      and [c["role"] for c in fake_m.calls] == ["plan"],
+      (task_swallowed["status"], task_swallowed["block_kind"], [c["role"] for c in fake_m.calls]))
+ts_m.team_cancel(job_swallowed["task_id"])
+
+# 4. Plain-text plan without any directive marker still completes directly as done.
+fake_m.calls.clear()
+fake_m.say("ag_lan", "plan", "Small task, handled directly: finished.")
+job_plain = r_m.submit(team_m["team_id"], "Plain plan", as_job=True, client_msg_id="mp4")
+run(r_m.dispatch_once(wait=True))
+task_plain = ts_m.get_task(job_plain["task_id"])
+plan_msg_plain = [m for m in msgs(ss_m, team_m) if m["task_id"] == job_plain["task_id"] and m["meta"].get("role") == "plan"][0]
+check("plain-text plan without UNETI_TEAM marker still finishes done",
+      task_plain["status"] == "done" and plan_msg_plain["meta"].get("job_result") is True,
+      (task_plain["status"], plan_msg_plain["meta"]))
+
 raise SystemExit(1 if fails else 0)

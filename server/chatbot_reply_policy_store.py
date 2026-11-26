@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -37,6 +38,7 @@ MAX_LESSONS = 15
 OFFSET_LIMIT = 0.25
 OFFSET_HALF_LIFE_S = 14 * 86400
 PURGE_EVERY = 400          # số lần ghi giữa hai lần dọn
+OPEN_QUESTION_KEEP_S = 86400
 
 _lock = threading.RLock()
 _writes = 0
@@ -79,6 +81,10 @@ CREATE TABLE IF NOT EXISTS changes(
   evidence_json TEXT, status TEXT NOT NULL, status_ts REAL);
 CREATE INDEX IF NOT EXISTS idx_changes_bot ON changes(bot_id, ts);
 CREATE TABLE IF NOT EXISTS review_state(bot_id TEXT PRIMARY KEY, last_ts REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS open_questions(
+  bot_id TEXT NOT NULL, chat_id TEXT NOT NULL, addressee TEXT NOT NULL, asked_ts REAL NOT NULL,
+  asked_by TEXT NOT NULL, answer_key TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(bot_id, chat_id, addressee));
 """
 
 # Columns added after a table first shipped. `CREATE TABLE IF NOT EXISTS` never alters an existing table, so an
@@ -111,6 +117,10 @@ def _conn():
                     con.execute(sql)
                 except sqlite3.OperationalError:
                     pass        # column already there
+            try:
+                _repair_inferred_labels(con)
+            except sqlite3.Error as e:      # a failed clean-up must never keep the store from opening
+                print(f"[reply policy store] label clean-up skipped: {type(e).__name__}: {e}", file=sys.stderr)
             _ready.add(str(p))
         yield con
         con.commit()
@@ -221,6 +231,56 @@ def hesitant_chats(since_ts: float, limit: int = 200) -> List[tuple]:
             f" AND ts>=? AND silence_code IN ({ph}) ORDER BY ts DESC LIMIT ?",
             [float(since_ts), *HESITANT_CODES, max(1, min(int(limit), 500))]).fetchall()
     return [(str(r["bot_id"]), str(r["chat_id"])) for r in rows]
+
+
+# One-time clean-up of labels written before the labeler fix of 0.530.7 (#1286). That fix stops NEW wrong labels;
+# the old ones stayed in the store and kept feeding the error rate, self-review and the per-chat thresholds.
+# Two kinds can be told apart from what the store holds, and only those are touched:
+#   1. A case with source `owner` that was only INFERRED from an owner's message (`label:missed` / `label:correct`
+#      below the 1.5 a real thumb carries). It becomes `auto`: no more 100x weight, and it ages out like the others.
+#   2. A `missed` label on a silent decision whose own text is a reaction line. Staying quiet on a heart was right:
+#      the label and its cases are removed, and the chat's threshold gets back what the label took (never above 0).
+# A `missed` label on a real text message is left alone: the store cannot tell an owner's reaction from a real answer.
+REPAIR_1286_KEY = "repair:1286"
+OWNER_THUMB_WEIGHT = 1.5
+MISSED_OFFSET_STEP = 0.05      # what one `missed` label of weight 1.0 took off a chat's threshold (DELTA_MISSED)
+_REACTION_LINE = re.compile(r"^\[[^\]\n]{0,200}?(thả cảm xúc|bỏ cảm xúc|reacted |removed the reaction)", re.I)
+
+
+def _repair_inferred_labels(con: sqlite3.Connection, now: Optional[float] = None) -> dict:
+    """Runs once per store (marker row in `tuning`, bot_id ''). Returns what it changed, {} when already done."""
+    if con.execute("SELECT 1 FROM tuning WHERE bot_id='' AND key=?", (REPAIR_1286_KEY,)).fetchone():
+        return {}
+    now = time.time() if now is None else now
+    demoted = con.execute(
+        "UPDATE cases SET source='auto' WHERE source='owner' AND reason IN ('label:missed','label:correct') "
+        "AND weight<?", (OWNER_THUMB_WEIGHT,)).rowcount
+    cleared, give_back = 0, {}
+    rows = con.execute("SELECT id, bot_id, chat_id, text, label_weight FROM decisions "
+                       "WHERE label='missed' AND verdict='silent' AND text LIKE '[%'").fetchall()
+    for r in rows:
+        if not _REACTION_LINE.match(str(r["text"] or "")):
+            continue
+        con.execute("DELETE FROM cases WHERE decision_id=? AND reason='label:missed'", (int(r["id"]),))
+        con.execute("UPDATE decisions SET label=NULL, label_weight=NULL, label_ts=NULL WHERE id=?", (int(r["id"]),))
+        key = (str(r["bot_id"]), str(r["chat_id"]))
+        give_back[key] = give_back.get(key, 0.0) + MISSED_OFFSET_STEP * float(r["label_weight"] or 0.0)
+        cleared += 1
+    for (bot_id, chat_id), amount in give_back.items():
+        o = con.execute("SELECT offset, updated_ts FROM threshold_offsets WHERE bot_id=? AND chat_id=?",
+                        (bot_id, chat_id)).fetchone()
+        if not o:
+            continue
+        cur = float(o["offset"]) * (0.5 ** (max(0.0, now - float(o["updated_ts"])) / OFFSET_HALF_LIFE_S))
+        if cur < 0:
+            con.execute("UPDATE threshold_offsets SET offset=?, updated_ts=? WHERE bot_id=? AND chat_id=?",
+                        (min(0.0, cur + amount), now, bot_id, chat_id))
+    con.execute("INSERT OR REPLACE INTO tuning(bot_id, key, value, updated_ts) VALUES('', ?, ?, ?)",
+                (REPAIR_1286_KEY, f"demoted={demoted};cleared={cleared}", now))
+    if demoted or cleared:
+        print(f"[reply policy store] #1286 clean-up: {demoted} inferred case(s) no longer count as owner-taught, "
+              f"{cleared} wrong `missed` label(s) on reactions removed.", file=sys.stderr)
+    return {"demoted": demoted, "cleared": cleared}
 
 
 def set_label(decision_id: int, label: str, weight: float, now: Optional[float] = None) -> Optional[dict]:
@@ -673,6 +733,52 @@ def summary_between(bot_id: str, since_ts: float, until_ts: float) -> dict:
 
 
 # ============================================================
+# Open questions (issue #1852)
+# ============================================================
+# The bot, or a staff member, asked one person something in a chat, and is waiting for the answer. Ids and times only,
+# never the words. While the question is open, that person's NEXT message in that chat is the answer: the judge reads
+# it as a follow-up however late it comes (`chatbot_reply_policy.OPEN_QUESTION_S`). `answer_key` names that message, so
+# the same message judged twice (transport, then turn) gets the same answer and any later message gets none.
+def set_open_question(bot_id: str, chat_id: str, addressee: str, asked_by: str, now: Optional[float] = None) -> None:
+    now = time.time() if now is None else now
+    with _lock, _conn() as con:
+        con.execute("INSERT OR REPLACE INTO open_questions(bot_id, chat_id, addressee, asked_ts, asked_by, answer_key)"
+                    " VALUES(?,?,?,?,?,'')", (str(bot_id), str(chat_id), str(addressee), float(now), _cut(asked_by, 12)))
+    _note_write(now)
+
+
+def clear_open_question(bot_id: str, chat_id: str, addressee: str) -> None:
+    with _lock, _conn() as con:
+        con.execute("DELETE FROM open_questions WHERE bot_id=? AND chat_id=? AND addressee=?",
+                    (str(bot_id), str(chat_id), str(addressee)))
+
+
+def claim_open_question(bot_id: str, chat_id: str, addressee: str, message_key: str, message_ts: float,
+                        max_age_s: float, now: Optional[float] = None) -> str:
+    """Who asked (`bot`/`staff`) when this message answers an open question, else "". The first message of the person
+    after the question claims it; asking again with the same `message_key` gives the same answer."""
+    now = time.time() if now is None else now
+    key = _cut(message_key, 120)
+    if not key:
+        return ""
+    with _lock, _conn() as con:
+        r = con.execute("SELECT asked_ts, asked_by, answer_key FROM open_questions WHERE bot_id=? AND chat_id=?"
+                        " AND addressee=?", (str(bot_id), str(chat_id), str(addressee))).fetchone()
+        if r is None:
+            return ""
+        if now - float(r["asked_ts"]) > max_age_s:
+            con.execute("DELETE FROM open_questions WHERE bot_id=? AND chat_id=? AND addressee=?",
+                        (str(bot_id), str(chat_id), str(addressee)))
+            return ""
+        if float(message_ts) < float(r["asked_ts"]) or (r["answer_key"] and r["answer_key"] != key):
+            return ""
+        if not r["answer_key"]:
+            con.execute("UPDATE open_questions SET answer_key=? WHERE bot_id=? AND chat_id=? AND addressee=?",
+                        (key, str(bot_id), str(chat_id), str(addressee)))
+        return str(r["asked_by"] or "")
+
+
+# ============================================================
 # Quên, xoá, dọn, thống kê
 # ============================================================
 def forget(bot_id: str, chat_id: str = "", keep_log: bool = False) -> dict:
@@ -686,6 +792,7 @@ def forget(bot_id: str, chat_id: str = "", keep_log: bool = False) -> dict:
                                   (b, c)).rowcount
             con.execute("DELETE FROM threshold_offsets WHERE bot_id=? AND chat_id=?", (b, c))
             con.execute("DELETE FROM watches WHERE bot_id=? AND chat_id=?", (b, c))
+            con.execute("DELETE FROM open_questions WHERE bot_id=? AND chat_id=?", (b, c))
             if keep_log:
                 con.execute("UPDATE decisions SET label=NULL, label_weight=NULL, label_ts=NULL"
                             " WHERE bot_id=? AND chat_id=?", (b, c))
@@ -696,7 +803,7 @@ def forget(bot_id: str, chat_id: str = "", keep_log: bool = False) -> dict:
         n_cases = con.execute("DELETE FROM cases WHERE bot_id=? AND source!='bootstrap'", (b,)).rowcount
         n_les = con.execute("DELETE FROM lessons WHERE bot_id=?", (b,)).rowcount
         con.execute("DELETE FROM threshold_offsets WHERE bot_id=?", (b,))
-        for t in ("tuning", "changes", "review_state"):
+        for t in ("tuning", "changes", "review_state", "open_questions"):
             con.execute(f"DELETE FROM {t} WHERE bot_id=?", (b,))
         con.execute("DELETE FROM watches WHERE bot_id=?", (b,))
         if keep_log:
@@ -712,7 +819,7 @@ def delete_bot(bot_id: str) -> None:
     b = str(bot_id)
     with _lock, _conn() as con:
         for t in ("decisions", "cases", "watches", "role_profiles", "threshold_offsets", "lessons", "tuning",
-                  "changes", "review_state"):
+                  "changes", "review_state", "open_questions"):
             con.execute(f"DELETE FROM {t} WHERE bot_id=?", (b,))
 
 
@@ -724,6 +831,8 @@ def purge(now: Optional[float] = None) -> dict:
         b = con.execute("DELETE FROM decisions WHERE label IS NOT NULL AND ts<?", (now - LABELED_KEEP_S,)).rowcount
         c = con.execute("DELETE FROM cases WHERE ts<? AND source!='owner'", (now - LABELED_KEEP_S,)).rowcount
         d = con.execute("DELETE FROM watches WHERE expires_ts<?", (now,)).rowcount
+        # Older than any question stays open (chatbot_reply_policy.OPEN_QUESTION_S is hours): one day is plenty.
+        con.execute("DELETE FROM open_questions WHERE asked_ts<?", (now - OPEN_QUESTION_KEEP_S,))
     return {"decisions_unlabeled": a, "decisions_labeled": b, "cases": c, "watches": d}
 
 

@@ -182,10 +182,10 @@ async def _comment_turn(mode="reply", ig_on=True):
         calls.append((path, payload))
         return {"ok": True, "id": "r1"}
 
-    async def fake_post_text(client, post_id, instagram=False):
-        return "Áo len mới về" if instagram else "?"
+    async def fake_post_card(client, chat, post_id="", permalink=""):
+        return {"text": "Áo len mới về" if chat.startswith("igc:") else "?"}
     bot._post_json = fake_post
-    bot._post_text = fake_post_text
+    bot._post_card = fake_post_card
     o_mode, o_ig = messenger_bot.comment_mode, messenger_bot.instagram_of
     messenger_bot.comment_mode = lambda a: mode
     messenger_bot.instagram_of = lambda a: {"id": IG, "username": "shop.vn", "on": ig_on}
@@ -255,6 +255,11 @@ q_ig = parse_qs(urlparse(messenger_oauth.login_url("1", "https://x/cb", "s", ins
 check("no Instagram permission unless asked", "instagram" not in q["scope"][0], q["scope"])
 check("ticked: instagram_basic, instagram_manage_messages, instagram_manage_comments",
       all(s in q_ig["scope"][0].split(",") for s in messenger_oauth.IG_SCOPES), q_ig["scope"])
+# Issue 1439: read_insights is its own optional tick, for the same reason (an app without it refuses the login).
+q_in = parse_qs(urlparse(messenger_oauth.login_url("1", "https://x/cb", "s", insights=True)).query)
+check("no read_insights unless asked, ticked alone it adds read_insights and no Instagram",
+      "read_insights" not in q["scope"][0].split(",") and "read_insights" not in q_ig["scope"][0].split(",")
+      and "read_insights" in q_in["scope"][0].split(",") and "instagram" not in q_in["scope"][0], (q, q_ig, q_in))
 
 print()
 if _fails:

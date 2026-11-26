@@ -6,6 +6,7 @@ vì vậy đóng/F5 tab không được phép huỷ job đang chạy.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Dict, Optional
@@ -56,10 +57,22 @@ class ChatJob:
     text: str = ""
     runtime_task_id: str = ""
     runtime_step_id: str = ""
+    # When the job was registered, and whether Stop cancelled it (cancel_session, cancel_matching). Both live and go
+    # with the job: whoever holds the job (a message queued behind it, the Stop handler) reads them, nothing is kept
+    # per session once the job is gone.
+    started: float = field(default_factory=time.time)
+    stopped: bool = False
 
 
 class ChatRuntime:
     """Registry in-memory cho job chat và các kết nối đang xem."""
+
+    # 16/11/2026: `on_finish(session_id)` is called once a registered job is over, however it ended (answer, error,
+    # Stop, cancel). The host uses it to close the turn's row in turn_ledger.py. Never raises into the runtime.
+    on_finish: Optional[Callable[[str], None]] = None
+    # `on_start(session_id, turn)`: a job was registered together with the question it answers (`turn=` of
+    # register_job: user_mid, user_message, user_text, brain). The host writes the row that `on_finish` closes.
+    on_start: Optional[Callable[[str, dict], None]] = None
 
     def __init__(self) -> None:
         self._clients: Dict[str, _Client] = {}
@@ -103,11 +116,30 @@ class ChatRuntime:
         return fut
 
     def register_job(self, session_id: str, task: asyncio.Task, tag: str,
-                     runtime_task_id: str = "", runtime_step_id: str = "") -> None:
+                     runtime_task_id: str = "", runtime_step_id: str = "", turn: Optional[dict] = None) -> None:
         self._jobs[session_id] = ChatJob(
             task=task, tag=tag,
             runtime_task_id=runtime_task_id, runtime_step_id=runtime_step_id,
         )
+        # Before the task can run (no await since it was created), so the row exists before the job can end.
+        if turn is not None and self.on_start is not None:
+            try:
+                self.on_start(session_id, turn)
+            except Exception:  # noqa: BLE001 - bookkeeping must not keep a turn from starting
+                pass
+        task.add_done_callback(lambda done, sid=session_id: self._job_over(sid, done))
+
+    def _job_over(self, session_id: str, task: asyncio.Task) -> None:
+        """A job is over. Skipped when a NEWER job of the same session is already registered: its row in the ledger
+        belongs to that newer turn, and the old turn must not close it."""
+        job = self._jobs.get(session_id)
+        if job is not None and job.task is not task and not job.task.done():
+            return
+        if self.on_finish is not None:
+            try:
+                self.on_finish(session_id)
+            except Exception:  # noqa: BLE001 - bookkeeping must not break the loop's callbacks
+                pass
 
     def get_job(self, session_id: str) -> Optional[ChatJob]:
         job = self._jobs.get(session_id)
@@ -126,6 +158,7 @@ class ChatRuntime:
         job = self.get_job(session_id)
         if not job:
             return None
+        job.stopped = True
         if not job.task.done():
             job.task.cancel()
         return job.tag
@@ -137,6 +170,7 @@ class ChatRuntime:
             if not job.tag.startswith(tag_prefix):
                 continue
             tags.append(job.tag)
+            job.stopped = True
             if not job.task.done():
                 job.task.cancel()
             # Giữ entry tới finally của job để client vẫn nhận turn_done.

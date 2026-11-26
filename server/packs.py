@@ -49,13 +49,16 @@ thứ đang chạy được; một file lạ trong STATE_DIR không được ph�
 from __future__ import annotations
 
 import json
+import kept
 import os
 import re
 import sys
+import time
 import threading
 from pathlib import Path
 
 import fastyaml
+import localefmt
 from config import STATE_DIR
 
 # Gốc CÂY MÃ NGUỒN, để đọc VERSION. Neo vào `__file__` y như `main`, `system_sync`,
@@ -85,7 +88,7 @@ _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 # Trường connector chỉ có nghĩa khi chạy MÃ hoặc LỆNH. Có mặt bất kỳ cái nào thì gói là bậc
 # CODE. Danh sách này là mô tả, không phải cổng chặn: xem docstring đầu file.
 _CODE_FIELD = ("command", "args", "env", "cred_dir", "isolate_home", "oauth_file",
-               "needs_local_browser")
+               "oauth_env", "needs_local_browser")
 
 # Trường bị TỪ CHỐI THẲNG ở spec 1, nêu đích danh khi từ chối.
 #   internal : `mcp_client._INTERNAL` là allowlist bảo vệ `importlib.import_module`, không phải
@@ -279,7 +282,7 @@ def _nap_mot(thu_muc, id_da_co, vao_loi=None) -> dict:
     pid = thu_muc.name
     ban = {"id": pid, "dir": str(thu_muc), "ok": False, "error": "", "enabled": True,
            "name": {}, "description": {}, "version": "", "author": {}, "tier": "data",
-           "connectors": [], "_con_objs": [], "built_in": []}
+           "connectors": [], "_con_objs": [], "built_in": [], "channels": []}
     lo_thay = (vao_loi or {}).get(pid) or set()
 
     manifest = next((thu_muc / t for t in MANIFEST_TEN if (thu_muc / t).is_file()), None)
@@ -362,11 +365,67 @@ def _nap_mot(thu_muc, id_da_co, vao_loi=None) -> dict:
 
     ban["_con_objs"] = cons
     ban["connectors"] = [c["id"] for c in cons]
+    ban["channels"] = _check_channels(m, thu_muc, loi)
     ban["tier"] = _tier(thu_muc, cons)
     ban["ok"] = True
     if loi:
         ban["error"] = "; ".join(loi)   # gói vẫn dùng được phần lành, nhưng phải NÓI ra phần hỏng
     return ban
+
+
+def _check_channels(m: dict, thu_muc: Path, loi: list) -> list:
+    """`provides.channels`: inbox channel modules this pack adds, as paths relative to the pack.
+
+    Only `channels/<name>.py` inside the pack is accepted. A bad entry is dropped and reported, like a bad
+    connector: the rest of the pack keeps working. Whether the code may RUN is decided at load time by
+    `code_allowed`, the same gate as pack plugins."""
+    ra = []
+    for rel in ((m.get("provides") or {}).get("channels") or []):
+        rel = str(rel or "").strip().replace("\\", "/")
+        if not re.match(r"^channels/[a-z][a-z0-9_]{0,40}\.py$", rel):
+            loi.append(f"{rel}: " + localefmt.chu("kênh phải là channels/<tên>.py", "a channel must be channels/<name>.py"))
+            continue
+        p = (thu_muc / rel).resolve()
+        try:
+            if thu_muc.resolve() not in p.parents or not p.is_file():
+                loi.append(f"{rel}: " + localefmt.chu("không có trong gói", "not found in the pack"))
+                continue
+        except OSError as e:
+            loi.append(f"{rel}: {e}")
+            continue
+        ra.append(rel)
+    return ra
+
+
+def channel_files() -> list:
+    """Inbox channel modules of ENABLED packs, as [(pack_id, absolute path)]. Read by `channels._nap`.
+
+    Lists paths only; `code_allowed` decides whether one may be imported."""
+    ra = []
+    for ban in _quet()[0]:
+        if not ban.get("ok") or ban.get("enabled") is False:
+            continue
+        for rel in ban.get("channels") or []:
+            ra.append((ban["id"], Path(ban["dir"]) / rel))
+    return ra
+
+
+def code_allowed(pid: str) -> tuple:
+    """May the code of pack `pid` run? (ok, reason). Same rule as pack plugins (`plugins_host._pack_duoc_nap`):
+    the pack went through the installer, and the code on disk still matches the digest the owner agreed to."""
+    try:
+        from plugins_host import _digest_thu_muc
+    except Exception as e:  # noqa: BLE001
+        return False, f"could not check the pack's code: {e}"
+    actual = _digest_thu_muc(PACKS_DIR / pid)
+    if not actual:
+        return True, ""
+    if not da_dong_y_ma(pid):
+        return False, "the pack did not go through the installer, so its code does not run"
+    recorded = digest_ma(pid)
+    if recorded and recorded != actual:
+        return False, "the pack's code changed since the owner agreed to install it"
+    return True, ""
 
 
 def _quet():
@@ -402,7 +461,7 @@ def _quet():
                                   "name": {}, "description": {}, "enabled": False,
                                   "version": str(hang.get("version") or ""),
                                   "author": {}, "tier": str(hang.get("tier") or "data"),
-                                  "connectors": []})
+                                  "connectors": [], "channels": []})
                     continue
                 ban = _nap_mot(d, id_da_co, vao_loi)
                 ban["enabled"] = True
@@ -422,7 +481,25 @@ def _so_cai_dat() -> dict:
         return {}
 
 
+# A signature computed less than this long ago is reused without touching the disk (2026-11-09, see
+# mcp_catalog.CHECK_S for the measurement). `invalidate()` drops it, and every install, removal or consent in
+# pack_install calls that, so a change made through UNETI AI is seen at once.
+SIGNATURE_S = 2.0
+# 2026-11-13: the 2 s above still let the event loop do the re-check itself, and on the owner's VPS one re-check took
+# up to 93 s (GET /health/loop: this function was 44% of all the time the server stood still). The event loop now
+# gets the last signature from memory while a helper thread computes the new one (kept.py).
+_SIG = kept.Value(lambda: _signature_now(), fresh_s=lambda: SIGNATURE_S, key=lambda: str(PACKS_DIR),
+                  name="packs.signature")
+
+
 def signature():
+    """Chữ ký để `mcp_catalog.load()` gộp vào khoá cache của nó. Nhớ trong SIGNATURE_S giây (xem trên)."""
+    if tat_het():
+        return "off"
+    return _SIG.get()
+
+
+def _signature_now():
     """Chữ ký để `mcp_catalog.load()` gộp vào khoá cache của nó.
 
     Gộp mtime của THƯ MỤC gói và của từng manifest, không quét sâu: thêm hoặc bớt một thư mục
@@ -535,3 +612,9 @@ def page_path(pid: str, rel: str):
 def invalidate():
     with _lock:
         _cache.update(sig=None, packs=[], connectors={})
+        _SIG.drop()
+    try:
+        import mcp_catalog
+        mcp_catalog.invalidate()
+    except Exception:  # noqa: BLE001 - the catalog re-checks by itself within mcp_catalog.CHECK_S
+        pass

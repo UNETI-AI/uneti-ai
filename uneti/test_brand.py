@@ -78,7 +78,7 @@ class Branding(unittest.TestCase):
         self.assertEqual(left, [])
 
     def test_assistant_introduces_itself_by_the_new_name(self):
-        self.assertIn(f"Bạn là {NAME}", text("server/context_compiler.py"))
+        self.assertIn(f"You are {NAME}", text("server/context_compiler.py"))
         persona = text("server/voice_persona.py")
         self.assertIn(f'OPENING = "Bạn là {NAME}, trợ lý cá nhân,"', persona)
         self.assertIn(f"Bạn là {NAME}, trợ lý cá nhân,", text("server/voice_brain.py"))

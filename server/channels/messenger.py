@@ -15,14 +15,14 @@ SPEC = KenhSpec(
     id="messenger", nhan="Messenger", kind="bot", logo="messenger", mau="#0866FF",
     lay_token=("Cần UNETI AI có tên miền HTTPS. Ở developers.facebook.com tạo app, thêm sản phẩm Messenger, gắn "
                "Fanpage, đặt webhook bằng địa chỉ và mã xác minh hiện bên dưới (tick messages và "
-               "messaging_postbacks, feed), rồi dán ba thứ cách nhau dấu cách: Page ID, token Trang, App secret."),
+               "messaging_postbacks, message_echoes, feed), rồi dán ba thứ cách nhau dấu cách: Page ID, token Trang, App secret."),
     tom_tat=("Hộp thư và bình luận Fanpage Facebook. Chỉ chat riêng; ngoài 24 giờ kể từ tin cuối của khách thì "
              "không nhắn lại được. Trả lời người ngoài cần chuyển app Meta sang chế độ Live."),
     nang_luc={"nhom": False, "gui_chu": True, "gui_file": True},
     en={
         "lay_token": ("UNETI AI needs an HTTPS domain. On developers.facebook.com create an app, add the Messenger "
                       "product, connect your Facebook Page, set the webhook with the address and verify token "
-                      "shown below (tick messages, messaging_postbacks and feed), then paste three things separated "
+                      "shown below (tick messages, messaging_postbacks, message_echoes and feed), then paste three things separated "
                       "by spaces: the Page ID, the Page token, the App secret."),
         "tom_tat": ("Your Facebook Page inbox and comments. Private chats only; no message once 24 hours have passed "
                     "since the customer's last one. Replying to the public needs the Meta app switched to Live."),
@@ -79,3 +79,13 @@ async def gui(tk: dict, chat_id: str, text: str, chat_type: str = "private"):
                                     "this Messenger account has no credentials yet")
     bot = _Transport()(token, "", None, giau_trang_thai=True)
     return await bot.send_text(chat_id, text)
+
+
+async def send_file(tk: dict, chat_id: str, path: str, caption: str = "", chat_type: str = "private"):
+    """Send one image or file the owner picked in the inbox (2026-11-24). `(ok, error)`, as `gui`."""
+    token = str(tk.get("token") or "").strip()
+    if not token:
+        return False, localefmt.chu("tài khoản Messenger này chưa có thông tin đăng nhập",
+                                    "this Messenger account has no credentials yet")
+    bot = _Transport()(token, "", None, giau_trang_thai=True)
+    return await bot.send_file(path, caption, chat=chat_id)

@@ -83,13 +83,14 @@ async function chatCache() {
   const drawn = [];
   const ctx = {
     TIN_MOI_LUOT: 30, savedSessionId: null, convo: [], handsFree: false, sessionOpenSeq: 0, currentBrainPath: () => "b",
-    tatRanhTay() {}, boViecPhienCu() {}, Date, Map, JSON, Promise, encodeURIComponent,
+    tatRanhTay() {}, boViecPhienCu() {}, Date, Map, JSON, Promise, encodeURIComponent, setTimeout, clearTimeout,
+    _OPEN_SLOW_MS: 8000, _hideOpenNotice() {}, _showOpenNotice() {},   // the slow/failed line: test_chat_open_notice.js
     fetch: (url) => { fetches++; const id = decodeURIComponent(url.split("/")[2].split("?")[0]);
       return Promise.resolve({ json: () => Promise.resolve(JSON.parse(JSON.stringify(answers[id]))) }); },
   };
   vm.createContext(ctx);
   ["_PHIEN_CACHE_MAX", "_PHIEN_CACHE_TTL", "_PREFETCH_TUOI", "_phienCache", "_phienDangTai"].forEach((n) => vm.runInContext(constLine(n), ctx));
-  vm.runInContext("var _phienMoLuc = null;", ctx);
+  vm.runInContext("var _phienMoLuc = null; var _keptChatsLoading = null;", ctx);
   ["_urlPhien", "_ghiCachePhien", "_docCachePhien", "_vanTayPhien", "_taiPhien", "prefetchSession", "_quenPhienNeuDoi",
     "openStoredSession"].forEach((n) => vm.runInContext(fnSrc(n), ctx));
   // The real drawing is the DOM; here it records what was drawn and plays its bookkeeping.
@@ -114,10 +115,15 @@ async function chatCache() {
   drawn.length = 0;
   await ctx.openStoredSession("B");
   check("a newer server answer redraws the chat once more", drawn.length === 2 && drawn[1].n === 2 && drawn[1].capNhat === true);
-  // Leaving a chat that grew (the owner sent a message) forgets it, so it is not drawn short next time.
+  // Leaving a chat that grew (the owner sent a message) asks for its new copy at once (2026-11-08: it used to be
+  // dropped, so going back to the chat being taught always waited for the server).
   ctx.convo.push(msg(5, "e"));
+  answers.B.messages.push(msg(5, "e"));
+  fetches = 0;
   await ctx.openStoredSession("A");
-  check("a chat that grew while open is dropped from the cache when left", !ctx._phienCache.has("B"));
+  await tick(); await tick();
+  check("a chat that grew while open is fetched again when left, and its copy kept",
+    fetches === 2 && ctx._phienCache.has("B") && ctx._phienCache.get("B").sess.messages.length === 3);
   // Prefetch: one request, shared by the click that follows.
   answers.C = { brain: "b", has_more: false, messages: [msg(6, "f")] };
   fetches = 0;
@@ -142,7 +148,7 @@ async function workspace() {
   let current = null;
   const reqs = [];
   const ctx = {
-    opening: 0, ready: false, active: true, S: { loai: "agent", sessionCuaPhien: {} },
+    opening: 0, ready: false, active: true, setTimeout, clearTimeout, S: { loai: "agent", sessionCuaPhien: {} },
     _phienGanNhat: { "b|agent:a": "s-old" }, khoaGanNhat: (x) => "b|agent:" + x.slug,
     chatReady(v) { ctx.ready = v; }, veGiua() {}, vePhai() { order.push("vePhai"); }, phaiDaVeCho: () => ctx.drawnFor === "a",
     veBuoc() {}, luuViTri() {}, daDoc() {}, coTinChuaDoc: () => false, ganCongHuong() {},

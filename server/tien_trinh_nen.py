@@ -83,6 +83,9 @@ _VIEC: Dict[str, dict] = {}                     # mã việc -> bản ghi
 _LOI_DAN: Dict[str, dict] = {}                  # chat_id -> {"text", "ts"} (uneti_job op=then)
 _KHI_XONG: Optional[Callable[[dict], Any]] = None
 _VONG: Optional[asyncio.Task] = None
+# The server's event loop, where the watcher runs. Remembered so a job registered from a worker
+# thread (uneti_terminal background=true runs in asyncio.to_thread) can still start the watcher.
+_LOOP: Optional[asyncio.AbstractEventLoop] = None
 
 
 # ---------------------------------------------------------------------------------------
@@ -437,6 +440,37 @@ def gan_loi_dan_cho_viec_dang_chay(chat_id: str, text: str) -> Optional[dict]:
     return dict(v)
 
 
+def drop_stopped_followups(chat_id: str, since: Optional[float] = None) -> int:
+    """The owner pressed Stop in this chat: what the stopped turn asked to do after its background work no longer
+    starts a turn by itself. Two things only:
+
+    - the pending instruction (uneti_job op=then) of this chat, which a stopped turn never hands to a job because it
+      never reaches the adoption step; left there it would attach to a later turn's job for up to TUOI_LOI_DAN;
+    - the follow-up of a job of this chat that is still running and was started during the stopped turn
+      (`bat_dau >= since`, `since` = when that turn started; None = no turn was running, so no job qualifies).
+
+    A job started in an earlier turn keeps its follow-up, and every job keeps running and still reports when it ends:
+    Stop stops the turn, not the background work. Returns how many follow-ups were dropped."""
+    cid = str(chat_id or "").strip()
+    if not cid:
+        return 0
+    dropped, changed = 0, False
+    with _KHOA:
+        if _LOI_DAN.pop(cid, None) is not None:
+            dropped += 1
+        if since is not None:
+            for v in _VIEC.values():
+                if (v.get("chat_id") == cid and v.get("trang_thai") == "run"
+                        and float(v.get("bat_dau") or 0) >= float(since)
+                        and (v.get("noi_tiep") or v.get("sau_khi_xong"))):
+                    v["noi_tiep"], v["sau_khi_xong"] = False, ""
+                    dropped += 1
+                    changed = True
+    if changed:
+        _luu()
+    return dropped
+
+
 def nhan_nuoi_theo_tag(tag: str, brain_root: str, chat_id: str, *, hua: bool = False,
                        do_sau: int = 0) -> List[dict]:
     """Hết lượt: nhóm tiến trình nào của engine còn sống thì nhận theo dõi.
@@ -556,6 +590,36 @@ def bo_tag(tag: str) -> None:
     with _KHOA:
         _NHOM_THEO_TAG.pop(str(tag or ""), None)
         _MARKS_BY_TAG.pop(str(tag or ""), None)
+        _EXITING_BY_TAG.pop(str(tag or ""), None)
+
+
+# ---------------------------------------------------------------------------------------
+# Engines that answer before they exit (Antigravity)
+# ---------------------------------------------------------------------------------------
+# 2026-11-24: UNETI AI closes an Antigravity turn as soon as agy prints its result line, while agy
+# still spends 2-3 s shutting its own language server down. Adopted at that moment, agy's own
+# process group would pass for work the turn left behind. So the turn notes the event its reader
+# sets once agy is gone, and adoption waits for it first.
+_EXITING_BY_TAG: Dict[str, List[threading.Event]] = {}
+
+
+def note_engine_exiting(tag: str, gone: threading.Event) -> None:
+    """The engine of turn `tag` has answered and is still exiting; `gone` is set once it has."""
+    if not POSIX or not tag or gone is None:
+        return
+    with _KHOA:
+        _EXITING_BY_TAG.setdefault(str(tag), []).append(gone)
+        while len(_EXITING_BY_TAG) > 200:
+            _EXITING_BY_TAG.pop(next(iter(_EXITING_BY_TAG)))
+
+
+def wait_engine_exit(tag: str, timeout: float = 30.0) -> None:
+    """Block until every engine noted for `tag` has exited, at most `timeout` seconds in all."""
+    with _KHOA:
+        events = _EXITING_BY_TAG.pop(str(tag or ""), [])
+    end = time.monotonic() + max(0.0, timeout)
+    for gone in events:
+        gone.wait(max(0.0, end - time.monotonic()))
 
 
 def dang_chay(chat_id: str = "", brain_root: str = "") -> List[dict]:
@@ -664,13 +728,39 @@ async def _vong_theo_doi() -> None:
         await asyncio.sleep(NHIP_GIAY)
 
 
-def _dam_bao_vong() -> None:
-    global _VONG
+def _remember_loop() -> Optional[asyncio.AbstractEventLoop]:
+    """Return the running loop of this thread (None in a worker thread), and remember it as the
+    server loop when no live server loop is known yet."""
+    global _LOOP
     try:
-        loop = asyncio.get_running_loop()
+        here = asyncio.get_running_loop()
     except RuntimeError:
+        return None
+    if _LOOP is None or not _LOOP.is_running():
+        _LOOP = here
+    return here
+
+
+def _dam_bao_vong() -> None:
+    """Make sure exactly one watcher runs, on the server loop, whichever thread calls this.
+
+    Issue 1392: `theo_doi_nhom` is reached from `coding_terminal.chay_nen`, which the hub runs in
+    `asyncio.to_thread`. That thread has no running loop, so the watcher was never started and
+    the job stayed "running" until the next server restart. Now the start is handed to the
+    server loop with `call_soon_threadsafe`; this function runs again there and starts it.
+    """
+    global _VONG
+    here = _remember_loop()
+    loop = _LOOP
+    if loop is None or loop.is_closed() or not loop.is_running():
+        return          # no live server loop: khoi_dong() picks the job up at the next start
+    if here is not loop:
+        try:
+            loop.call_soon_threadsafe(_dam_bao_vong)
+        except RuntimeError:
+            pass        # the loop closed in between: same as above
         return
-    if _VONG is None or _VONG.done():
+    if _VONG is None or _VONG.done() or _VONG.get_loop() is not loop:
         _VONG = loop.create_task(_vong_theo_doi())
 
 
@@ -678,6 +768,7 @@ def khoi_dong() -> None:
     """Máy chủ vừa bật: nạp sổ cũ. Việc còn "run" mà nhóm vẫn sống thì theo dõi tiếp (engine
     chạy với session riêng nên việc nền sống sót qua lần khởi động lại máy chủ). Nhóm đã chết
     thì vòng theo dõi sẽ báo "xong" ở nhịp đầu tiên, kèm file mới như thường."""
+    _remember_loop()     # runs on the server loop at startup: worker threads hand the watcher to it
     _nap()
     if dang_chay():
         _dam_bao_vong()

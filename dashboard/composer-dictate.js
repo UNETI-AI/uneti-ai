@@ -30,7 +30,20 @@
    2026-11-06: a computer gets the faded live bubble back. While the owner speaks, the words show in a faded dashed
    bubble at the foot of the chat (app.js nhapGiong, the same bubble the voice chat uses), so the owner can see the
    recognizer is hearing. The box still stays still until the recording ends. A phone gets no bubble: Android phones
-   resend the whole sentence on every result, and the bubble repeated it. Tablets count as computers here. */
+   resend the whole sentence on every result, and the bubble repeated it. Tablets count as computers here.
+
+   2026-11-06 (later): the bubble is gone. Owner: in the old version the words appeared right in the chat box, not up
+   above like an answer. A computer writes them into the box while speaking again; when the recording ends the main
+   brain rewrites the whole sentence in context (dictate.js polish, server/transcript_fix.py) and THAT sentence lands
+   in the box, or is sent when Send or Enter ended the recording. A phone still gets the text only at the end.
+
+   2026-11-08: a hidden tab no longer stops the recording (see dictate.js for how the background is handled).
+
+   2026-11-22: the wave always moves while the phone hears (owner: "không nhìn thấy cái sóng âm" on a phone). A phone
+   with no ear runs the browser's recognizer alone and may not open a second mic capture for the meter (0.339.0), so
+   there was no level to draw and the wave stayed a flat dotted line. With no analyser the bars now follow the
+   recognizer's own events (dictate.js onHeard): they rise while it hears sound or hands back words and fall when it
+   reports silence, so a wave that never moves means the phone is not hearing at all. waveLevel is pure for node tests. */
 (function () {
   "use strict";
 
@@ -65,7 +78,18 @@
     return false;
   }
 
-  var pure = { fmtTime: fmtTime, levelOf: levelOf, enterSendsFrom: enterSendsFrom, MAX_SECONDS: MAX_SECONDS };
+  // One bar of the wave when there is no mic stream to measure (2026-11-22): from the recognizer's events, not the mic.
+  // `voice` the recognizer says it hears sound now, `since` ms since its last result. A soft wobble, never random, so
+  // the same moment always draws the same bar.
+  function waveLevel(voice, since, now) {
+    var on = voice || (since >= 0 && since < 700);
+    if (!on) return 0;
+    var wobble = Math.abs(Math.sin(now / 97)) * 0.45 + Math.abs(Math.sin(now / 41)) * 0.25;
+    return Math.min(1, 0.3 + wobble);
+  }
+
+  var pure = { fmtTime: fmtTime, levelOf: levelOf, waveLevel: waveLevel, enterSendsFrom: enterSendsFrom,
+    MAX_SECONDS: MAX_SECONDS };
   if (typeof module !== "undefined" && module.exports) module.exports = pure;
   if (typeof document === "undefined") return;
   window.UnetiComposerDictate = pure;
@@ -81,24 +105,15 @@
   }
   function $(id) { return document.getElementById(id); }
 
-  // The faded live bubble (app.js nhapGiong) on a computer only. An iPhone, an iPod or an Android phone gets none: the
-  // phone's recognizer resends the whole sentence on each result, and the bubble showed every resend (2026-11-06).
-  // Tablets are not phones here, so an iPad keeps the bubble.
-  function phoneUA() {
-    try { return /iPhone|iPod|Android.*Mobile/i.test((navigator && navigator.userAgent) || ""); } catch (e) { return false; }
-  }
-  function showDraft(text) {
-    if (phoneUA() || typeof window.nhapGiong !== "function") return;
-    try { window.nhapGiong(text || ""); } catch (e) {}
-  }
-  function clearDraft() {
-    if (typeof window.nhapGiong !== "function") return;
-    try { window.nhapGiong(""); } catch (e) {}
+  // The last messages of the main chat, for the rewrite's context.
+  function chatContext() {
+    var D = window.UnetiDictate;
+    return D && D.recentMessages ? D.recentMessages($("chatArea"), ".msg-user:not(.msg-nhap-giong) .utext, .msg-uneti > .bubble", 4) : [];
   }
 
   // state: "idle" | "listening" | "transcribing"
   var S = { dict: null, state: "idle", base: "", heard: "", sendAfter: false, startedAt: 0, clock: null,
-    ctx: null, src: null, analyser: null, buf: null, raf: 0, levels: [], lastPush: 0 };
+    ctx: null, src: null, analyser: null, buf: null, raf: 0, levels: [], lastPush: 0, voice: false, resultAt: 0 };
 
   function note(key) {
     try { if (window.UnetiNoteFlash) window.UnetiNoteFlash(tw(key)); } catch (e) {}
@@ -127,7 +142,8 @@
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       if (!S.ctx) S.ctx = new AC();
-      if (S.ctx.state === "suspended" && S.ctx.resume) S.ctx.resume();
+      // iOS also reports "interrupted" after another app took the audio: any state but running needs a resume.
+      if (S.ctx.state !== "running" && S.ctx.resume) S.ctx.resume();
       S.src = S.ctx.createMediaStreamSource(stream);
       S.analyser = S.ctx.createAnalyser();
       S.analyser.fftSize = 512;
@@ -146,9 +162,14 @@
     if (S.state !== "listening") return;
     var cv = $("dictWave");
     if (cv && cv.clientWidth) {
-      if (S.analyser && now - S.lastPush > 70) {
-        S.analyser.getByteTimeDomainData(S.buf);
-        S.levels.push(levelOf(S.buf));
+      if (now - S.lastPush > 70) {
+        if (S.analyser) {
+          S.analyser.getByteTimeDomainData(S.buf);
+          S.levels.push(levelOf(S.buf));
+        } else {
+          // No mic stream (a phone on the browser's recognizer): the recognizer's own events move the wave.
+          S.levels.push(waveLevel(S.voice, S.resultAt ? Date.now() - S.resultAt : -1, now));
+        }
         S.lastPush = now;
       }
       var dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight || 28;
@@ -228,11 +249,10 @@
     var inp = $("chatInput"), send = S.sendAfter, D = window.UnetiDictate;
     S.dict = null;
     S.sendAfter = false;
-    // The faded bubble goes first, so the real message (sent just below) takes its place and nothing is shown twice.
-    clearDraft();
-    // The text lands now, in one piece, not word by word while speaking.
-    if (S.heard && D) writeInput(D.joinText(S.base, S.heard));
+    // The rewritten sentence (or the words as heard when the rewrite failed) lands now, in one piece.
+    var words = S.heard;
     S.heard = "";
+    if (words && D) writeInput(D.joinText(S.base, words));
     earTip(D, inp);
     if (!inp) return;
     inp.readOnly = false;
@@ -257,13 +277,23 @@
     S.heard = "";
     S.sendAfter = false;
     S.levels = [];
+    S.voice = false;
+    S.resultAt = 0;
+    var live = !(D.isPhoneUA && D.isPhoneUA());
     S.dict = D.create({
-      // Held, not shown: finished() writes it once the recording ends.
-      onText: function (text) {
+      // A computer shows the words in the box while speaking; the final (rewritten) text is written by finished().
+      onText: function (text, final) {
         if (S.state === "idle") return;
         S.heard = String(text || "");
-        showDraft(S.heard);
+        if (!final && live && S.state === "listening") writeInput(D.joinText(S.base, S.heard));
       },
+      context: chatContext,
+      onHeard: function (kind) {
+        if (kind === "result") S.resultAt = Date.now();
+        else S.voice = kind === "sound";
+      },
+      // The open chat: a partner's chat (or one pinned to a model) is heard by that model's vendor (2026-11-08).
+      session: function () { return window.UnetiChatApi && window.UnetiChatApi.sid ? window.UnetiChatApi.sid() : ""; },
       onState: function (st) {
         var was = S.state;
         S.state = st;
@@ -275,7 +305,7 @@
         var ios = D.isIOS && D.isIOS();
         note(code === "denied" ? (ios ? "dict.denied_ios" : "dict.denied")
           : code === "service" ? (ios ? "dict.service_ios" : "dict.service") : code === "unsupported" ? "dict.unsupported"
-          : code === "nothing" ? "dict.nothing" : "dict.failed");
+          : code === "nothing" ? (D.nothingKey ? D.nothingKey() : "dict.nothing") : "dict.failed");
       },
       onStream: onStream
     });
@@ -305,7 +335,6 @@
     var base = S.base;
     S.sendAfter = false;
     S.heard = "";
-    clearDraft();
     writeInput(base);
     S.dict.cancel();
     writeInput(base);
@@ -342,8 +371,13 @@
         e.preventDefault(); e.stopPropagation(); sendNow();
       }
     }, true);
-    // A phone that locks or a tab switched away cuts the mic: keep what was heard instead of losing it.
-    document.addEventListener("visibilitychange", function () { if (document.hidden) stop(); });
+    // 2026-11-08: switching tab or app no longer stops the recording (owner: Alt Tab cut it off). It keeps going in
+    // the background; dictate.js picks up whatever the browser cut when the page comes back. Here only the level meter
+    // wakes up again: iOS suspends its AudioContext while the page is away.
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden || S.state !== "listening" || !S.ctx) return;
+      try { if (S.ctx.state !== "running" && S.ctx.resume) S.ctx.resume(); } catch (e) {}
+    });
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

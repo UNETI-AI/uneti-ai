@@ -26,7 +26,7 @@ from typing import Optional
 import httpx
 
 import localefmt
-from messenger_bot import (FEED_FIELD, GRAPH, IG_OBJECT, IG_WEBHOOK_FIELDS, SUBSCRIBED_FIELDS, _explain_error,
+from messenger_bot import (ECHO_FIELD, FEED_FIELD, REFERRAL_FIELD, GRAPH, IG_OBJECT, IG_WEBHOOK_FIELDS, SUBSCRIBED_FIELDS, _explain_error,
                            appsecret_proof, subscribe_page, whoami)
 
 WEBHOOK_PATH = "/messenger/webhook"
@@ -40,6 +40,8 @@ COMMENT_SCOPES = ("pages_read_user_content", "pages_manage_engagement")
 POST_SCOPES = ("pages_manage_posts",)
 # Instagram through the same Page (0.447.0): the linked account, its direct messages and its comments.
 IG_SCOPES = ("instagram_basic", "instagram_manage_messages", "instagram_manage_comments")
+# Post and Page insights (reach, saves, clicks; issue 1439), asked only when the owner ticks it on the login.
+INSIGHTS_SCOPES = ("read_insights",)
 
 
 def _app_token(app_id: str, app_secret: str) -> str:
@@ -154,14 +156,20 @@ async def set_app_webhook(client, app_id: str, app_secret: str, callback_url: st
     """Register (or overwrite) the app's `page` webhook with the fields the bot needs. Meta calls
     `callback_url` with the verify token while this request is open, so UNETI AI must be reachable
     at that address for it to succeed."""
-    params = {"object": "page", "callback_url": callback_url, "fields": SUBSCRIBED_FIELDS + "," + FEED_FIELD,
+    params = {"object": "page", "callback_url": callback_url,
+              "fields": SUBSCRIBED_FIELDS + "," + ECHO_FIELD + "," + REFERRAL_FIELD + "," + FEED_FIELD,
               "include_values": "true", "verify_token": verify_token,
               "access_token": _app_token(app_id, app_secret)}
     d = await _post(client, f"{app_id}/subscriptions", params)
     if not d.get("error") and d.get("success"):
         return {"ok": True, "feed": True}
-    # `feed` (comments) is optional: never lose the message webhook over it.
-    d = await _post(client, f"{app_id}/subscriptions", {**params, "fields": SUBSCRIBED_FIELDS})
+    # `feed` (comments) and `messaging_referrals` (ad clicks) are optional: never lose the message webhook over them.
+    d = await _post(client, f"{app_id}/subscriptions",
+                    {**params, "fields": SUBSCRIBED_FIELDS + "," + ECHO_FIELD + "," + REFERRAL_FIELD})
+    if d.get("error") or not d.get("success"):
+        d = await _post(client, f"{app_id}/subscriptions", {**params, "fields": SUBSCRIBED_FIELDS + "," + ECHO_FIELD})
+    if d.get("error") or not d.get("success"):
+        d = await _post(client, f"{app_id}/subscriptions", {**params, "fields": SUBSCRIBED_FIELDS})
     if d.get("error") or not d.get("success"):
         return {"ok": False, "error": _err(d, "webhook setup failed")}
     return {"ok": True, "feed": False}
@@ -245,6 +253,17 @@ def _date(ts: int) -> str:
         return ""
 
 
+def echoes_item(app_fields) -> dict:
+    """A warning, never a stop: without `message_echoes` the bot still answers, it only never sees what a staff member
+    sends from the Page inbox (a quote, a PDF), so it cannot answer questions about it (2026-11-18)."""
+    has = ECHO_FIELD in (app_fields or [])
+    return _item("webhook_echoes", True if has else None,
+                 ("Bot thấy tin nhân viên gửi từ Trang", "The bot sees what staff send from the Page"), ECHO_FIELD,
+                 ("Bấm Sửa tự động để UNETI AI bật message_echoes, bot mới đọc được file nhân viên gửi cho khách.",
+                  "Click Repair so UNETI AI turns on message_echoes and the bot can read the files staff send customers."),
+                 auto=True)
+
+
 def comments_item(scopes, page_fields) -> dict:
     """Warning row for Page comments: the permissions and the `feed` subscription. Never red, the
     inbox and the bot work without comments."""
@@ -264,6 +283,15 @@ def posts_item(scopes) -> dict:
                  ", ".join(lack),
                  ("Đăng nhập Facebook lại ở thẻ Messenger và đồng ý quyền đăng bài.",
                   "Log in with Facebook again on the Messenger card and accept the posting permission."))
+
+
+def insights_item(scopes) -> dict:
+    """Warning row for reading post and Page insights. Never red: optional, ticked on the login when wanted."""
+    lack = [x for x in INSIGHTS_SCOPES if x not in (scopes or [])]
+    return _item("insights", True if not lack else None, ("Đọc số liệu bài viết", "Reads post insights"),
+                 ", ".join(lack),
+                 ("Đăng nhập Facebook lại ở thẻ Kết nối Meta và tick Đọc số liệu bài viết.",
+                  "Log in with Facebook again on the Meta card and tick Read post insights."))
 
 
 async def run_checks(client, page_id: str, page_token: str, app_secret: str, app_id: str = "",
@@ -325,6 +353,8 @@ async def run_checks(client, page_id: str, page_token: str, app_secret: str, app
                                ", ".join(lack) if lack else ", ".join(WEBHOOK_FIELDS),
                                ("Meta chưa gửi tin sang UNETI AI. Bấm Sửa tự động.", "Meta does not forward messages yet. Click Repair."),
                                auto=True))
+            if wh.get("found") and not lack:
+                items.append(echoes_item(wh.get("fields", [])))
         if is_page:
             ps = await page_subscription(client, page_id, page_token, app_id)
             lack = [f for f in WEBHOOK_FIELDS if f not in ps.get("fields", [])]
@@ -334,6 +364,7 @@ async def run_checks(client, page_id: str, page_token: str, app_secret: str, app
                                ("Bấm Sửa tự động.", "Click Repair."), auto=True))
             items.append(comments_item(info["scopes"], ps.get("fields", []) if ps.get("ok") else []))
     items.append(posts_item(info["scopes"]))
+    items.append(insights_item(info["scopes"]))
     if bot_running is not None:
         items.append(_item("bot", None if not bot_running else True, ("Có bot đang trực", "A bot is answering"), "",
                            ("Vào Chatbot, Bot, tạo hoặc bật bot cho kênh này.",

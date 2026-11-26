@@ -79,7 +79,7 @@ def _tok(chars):
 #     python -c "import tiktoken; print(len(tiktoken.get_encoding('cl100k_base').encode(open('CLAUDE.md', encoding='utf-8').read())))"
 # 0.345.0: lowered to 29,200 after condensing four on-demand sections into pointers to the
 # uneti-builder skill (CLAUDE.md 33,591 -> 28,599 chars, measured 12,361 -> about 10,500 Claude tokens).
-KERNEL_MAX_CHARS = 29_200
+KERNEL_MAX_CHARS = 29_275
 
 _claude_md = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
 check(
