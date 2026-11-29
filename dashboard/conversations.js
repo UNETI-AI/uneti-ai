@@ -77,6 +77,7 @@
   // channel accounts (the channel picker) and tags any/none (the Filter menu). Saved with the rest by UnetiConvFilters.
   var _who = "you", _accs = [], _tagsAny = [], _tagsNone = [], _whoCounts = null;
   var _when = null, _lastBy = "", _pinned = "";   // when the last message came, who wrote it, pinned only (Filter menu)
+  var _network = "";                              // one social network (#1633, Filter menu)
   var _pick = false, _pickQ = "", _fm = false, _fmCat = "time";   // channel picker / Filter menu open, picker search, menu category
   var _wm = false;          // the "who" dropdown of the list is open
   // Info panel: closed until the owner opens it (owner, 2026-10-29: the chat gets the room), and remembered in this browser.
@@ -190,7 +191,8 @@
   // picture and first words, opening the post on Facebook or Instagram. The server keeps it in `metadata.post`.
   function postCardHtml(c) {
     var p = isComment(c) && c.metadata && c.metadata.post;
-    if (!p || !(p.url || p.text || p.image)) return "";
+    if (!p) return adCardHtml(c);
+    if (!(p.url || p.text || p.image)) return "";
     var url = /^https:\/\//.test(String(p.url || "")) ? String(p.url) : "";
     var img = /^https:\/\//.test(String(p.image || "")) ? String(p.image) : "";
     var inner =
@@ -202,12 +204,63 @@
       ? '<a class="ib-post" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(window.t("ht.post_open")) + '">' + inner + '</a>'
       : '<div class="ib-post">' + inner + '</div>';
   }
+  // The ad a customer tapped to open a Messenger chat (2026-11-29, as Pancake shows it): the ad's picture and the words
+  // of its post, so the owner sees what they are asking about. The card opens the post on Facebook; the comment button
+  // lists the comment threads under that same post here in the inbox. The server keeps it in `metadata.ad`.
+  function adCardHtml(c) {
+    var a = !isComment(c) && c.metadata && c.metadata.ad;
+    if (!a || !(a.url || a.text || a.image || a.title)) return "";
+    var url = /^https:\/\//.test(String(a.url || "")) ? String(a.url) : "";
+    var img = /^https:\/\//.test(String(a.image || "")) ? String(a.image) : "";
+    var postId = /^\d+_\d+$/.test(String(a.id || "")) ? String(a.id) : "";
+    var label = window.t("ht.ad_from") + (a.title ? " · " + a.title : "");
+    var main =
+      '<span class="ib-post-img">' + ic("image") + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "") + '</span>' +
+      '<span class="ib-post-t"><small>' + esc(label) + '</small>' +
+        '<span class="ib-post-x">' + esc(a.text || a.title || window.t("ht.ad_open")) + '</span></span>';
+    return '<div class="ib-post ib-ad">' +
+      (url ? '<a class="ib-post-a" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(window.t("ht.ad_open")) + '">' + main + '</a>'
+           : '<span class="ib-post-a">' + main + '</span>') +
+      (postId ? '<button type="button" class="ib-post-go ib-ad-cmt" data-post="' + esc(postId) + '" aria-label="' + esc(window.t("ht.ad_comments")) +
+        '" title="' + esc(window.t("ht.ad_comments")) + '">' + ic("message-circle") + '</button>' : "") +
+      (url ? '<a class="ib-post-go" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(window.t("ht.ad_open")) +
+        '" title="' + esc(window.t("ht.ad_open")) + '">' + ic("external-link") + '</a>' : "") +
+    '</div>';
+  }
+  // The ad card's comment button: the inbox lists the comment threads (and the other chats opened from that ad) under the
+  // post, by its id in the search box, which the owner clears to go back.
+  function showAdComments(postId) {
+    _q = postId; _kind = "comment";
+    var s = _host && _host.querySelector(".ht-search");
+    if (s) s.value = _q;
+    if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) dongThread();
+    onFilterChange();
+  }
   // Only a private direct-message chat has one customer, so only it has a customer profile. The server says which
   // (`profile_chat`, see conversations.is_profile_chat): a group and a comment thread do not.
   function hasProfile(c) { return !!(c && c.profile_chat); }
   // Only Facebook and Instagram comments can be answered privately (Meta's Private Replies); Threads cannot.
   function canPrivate(c) { var k = chatKind(c); return k === "fbc" || k === "igc"; }
-  function isInstagram(c) { var k = chatKind(c); return k === "ig" || k === "igc"; }
+  // #1633: the social network a chat came from (server `conversations.chat_network`), so a channel reaching several
+  // (Messenger: Facebook and Instagram; a Store pack bridging TikTok, LinkedIn...) shows the right logo per chat. A row
+  // without one (an older server, a stand-in object) falls back to Messenger's "ig:" / "igc:" chat ids.
+  var HOME_NETWORK = { messenger: "facebook" };   // a channel's own network: its chats keep the channel's logo
+  function networkOf(c) {
+    var n = String((c && c.network) || "").toLowerCase();
+    if (/^[a-z][a-z0-9_]{0,29}$/.test(n)) return n;
+    var k = chatKind(c);
+    return k === "ig" || k === "igc" ? "instagram" : "";
+  }
+  function homeNetwork(ch) { return HOME_NETWORK[ch] || kenhCua(ch).logo || ch || ""; }
+  // The network to show instead of the channel: set, not the channel's own, and one with a logo.
+  function shownNetwork(c) {
+    var n = networkOf(c);
+    return n && n !== homeNetwork(c && c.channel) && window.Icons && Icons.kenh && Icons.kenh(n) ? n : "";
+  }
+  function networkName(n) {
+    return (window.Icons && Icons.kenhNhan && Icons.kenhNhan(n)) || (n ? n.charAt(0).toUpperCase() + n.slice(1) : "");
+  }
+  function isInstagram(c) { return networkOf(c) === "instagram"; }
   function commentLogo(size, c) {
     var k = chatKind(c);
     return (window.Icons && Icons.kenh) ? Icons.kenh(k === "igc" ? "igcomment" : k === "thc" ? "thcomment" : "fbcomment",
@@ -216,14 +269,15 @@
   // The badge on the avatar: a comment box for a comment thread, the Instagram mark for an Instagram message.
   function badgeOf(c, size) {
     if (isComment(c)) return commentLogo(size, c);
-    if (isInstagram(c)) return (window.Icons && Icons.kenh) ? Icons.kenh("instagram", { size: size }) : "";
-    return logoKenh(c.channel, size);
+    var n = shownNetwork(c);
+    return n ? Icons.kenh(n, { size: size }) : logoKenh(c.channel, size);
   }
   function chipOf(c) {
     var k = chatKind(c);
     if (k === "fbc" || k === "igc" || k === "thc") return '<span class="ht-chip">' + commentLogo("13px", c) + " " +
       esc(window.t(k === "igc" ? "ht.ig_comment" : k === "thc" ? "ht.th_comment" : "ht.fb_comment")) + "</span>";
-    if (k === "ig") return '<span class="ht-chip">' + badgeOf(c, "13px") + " Instagram</span>";
+    var n = shownNetwork(c);
+    if (n) return '<span class="ht-chip">' + badgeOf(c, "13px") + " " + esc(networkName(n)) + "</span>";
     return chipKenh(c.channel);
   }
   function nangLuc(id, khoa) { return !!((kenhCua(id).nang_luc || {})[khoa]); }
@@ -358,6 +412,7 @@
                         (_tkMoiBrain ? "&tat_ca=1" : ""));
       _tk = d.accounts || [];
       if (d.channels) _kenhDS = d.channels;
+      if (window.Icons && Icons.learnChannels) Icons.learnChannels(_kenhDS);
       var vet = JSON.stringify(_tk);
       if (im && vet === _dauVetTK) return false;
       _dauVetTK = vet;
@@ -382,7 +437,7 @@
       _botLoc = _cho.bot_id || ""; _kenhLoc = _cho.channel || "";
       _accs = _cho.account_key ? [_cho.account_key] : [];
       _who = ""; _statusLoc = ""; _typeLoc = ""; _tagsAny = []; _tagsNone = []; _q = "";
-      _when = null; _lastBy = ""; _pinned = ""; _kind = ""; _phone = "";
+      _when = null; _lastBy = ""; _pinned = ""; _kind = ""; _phone = ""; _network = "";
       _cho = null;
       saveFilters();
     } else if (F) {
@@ -390,6 +445,7 @@
       _botLoc = saved.bot; _statusLoc = saved.status; _typeLoc = saved.type; _kenhLoc = saved.channel;
       _who = saved.who; _accs = saved.accs; _tagsAny = saved.tagsAny; _tagsNone = saved.tagsNone;
       _when = saved.when; _lastBy = saved.lastBy; _pinned = saved.pinned; _kind = saved.kind; _phone = saved.phone;
+      _network = saved.network;
     }
     _pick = false; _fm = false; _wm = false;
     body.innerHTML =
@@ -475,7 +531,7 @@
   function filterState() {
     return { bot: _botLoc, status: _statusLoc, type: _typeLoc, channel: _kenhLoc,
              who: _who, accs: _accs, tagsAny: _tagsAny, tagsNone: _tagsNone, when: _when, lastBy: _lastBy, pinned: _pinned,
-             kind: _kind, phone: _phone };
+             kind: _kind, phone: _phone, network: _network };
   }
   function saveFilters() { if (window.UnetiConvFilters) window.UnetiConvFilters.save(filterState()); }
   function onFilterChange() { saveFilters(); paintHead(); tai(); }
@@ -556,6 +612,7 @@
     else if (k === "when") _when = null;
     else if (k === "lastBy") _lastBy = "";
     else if (k === "pinned") _pinned = "";
+    else if (k === "network") _network = "";
   }
 
   // ---- the two popovers: channel picker and Filter menu. One open at a time; they redraw only on the owner's own
@@ -643,6 +700,7 @@
     else if (t.classList.contains("ib-fm-pinned")) _pinned = t.checked ? "1" : "";
     else if (t.name === "ib-time") _when = t.dataset.v ? { preset: t.dataset.v } : null;
     else if (t.name === "ib-last") _lastBy = t.dataset.v;
+    else if (t.name === "ib-net") _network = t.dataset.v;
     else return;
     onFilterChange();
     var sel = t.dataset.tag != null ? 'input[data-tag="' + t.dataset.tag + '"]' : t.name ? 'input[name="' + t.name + '"][data-v="' + t.dataset.v + '"]'
@@ -672,7 +730,7 @@
   // "Clear" in the Filter menu, and the same button on an empty list the filters emptied (`quick`: that one also resets
   // the quick row, which can empty the list as well).
   function clearMenuFilters(quick) {
-    _tagsAny = []; _tagsNone = []; _typeLoc = _botLoc = _statusLoc = _lastBy = _pinned = ""; _when = null;
+    _tagsAny = []; _tagsNone = []; _typeLoc = _botLoc = _statusLoc = _lastBy = _pinned = _network = ""; _when = null;
     if (quick === true) { _kind = ""; _phone = ""; }
     onFilterChange();
   }
@@ -767,6 +825,7 @@
       if (d.quick_counts) _quick = d.quick_counts;
       if (d.tags) _tags = d.tags;
       if (d.channels) _kenhDS = d.channels;
+      if (window.Icons && Icons.learnChannels) Icons.learnChannels(_kenhDS);
       var vet = JSON.stringify([_items, _stats, _facets, _botList, _conDS, _tags, _whoCounts, _quick]);
       if (im && vet === _dauVet) return;
       _dauVet = vet;
@@ -832,7 +891,7 @@
       closeRowMenu(false);
       var coNguon = _tk.some(function (a) { return a.ghi; });
       var loc = !!(_q || _kenhLoc || _botLoc || _accs.length || _statusLoc || _typeLoc || _tagsAny.length || _tagsNone.length ||
-        _when || _lastBy || _pinned || _kind || _phone);
+        _when || _lastBy || _pinned || _network || _kind || _phone);
       // Only the quick "who" filter hides everything (no chat needs you right now): say it kindly, one tap shows them all.
       if (_who && !loc && (_whoCounts ? ["you", "ai", "owner", "log"].some(function (w) { return _whoCounts[w]; }) : coNguon)) {
         box.innerHTML = '<div class="ht-empty">' + ic(_who === "you" ? "circle-check" : "messages-square") +
@@ -1147,6 +1206,7 @@
     if (act === "unblock") return menuUnblock(id);
     if (act === "leave") return menuLeave(id);
     if (act === "delete") return menuDelete(id);
+    if (act === "rename") { closeRowMenu(false); return renameConv(id); }
     runRowAction(id, act);
   }
 
@@ -1269,6 +1329,41 @@
     _dauVet = "";
     veDanhSach();
     tai(true);
+  }
+
+  // Rename (owner, 2026-11-27): the "..." menu and the pencil next to the name in Info. The server renames on the
+  // platform where it can (Zalo, Telegram groups) and always in UNETI AI; a platform refusal comes back as `warning`.
+  async function renameConv(id) {
+    var c = rmItem(id);
+    if (!c) return;
+    var F = window.UnetiConvFilters, E = window.UnetiTextEdit, ten = convName(c);
+    if (!E || !E.open) return;
+    var res = null;
+    var saved = await E.open({
+      title: window.t("ht.rename_t", { ten: ten }), value: c.title || ten, max: 120, placeholder: window.t("ht.rename_ph"),
+      hint: F && F.renameHint ? F.renameHint(c) : "", saveLabel: window.t("ht.rename_save"), singleLine: true,
+      save: async function (text) {
+        try {
+          res = await api("/conversations/" + id + "/rename", { method: "POST", body: fd({ name: text }) });
+          return "";
+        } catch (e) { return e.message || String(e); }
+      }
+    });
+    if (!saved || !res) return;
+    var nc = res.conversation || {};
+    [c, _conv && _conv.id === id ? _conv : null].concat(_items.filter(function (it) { return it.id === id; })).forEach(function (o) {
+      if (!o) return;
+      o.title = nc.title || o.title;
+      if (nc.customer_name != null) o.customer_name = nc.customer_name;
+    });
+    syncOpen(id, c);
+    _vetMeta = "";
+    _dauVet = "";
+    veDanhSach();
+    tai(true);
+    var channelName = c.channel_label || c.channel || "";
+    if (res.warning) alert(res.warning);
+    else if (!res.unchanged) toast(window.t(res.remote ? "ht.renamed_remote" : "ht.renamed", { ten: nc.title || "", kenh: channelName }));
   }
 
   // A chat removed for good (Delete, or leaving its group): out of the list, the open chat and the quick-return cache.
@@ -1639,6 +1734,8 @@
       '<div class="ib-msheet"' + (_msheet && threeModes ? "" : " hidden") + '>' + (_msheet && threeModes && V ? V.modeSheetHtml(c, ic) : "") + '</div>';
     var postImg = box.querySelector(".ib-post-img img");
     if (postImg) postImg.onerror = function () { postImg.remove(); };
+    var adCmt = box.querySelector(".ib-ad-cmt");
+    if (adCmt) adCmt.onclick = function () { showAdComments(adCmt.dataset.post); };
     box.querySelector(".ht-back").onclick = dongThread;
     box.querySelector(".ib-info-btn").onclick = function () { setInfo(!infoOpen()); };
     box.querySelector(".ib-htag-add").onclick = function () { _tagPop = true; _tagEdit = 0; _tagErr = ""; setInfo(true); };
@@ -1997,7 +2094,9 @@
       '<div class="ib-ih">' + ic("user-round") + ' <span>' + esc(t("ib.info")) + '</span>' +
         '<button type="button" class="s-btn-ghost ib-x" aria-label="' + esc(t("common.close")) + '">' + ic("x") + '</button></div>' +
       '<div class="ib-sec"><div class="ib-kh">' + avatarHtml(c, ten) + '<span><b>' + esc(ten) + '</b><small>' + logoKenh(c.channel) + ' ' +
-          esc(accLabel(c) || k.nhan) + '</small></span></div>' +
+          esc(accLabel(c) || k.nhan) + '</small></span>' +
+          '<button type="button" class="s-btn-ghost ib-rename" title="' + esc(t("ht.rm_rename")) + '" aria-label="' + esc(t("ht.rm_rename")) + '">' +
+          ic("pencil") + '</button></div>' +
         // A group has no one customer to call back: the contact line is for private chats (or a group that left one).
         (c.chat_type !== "group" || c.contact ? '<div class="ib-line">' + ic(mail ? "mail" : "phone") + (c.contact ? '<span>' + esc(c.contact) + '</span>'
           : '<span class="ib-muted">' + esc(t("ib.i_no_contact")) + '</span>') + '</div>' : "") +
@@ -2022,6 +2121,8 @@
     };
     var mk = p.querySelector(".ib-make-bot");
     if (mk) mk.onclick = function () { makeBot(c); };
+    var rn = p.querySelector(".ib-rename");
+    if (rn) rn.onclick = function () { renameConv(c.id); };
     p.querySelectorAll(".ib-acts .ht-rm-it").forEach(function (b) {
       b.onclick = function () {
         var act = b.dataset.act;
@@ -2723,10 +2824,12 @@
         (fm ? '<button type="button" class="s-btn-ghost ib-plus" title="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) +
           '" aria-label="' + esc(t(fm === "image" ? "ht.file_add_img" : "ht.file_add")) + '">' + ic("plus") + '</button>' +
           '<input type="file" class="ib-plus-in" hidden multiple' + (fm === "image" ? ' accept="image/*"' : "") + '>' : "") +
-        (laBot && !priv ? '<button type="button" class="s-btn-ghost ib-ask"' + (_aiBusy ? " disabled" : "") + ' title="' + esc(t("ib.ai_reply_t")) +
-          '" aria-label="' + esc(t("ib.ai_reply")) + '">' +
-          (_aiBusy === "ask" ? spin() : ic("sparkles")) + '<span>' + esc(t(_aiBusy === "ask" ? "ib.ai_busy" : "ib.ai_reply")) + '</span></button>' : "") +
-        '<button type="button" class="s-btn ht-send" aria-label="' + esc(t("ht.gui")) + '">' + ic("send") + '<span>' + esc(t("ht.gui")) + '</span></button>' +
+        // Icons only, the name on hover (owner, 2026-11-27: "chỉ cần giữ icon thôi ... hover vào thì hiển thị"), like
+        // the send button of the main chat and of Teams. The aria-label keeps the name for screen readers.
+        (laBot && !priv ? '<button type="button" class="s-btn-ghost ib-ask ib-icon-btn"' + (_aiBusy ? " disabled" : "") + ' title="' +
+          esc(_aiBusy === "ask" ? t("ib.ai_busy") : t("ib.ai_reply") + ": " + t("ib.ai_reply_t")) + '" aria-label="' + esc(t(_aiBusy === "ask" ? "ib.ai_busy" : "ib.ai_reply")) + '">' +
+          (_aiBusy === "ask" ? spin() : ic("sparkles")) + '</button>' : "") +
+        '<button type="button" class="s-btn ht-send ib-icon-btn" title="' + esc(t("ht.gui")) + '" aria-label="' + esc(t("ht.gui")) + '">' + ic("send") + '</button>' +
       '</div></div>' +
     '</div>';
   }
@@ -3072,6 +3175,217 @@
   //
   // `opts.onXong(account)`: gọi khi tài khoản đã tạo xong, để nơi gọi tự làm tiếp (form bot
   // tích sẵn tài khoản vừa nối). Không truyền thì chỉ nạp lại tab Tài khoản bot như cũ.
+  // Declared account form (`TOKEN_FORM` of a channel module, served as `k.token_form`): fields drawn from data, so a
+  // channel with a structured credential (a connection to pick, an account picked from a list, a secret)
+  // needs no code here. The sent fields are joined into ONE JSON object posted as the token. Option lists come only
+  // from /ext/ routes (the server refuses any other URL); a select that depends on other fields POSTs them as a form
+  // body, so a typed key never lands in a URL. `account` set = edit: an untouched form sends no token (no change).
+  // `covered` ({network: channel label}): networks a core channel already answers. A select option on one of them
+  // (`options.network`) is never picked by itself, and picking it shows a warning the owner must tick before saving.
+  function drawTokenForm(host, form, account, onChange, covered) {
+    var dirty = false, gen = {}, self = {};
+    covered = covered || {};
+    host._tokenForm = self;
+    var md = (account && account.meta) || {};
+    function initialOf(f) {
+      if (!account || !f.initial) return "";
+      if (f.initial === "external_id") return account.external_id || "";
+      var v = md[f.initial.slice(5)];
+      return v == null ? "" : String(v);
+    }
+    host.innerHTML = form.fields.map(function (f) {
+      var id = "htF_" + f.key;
+      var o = '<div class="ht-ftk" data-k="' + esc(f.key) + '"><label for="' + id + '">' + esc(f.label) +
+        (f.hint ? ' ' + infoBtn() : "") + '</label>' + (f.hint ? infoBody(esc(f.hint)) : "");
+      if (f.type === "select") {
+        o += '<div class="cb-row"><select id="' + id + '"></select>' + (f.options.from.length
+          ? '<button type="button" class="s-btn-ghost" data-load="' + esc(f.key) + '">' +
+            esc(f.options.button || window.t("ht.form_load")) + '</button>' : "") + '</div>' +
+          '<div class="cb-hint" data-st="' + esc(f.key) + '" role="status"></div>' +
+          (f.options.network ? '<div class="ht-dup" data-dup="' + esc(f.key) + '" role="alert" hidden></div>' : "");
+      } else {
+        var input = '<input id="' + id + '" type="' + (f.type === "password" ? "password" : "text") +
+          '" autocomplete="off" value="' + esc(initialOf(f)) + '">';
+        // `generate`: the value is a secret WE make (e.g. a webhook secret pasted into the provider's settings).
+        o += f.generate ? '<div class="cb-row">' + input +
+          '<button type="button" class="s-btn-ghost" data-gen="' + esc(f.key) + '">' + esc(window.t("ht.form_generate")) + '</button>' +
+          '<button type="button" class="s-btn-ghost" data-copy="' + esc(f.key) + '">' + esc(window.t("ht.form_copy")) + '</button>' +
+          '</div><div class="cb-hint" data-st="' + esc(f.key) + '" role="status"></div>' : input;
+      }
+      return o + '</div>';
+    }).join("");
+    function node(k) { return host.querySelector("#htF_" + k); }
+    function val(k) { var n = node(k); return n ? String(n.value || "").trim() : ""; }
+    function fieldOf(k) { return form.fields.filter(function (f) { return f.key === k; })[0]; }
+    function status(k, m) { var n = host.querySelector('[data-st="' + k + '"]'); if (n) n.textContent = m || ""; }
+    function applyHidden() {
+      form.fields.forEach(function (f) {
+        if (!f.hidden_when) return;
+        var w = host.querySelector('.ht-ftk[data-k="' + f.key + '"]');
+        var hide = !!val(f.hidden_when);
+        if (w) w.hidden = hide;
+        if (hide && node(f.key)) node(f.key).value = "";
+      });
+    }
+    function emptyOption(f) { return '<option value="">' + esc(f.options.empty || window.t("ht.form_choose")) + '</option>'; }
+    function fillLabel(tpl, item) {
+      return String(tpl).replace(/\{([a-z0-9_]+)\}/g, function (_, k) { return item[k] == null ? "" : String(item[k]); });
+    }
+    function itemOf(f) {
+      var sel = node(f.key), opt = sel && sel.options[sel.selectedIndex];
+      return opt && opt.dataset.i != null && sel._items ? sel._items[Number(opt.dataset.i)] : null;
+    }
+    function networkOf(f, item) {
+      return f.options.network && item && item[f.options.network] != null ? String(item[f.options.network]).toLowerCase() : "";
+    }
+    // The duplicate warning under a select whose picked item is on a covered network. The saved pick of an edit is
+    // not asked again (the server lets an unchanged network through).
+    function showDuplicate(f) {
+      var box = host.querySelector('[data-dup="' + f.key + '"]');
+      if (!box) return;
+      var net = networkOf(f, itemOf(f));
+      var keep = account && node(f.key)._restored && val(f.key) === node(f.key)._restored;
+      if (!net || !covered[net] || keep) { box.hidden = true; box.innerHTML = ""; box._net = ""; return; }
+      if (box._net === net) return;
+      box._net = net;
+      var name = net.charAt(0).toUpperCase() + net.slice(1);
+      box.innerHTML = '<div class="ht-dup-title">' + esc(window.t("ht.dup_title", { network: name, channel: covered[net] })) +
+        '</div><div>' + esc(window.t("ht.dup_body")) + '</div>' +
+        '<label class="ht-dup-ack"><input type="checkbox" data-ack="' + esc(f.key) + '"> ' +
+        esc(window.t("ht.dup_ack", { network: name })) + '</label>';
+      box.hidden = false;
+    }
+    async function loadOptions(f, automatic) {
+      var my = gen[f.key] = (gen[f.key] || 0) + 1;
+      var sel = node(f.key), op = f.options;
+      var body = {}, any = false;
+      op.from.forEach(function (k) { var v = val(k); if (v) { body[k] = v; any = true; } });
+      if (op.from.length && !any) { sel.innerHTML = emptyOption(f); status(f.key, ""); return; }
+      status(f.key, window.t("ht.form_loading"));
+      try {
+        var r = op.from.length ? await api(op.url, { method: "POST", body: fd(body) }) : await api(op.url);
+        if (my !== gen[f.key] || host._tokenForm !== self) return;
+        var list = Array.isArray(r[op.list]) ? r[op.list] : [];
+        sel._items = list;
+        sel.innerHTML = emptyOption(f) + list.map(function (it, i) {
+          var net = networkOf(f, it);
+          return '<option value="' + esc(it[op.value]) + '" data-i="' + i + '">' + esc(fillLabel(op.label, it)) +
+            (net && covered[net] ? " · " + esc(window.t("ht.dup_option", { channel: covered[net] })) : "") + '</option>';
+        }).join("");
+        status(f.key, list.length ? "" : window.t("ht.form_empty"));
+        // Edit form: the saved value (`initial`), once, if the list still has it.
+        var saved = initialOf(f);
+        if (saved && !sel._restored && list.some(function (it) { return String(it[op.value]) === saved; })) {
+          sel._restored = saved;
+          sel.value = saved;
+          sel.selectedIndex = Array.prototype.map.call(sel.options, function (x) { return x.value; }).indexOf(saved);
+          applyHidden();
+          changed(f.key);
+        } else if (op.auto_single && list.length === 1 && !account && !dirty && !covered[networkOf(f, list[0])]) {
+          sel.value = String(list[0][op.value]);
+          pick(f);
+        }
+        showDuplicate(f);
+      } catch (e) { if (my === gen[f.key] && host._tokenForm === self) status(f.key, e.message); }
+      if (!automatic) dirty = true;
+    }
+    function pick(f) {
+      var it = itemOf(f);
+      if (it) Object.keys(f.options.fill).forEach(function (k) {
+        var n = node(k); if (n && it[f.options.fill[k]] != null) n.value = String(it[f.options.fill[k]]);
+      });
+      showDuplicate(f);
+      applyHidden();
+      changed(f.key);
+    }
+    // A field changed: reload the selects that depend on a SELECT (typed fields reload with their button).
+    function changed(k) {
+      var f0 = fieldOf(k);
+      form.fields.forEach(function (f) {
+        if (f.type !== "select" || f.options.from.indexOf(k) < 0) return;
+        if (f0 && f0.type === "select") loadOptions(f, true);
+        else { gen[f.key] = (gen[f.key] || 0) + 1; node(f.key).innerHTML = emptyOption(f); showDuplicate(f); }
+      });
+      if (onChange) { try { onChange(k); } catch (e) {} }
+    }
+    form.fields.forEach(function (f) {
+      var n = node(f.key);
+      if (f.type === "select") {
+        n.innerHTML = emptyOption(f);
+        n.onchange = function () { dirty = true; pick(f); };
+        var b = host.querySelector('[data-load="' + f.key + '"]');
+        if (b) b.onclick = function () { loadOptions(f, false); };
+        if (!f.options.from.length) loadOptions(f, true);
+      } else {
+        n.oninput = function () { dirty = true; applyHidden(); changed(f.key); };
+        var bg = f.generate && host.querySelector('[data-gen="' + f.key + '"]');
+        if (bg) bg.onclick = function () {
+          var b = new Uint8Array(32);
+          (window.crypto || globalThis.crypto).getRandomValues(b);
+          n.value = Array.prototype.map.call(b, function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+          n.type = "text";          // shown, so the owner can copy it into the provider's settings
+          status(f.key, window.t("ht.form_generated"));
+          n.oninput();
+        };
+        var bc = f.generate && host.querySelector('[data-copy="' + f.key + '"]');
+        if (bc) bc.onclick = async function () {
+          if (!n.value) { status(f.key, window.t("ht.form_nothing_to_copy")); return; }
+          try { await navigator.clipboard.writeText(n.value); status(f.key, window.t("ht.form_copied")); }
+          catch (e) { n.type = "text"; if (n.select) n.select(); status(f.key, window.t("ht.form_copy_by_hand")); }
+        };
+      }
+    });
+    applyHidden();
+    self.value = val;
+    // The network the owner acknowledged on the duplicate warning ("" = none shown). Throws while it is unticked.
+    self.ackedNetwork = function () {
+      var out = "";
+      form.fields.forEach(function (f) {
+        var box = host.querySelector('[data-dup="' + f.key + '"]');
+        if (!box || box.hidden || !box._net) return;
+        var tick = box.querySelector('[data-ack="' + f.key + '"]');
+        if (!tick || !tick.checked) throw new Error(window.t("ht.dup_need_ack"));
+        out = box._net;
+      });
+      return out;
+    };
+    // The token to post: "" for an untouched edit, otherwise the JSON of the sent fields. Throws on a missing field.
+    self.token = function () {
+      if (account && !dirty) return "";
+      var out = {}, missing = [];
+      form.fields.forEach(function (f) {
+        var v = val(f.key);
+        var needed = f.required || (f.required_unless && !val(f.required_unless));
+        var w = host.querySelector('.ht-ftk[data-k="' + f.key + '"]');
+        if (needed && !v && !(w && w.hidden)) missing.push(f.label);
+        if (f.send && v) out[f.key] = v;
+      });
+      if (missing.length) throw new Error(window.t("ht.form_missing", { fields: missing.join(", ") }));
+      self.ackedNetwork();
+      return JSON.stringify(out);
+    };
+    return self;
+  }
+
+  // {network: label of the core channel answering it}, for the duplicate warning of a declared form.
+  function coveredNetworks() {
+    var out = {};
+    _kenhDS.forEach(function (k) {
+      if (k.pack) return;
+      (k.networks || []).forEach(function (n) { if (!out[n]) out[n] = k.nhan || k.id; });
+    });
+    return out;
+  }
+
+  // Query string of the webhook-info call for a declared form (`webhook_params`: query param -> field key).
+  function webhookQuery(k, f) {
+    var wp = (k.token_form && k.token_form.webhook_params) || {};
+    return Object.keys(wp).map(function (q) {
+      var v = f ? f.value(wp[q]) : "";
+      return v ? "&" + encodeURIComponent(q) + "=" + encodeURIComponent(v) : "";
+    }).join("");
+  }
+
   async function moThemTK(opts) {
     opts = opts || {};
     // Gọi từ tab Chatbot thì sổ kênh có thể chưa nạp: không có nó thì modal hiện ra trống trơn.
@@ -3079,7 +3393,7 @@
     var kenhBot = _kenhDS.filter(function (k) { return k.kind === "bot"; });
     var kenhKhac = _kenhDS.filter(function (k) { return k.kind !== "bot"; });
     var chon = kenhBot.length ? kenhBot[0].id : "";
-    var uname = "", meta = {};
+    var uname = "", meta = {}, tokenForm = null;
     var box = el('<div class="ht-modal"><div class="ht-form">' +
       '<h3>' + esc(window.t("ht.them_tk")) + '</h3>' +
       '<label>' + esc(window.t("ht.lb_loai_kenh")) + '</label>' +
@@ -3098,6 +3412,7 @@
       '<div class="cb-hint ht-card-hint" id="htCardHint" hidden></div>' +
       '<div id="htTokenPart">' +
       '<label id="htTokenLabel"></label>' +
+      '<div id="htFormTK" hidden></div>' +
       '<div class="cb-row" id="htTokenRow"><input id="htToken" type="password" placeholder="' + esc(window.t("cb.ph_token")) + '">' +
         '<button class="s-btn-ghost" id="htCheck" type="button">' + esc(window.t("cb.kiem_tra")) + '</button></div>' +
       '<div class="cb-hint" id="htTokenNote"></div>' +
@@ -3135,7 +3450,15 @@
       if (g) lab.insertAdjacentHTML("beforeend", ' · <a class="ht-guide" href="' + esc(g) + '" target="_blank" rel="noopener">'
         + esc(window.t("ht.huong_dan")) + " ↗</a>");
       // Internal API (0.459.0): UNETI AI generates the key on Save, so there is no token to paste or check.
-      box.querySelector("#htTokenRow").hidden = !!k.khoa_tu_sinh;
+      box.querySelector("#htTokenRow").hidden = !!k.khoa_tu_sinh || !!(k.token_form && k.token_form.fields);
+      // A declared form replaces the token box; the hint under it stays.
+      var fhost = box.querySelector("#htFormTK");
+      fhost.hidden = !(k.token_form && k.token_form.fields);
+      tokenForm = fhost.hidden ? null : drawTokenForm(fhost, k.token_form, null, function (key) {
+        var wp = k.token_form.webhook_params || {};
+        if (Object.keys(wp).some(function (q) { return wp[q] === key; })) hienWebhook(k);
+      }, coveredNetworks());
+      if (!tokenForm) fhost.innerHTML = "";
       if (k.khoa_tu_sinh) lab.textContent = window.t("ht.khoa_lb");
       box.querySelector("#htTokenNote").textContent = (k.lay_token || "") + (k.khoa_tu_sinh ? "" : " " + window.t("cb.token_rieng"));
       // A channel with its own card on the Connections page (Messenger, 0.436.2): connecting there is quicker and a Page
@@ -3170,10 +3493,14 @@
       o.innerHTML = "";
       if (!k.webhook) return;
       try {
-        var r = await api("/channels/webhook-info?channel=" + encodeURIComponent(k.id));
+        var r = await api("/channels/webhook-info?channel=" + encodeURIComponent(k.id) + "&config_only=1" + webhookQuery(k, tokenForm));
         if (chon !== k.id) return;
         o.innerHTML = '<b>' + esc(window.t("ht.wh_url")) + '</b> <code>' + esc(r.webhook_url || "") + '</code>' +
           (r.verify_token ? '<br><b>' + esc(window.t("ht.wh_token")) + '</b> <code>' + esc(r.verify_token) + '</code>' : "") +
+          // Extra lines a channel's webhook_info hook adds (signature header, events to subscribe...).
+          (Array.isArray(r.extra) ? r.extra.map(function (x) {
+            return '<br><b>' + esc(x && x.label) + '</b> <code>' + esc(x && x.value) + '</code>';
+          }).join("") : "") +
           (r.https ? "" : '<br><span class="cb-warn">' + esc(window.t(r.site_verify ? "ht.zo_can_https" : "ht.wh_can_https")) + '</span>') +
           // A warning the server words itself, for a channel whose rule is not "HTTPS only" (WeChat: port 443 or 80).
           (r.warning ? '<br><span class="cb-warn">' + esc(r.warning) + '</span>' : "") +
@@ -3259,7 +3586,11 @@
       } catch (e) { note.innerHTML = '<span class="cb-warn">' + esc(e.message) + '</span>'; }
     };
     box.querySelector(".ht-save").onclick = async function () {
-      var t = box.querySelector("#htToken").value.trim();
+      var t, ack = "";
+      try {
+        t = tokenForm ? tokenForm.token() : box.querySelector("#htToken").value.trim();
+        if (tokenForm) ack = tokenForm.ackedNetwork();
+      } catch (e) { return alert(e.message); }
       var k = kenhCua(chon);
       if (!chon) return alert(window.t("ht.khong_kenh_token"));
       if (!t && !k.khoa_tu_sinh) return alert(window.t("cb.dan_token_kenh", { kenh: k.nhan }) + "\n\n" + (k.lay_token || ""));
@@ -3269,7 +3600,7 @@
           channel: chon, token: t, label: box.querySelector("#htLabel").value.trim(), bot_username: uname,
           // Thêm từ brain nào thì thuộc brain đó: tab này lọc theo brain, tài khoản vừa thêm
           // mà không gắn chủ thì nó lơ lửng ở mọi brain.
-          brain: brain() }) });
+          brain: brain(), dup_ack: ack }) });
         moi = r.account || (r.id ? { id: r.id, channel: chon } : null);
         khoa = r.secret || "";
       } catch (e) { return alert(window.t("ht.loi_doi") + " " + e.message); }
@@ -3341,22 +3672,28 @@
     };
   }
 
+  // Numeric account settings (`account_settings_spec`), shown on the edit form of any channel that declares them.
+  function accountSettingsHtml(k, md) {
+    return (k.cai_dat_tk || []).map(function (f) {
+      var v = md[f.key] != null ? md[f.key] : f.default;
+      return '<label>' + esc(f.nhan) + '</label><input class="ht-cai-dat" type="number" inputmode="numeric" data-k="' +
+        esc(f.key) + '" min="' + esc(f.min) + '" max="' + esc(f.max) + '" value="' + esc(v) + '">';
+    }).join("");
+  }
+
   function moSuaTK(a) {
     var k = kenhCua(a.channel);
     var uname = "";
     var tuSinh = !!k.khoa_tu_sinh;
     var md = a.meta || {};
+    var hasForm = !!(k.token_form && k.token_form.fields);
     // Generated-key channel: no token field, the key's first characters, a Rotate button and the account's limits.
-    var phanKhoa = tuSinh
+    // A channel with a declared form draws it here instead of the token box (filled from the saved account).
+    var phanKhoa = hasForm ? '<div id="htFormTK"></div>' + accountSettingsHtml(k, md) : tuSinh
       ? '<label>' + esc(window.t("ht.khoa_lb")) + '</label>' +
         '<div class="cb-row"><code id="htKhoaDau">' + esc((md.key_prefix || "") + "…") + '</code>' +
           '<button class="s-btn-ghost" id="htXoayKhoa" type="button">' + esc(window.t("ht.khoa_xoay")) + '</button></div>' +
-        '<div class="cb-hint">' + esc(window.t("ht.khoa_tran")) + '</div>' +
-        (k.cai_dat_tk || []).map(function (f) {
-          var v = md[f.key] != null ? md[f.key] : f.default;
-          return '<label>' + esc(f.nhan) + '</label><input class="ht-cai-dat" type="number" inputmode="numeric" data-k="' +
-            esc(f.key) + '" min="' + esc(f.min) + '" max="' + esc(f.max) + '" value="' + esc(v) + '">';
-        }).join("")
+        '<div class="cb-hint">' + esc(window.t("ht.khoa_tran")) + '</div>' + accountSettingsHtml(k, md)
       : '<label>Token ' + esc(k.nhan) + ' ' + esc(window.t("cb.token_de_trong")) + '</label>' +
         '<div class="cb-row"><input id="htToken" type="password" placeholder="' + esc(window.t("cb.ph_token")) + '">' +
           '<button class="s-btn-ghost" id="htCheck" type="button">' + esc(window.t("cb.kiem_tra")) + '</button></div>' +
@@ -3365,7 +3702,7 @@
         (a.channel === "zalo_oa" ? '<div class="cb-hint ht-zo-oauth"><div>' +
           '<button class="s-btn-ghost" id="htZoOauth" type="button">' + esc(window.t("ht.zo_oauth_lai")) + '</button> ' +
           infoBtn() + '</div>' + infoBody(esc(window.t("ht.zo_oauth_lai_hd"))) +
-          '<div id="htZoOauthNote"></div></div>' : "");
+          '<div id="htZoOauthNote"></div></div>' : "") + accountSettingsHtml(k, md);
     var box = el('<div class="ht-modal"><div class="ht-form">' +
       '<h3>' + esc(window.t("ht.sua_tk")) + ' - ' + esc(a.label) + '</h3>' +
       '<label>' + esc(window.t("ht.lb_nhan_tk")) + '</label>' +
@@ -3386,6 +3723,7 @@
         '<button class="s-btn ht-save" type="button">' + esc(window.t("common.save")) + '</button>' +
       '</div></div></div>');
     document.body.appendChild(box);
+    var tokenForm = hasForm ? drawTokenForm(box.querySelector("#htFormTK"), k.token_form, a, null, coveredNetworks()) : null;
     var dong = function () { if (box.parentNode) box.parentNode.removeChild(box); };
     box.onmousedown = function (e) { if (e.target === box) dong(); };
     box.querySelector(".ht-close").onclick = dong;
@@ -3430,7 +3768,8 @@
         var oBr = box.querySelector("#htBrain");
         var oTok = box.querySelector("#htToken");
         var than = { label: box.querySelector("#htLabel").value.trim(),
-                     token: oTok ? oTok.value.trim() : "", bot_username: uname };
+                     token: tokenForm ? tokenForm.token() : (oTok ? oTok.value.trim() : ""), bot_username: uname };
+        if (tokenForm && than.token) than.dup_ack = tokenForm.ackedNetwork();
         if (oBr) than.brain = oBr.value;   // không có ô (kind account) thì KHÔNG gửi = không đụng
         var oCd = box.querySelectorAll(".ht-cai-dat");
         if (oCd.length) {

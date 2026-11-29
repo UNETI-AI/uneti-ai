@@ -490,8 +490,13 @@ class TeamRunner:
                  learning: Any = None, contrib_reader: Any = None, docs_block: Any = None, approvals: Any = None,
                  acceptance: Any = None, check_command: Optional[Callable] = None,
                  brain_root: Optional[Callable] = None, work_dir: Optional[Callable] = None,
-                 job_done: Optional[Callable] = None, skill_block: Optional[Callable] = None):
+                 job_done: Optional[Callable] = None, skill_block: Optional[Callable] = None,
+                 recall_block: Optional[Callable] = None):
         self.teams = teams
+        # 2026-11-27: `recall_block(brain_id, agent_key, query) -> str`, the passages of the member's own long-term
+        # memory that match this turn (agent_recall.py). A large memory is no longer preloaded whole, and a text-only
+        # turn cannot search it itself, so the host puts what matches in the prompt. None: no recall block.
+        self.recall_block = recall_block
         # 0.449.0: `job_done(team, task)` runs once a job is marked done (GitHub repos of the team chat get pushed there).
         # Called on the loop, never raises into the runner. None: nothing happens after a job.
         self.job_done = job_done
@@ -2822,6 +2827,7 @@ class TeamRunner:
                           "\n".join(INTERNAL_GROUP_NOTE)).lstrip(),
                "prompt": (self._context(team, agent_key, role, task, step, authority_pin=pin)
                           + self._skills(team, body, (task or {}).get("title") or "", (task or {}).get("intent") or "")
+                          + self._recall(team, agent_key, body, task)
                           + self._docs(team, tool_turn) + "\n\n" + body),
                "thread": f"teammate:{team_id}:{agent_key}", "task_id": task["id"] if task else None,
                "step_id": step["step_id"] if step else None, "turn_id": turn_id,
@@ -2833,6 +2839,16 @@ class TeamRunner:
                "once_key": once_key(task["id"], step) if tool_turn and step else ""}
         return {"pre": "done", "engine": str(engine or ""), "model": str(model or ""), "fn": fn, "req": req,
                 "tool_key": self._work_key(team) if tool_turn else ""}
+
+    def _recall(self, team: dict, agent_key: str, body: str, task: Optional[dict]) -> str:
+        if self.recall_block is None:
+            return ""
+        query = "\n".join(x for x in (str((task or {}).get("title") or ""), str(body or "")[-2000:]) if x.strip())
+        try:
+            block = str(self.recall_block(team["brain_id"], agent_key, query) or "")
+        except Exception:  # noqa: BLE001 - memory is context; a broken index must not cost the turn
+            return ""
+        return ("\n\n" + block) if block else ""
 
     def _docs(self, team: dict, tools: bool = False) -> str:
         if self.docs_block is None:
@@ -4483,8 +4499,11 @@ class TeamRunner:
         blocked = list(((out.get("gate") or {}).get("blocked")) or [])
         req = (out.get("extra") or {}).get("approval_request")
         text = str(out.get("text") or "")
+        # Issue 1950: a plain read (team_gate.job_wide_read) is marked so its approval holds for the whole job.
         fps = [{"fp": b["fp"], "label": b.get("label") or b.get("name"),
-                "call": self._call_text(b.get("kind") or "hub", b.get("name") or "", b.get("args"))} for b in blocked]
+                "call": self._call_text(b.get("kind") or "hub", b.get("name") or "", b.get("args")),
+                "job_wide": team_gate.job_wide_read(b.get("kind") or "hub", b.get("name") or "", b.get("args"))}
+               for b in blocked]
         if req:
             for a in req.get("actions") or []:
                 tool = a["tool"]
@@ -4501,7 +4520,8 @@ class TeamRunner:
                 fp = team_approval.fingerprint(kind, tool, args)
                 if not any(f["fp"] == fp for f in fps):
                     label = team_gate.native_label(tool, a.get("args") or {}) if kind == "native" else tool
-                    fps.append({"fp": fp, "label": label, "call": self._call_text(kind, tool, args)})
+                    fps.append({"fp": fp, "label": label, "call": self._call_text(kind, tool, args),
+                                "job_wide": team_gate.job_wide_read(kind, tool, args)})
             return {"kind": "action" if fps else "plan", "title": req["title"], "action": req["action"],
                     "scope": req.get("scope", ""), "impact": req.get("impact", ""), "evidence": req.get("evidence", []),
                     "deadline_at": req.get("deadline_at"), "fingerprints": fps[:team_gate.MAX_BLOCKED]}

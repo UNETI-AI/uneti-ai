@@ -8,6 +8,279 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.671.1] - 2026-11-30
+### Improved
+- **Push notifications in the bell are one row:** a name, the state and an on/off switch. Send test and notifying every answer moved into "Filter settings", the "hide the text" option is gone, so the list has more room, above all on a phone.
+- The "Refresh / View changelog" row at the bottom of the bell is gone: refresh is an icon beside the close button, the changelog is at the end of the filter menu.
+
+## [0.671.0] - 2026-11-30
+### Improved
+- **The bell shows one list with a filter button.** The Mine, News and Filter tabs are gone. Notices are grouped by Today, Yesterday and Earlier; press "All" to see only Needs you, Job results, Reminders or News from UNETI AI, each with its unread count.
+- **One column per notice, text across the whole width,** easy to read on a phone. A notice's kind is a small coloured dot: red needs you, green results, blue reminders, purple news from UNETI AI. A notice that needs you has its main button on it, such as "Reply to the customer".
+- **The ⋯ button on each notice** holds the rest: mark as read, "Useful, keep telling me", "No need to tell me this kind" (UNETI AI Core still learns from them), remove. Notices UNETI AI Core kept quiet and the filter settings sit at the end of the filter menu. "Mark all read" reads the kind you are looking at.
+
+## [0.670.0] - 2026-11-29
+### Added
+- **A status line at the top.** The "running in the background" pill moved from above the message box into the empty middle of the top bar, across its whole width, on every page. Press it and the jobs drop down, one per line. A stuck job shows a yellow warning sign and a button to turn on self-driving right there.
+- **A new notice slides over that line for a few seconds,** text only, press to open. Only notices that need you slide down. A result of the chat you have open does not, it is already in the chat. Three or more at once become one line.
+- **Appointment countdown.** From its reminder until it starts, the line shows "K9 team call · 19:30 · in 12 min". A reminder from your own tasks opens that task.
+### Improved
+- **The bell is just an icon** at every screen size, leaving room for the status line. **"Mark all read" reads the open tab only** ("Read all mine" or "Read all news"), and says how many the other tab still has.
+
+## [0.669.0] - 2026-11-29
+### Added
+- **Know before a Facebook connection expires.** The Facebook Pages and Meta Ads connection cards now show the date their sign-in lasts until. Within 7 days the bell rings once and the card shows a Reconnect button, instead of the tools failing out of the blue.
+
+## [0.668.0] - 2026-11-29
+### Added
+- **The Muse card takes extra model names.** Muse Gateway can run models it does not list, such as `muse-wonder-1.0`. Open the Muse card's menu, pick Muse Gateway, type the model names (comma separated) and save: they show up in the model picker right away.
+
+## [0.667.0] - 2026-11-29
+### Improved
+- **Approve a web page read once for the whole job.** In a team that waits for the owner, once the owner approves reading a public web page, later steps of the same job that read that page again do not ask again. The approval card says "read only, approved for the whole job".
+- **Real actions are still approved one at a time.** Sending a message, posting, ordering, editing files or running commands still happens only once, in the step that was approved.
+
+## [0.666.1] - 2026-11-29
+### Improved
+- **ChatGPT waits longer for UNETI AI before giving up.** Each result check waits 45 seconds instead of 25, and ChatGPT is told to keep waiting for about 20 minutes instead of 10, so long tasks are dropped midway less often.
+
+## [0.666.0] - 2026-11-29
+### Added
+- **Each chat records the social network it came from.** A channel reaching several networks (Messenger answers Facebook and Instagram, a Store pack can bridge TikTok, LinkedIn...) now stores the right network on every chat. Older Messenger chats are filled in once on update.
+- **The right logo per network.** A chat shows the logo of its network (Instagram, TikTok, LinkedIn, X, YouTube), not only the channel's.
+- **Filter by network.** The inbox Filter menu gains a Network section with a count per network. It shows only once some chat has a network.
+
+## [0.665.2] - 2026-11-29
+### Fixed
+- **A Zalo bot that lost its sign-in now says "sign in again with the QR code".** The bot card used to show a cut-off error ending in "No", because the real reason came after a long config line and was dropped.
+
+## [0.665.1] - 2026-11-29
+### Fixed
+- **ChatGPT (Codex) sees all of UNETI AI's tools again on Windows.** The Windows install keeps Codex in its own folder, but UNETI AI wrote the connection settings elsewhere, so Codex and team jobs run on Codex had no tools.
+- **Tailscale remote access on macOS no longer says "not signed in" by mistake.** With UNETI AI running in the background, the Tailscale app now reports its real state.
+- **The Facebook Pages connection no longer breaks after a few hours.** When Facebook refuses a long-lived token, UNETI AI says why while you connect instead of quietly keeping a token that lasts 1-2 hours.
+
+## [0.665.0] - 2026-11-29
+### Improved
+- **ChatGPT picks up UNETI AI results that finished after it stopped waiting.** The next time ChatGPT (or any AI connected through UNETI AI Gate) calls any UNETI AI tool, the unread results come along with it, so the owner no longer has to type "check UNETI AI results".
+
+## [0.664.3] - 2026-11-29
+### Fixed
+- **Large brains sync to GitHub again instead of stopping after 30 seconds.** Git steps that walk the whole folder now get up to 15 minutes, so the first sync of a brain with many files finishes. If a step still runs out of time, the error says which one and what to do.
+- **Lighter backups.** Temporary folders (tmp, temp, node_modules, caches) and the `.claude/skills` copy that UNETI AI rebuilds from `skills/` are no longer pushed. An older skill that only lives in `.claude/skills` is still backed up.
+### Improved
+- **A backup that fails twice in a row rings the bell**, once a day, with the last error. The notice marks itself read once a sync succeeds.
+
+## [0.664.2] - 2026-11-29
+### Fixed
+- **Gated teams no longer ask you to approve files UNETI AI wrote itself.** UNETI AI's own brain commits (learning, GitHub sync) and the connection config it writes for Antigravity and Grok no longer count as a member changing a file that runs code. A change by anyone else is still stopped as before.
+- **"Needs you" no longer counts twice.** A team job waiting on you shows only under the member it is really waiting on, not once per member.
+### Improved
+- **A failed acceptance check says more.** The message lists the output files, up to three points that are still missing and the decision you need to make. After an automatic fix round already failed, it suggests sending it back with one line of instruction.
+
+## [0.664.1] - 2026-11-29
+### Fixed
+- **Assistants on Muse use the model they are set to.** Every turn used to be forced to `muse-1`, so an assistant set to `muse-wonder-1.0` could not call tools and team jobs failed with "skipped the required tool".
+- **Muse calls tools more reliably.** When Muse ends its reply with a bare JSON call instead of the agreed block, UNETI AI still reads it, as long as the tool is one it was offered.
+- **The Muse card's model list comes from the gateway**, so any model the gateway publishes can be picked on the Models page.
+
+## [0.664.0] - 2026-11-29
+### Added
+- **A chat opened from a Facebook ad shows the ad in the inbox.** The top of the chat has the picture and words of the ad the customer tapped, as Pancake does. Tap the card to open the post on Facebook, or the comment button to list the comments under that same post in the inbox. WhatsApp gets the card too.
+### Fixed
+- **The bot no longer asks which product a customer means when they came from an ad.** UNETI AI only knew the ad's name in Ads Manager (such as "New engagement ad"); it now reads the ad's post and gives it to every reply in that chat, the inbox's A.I. reply included.
+- **Notifications are no longer turned into tasks in the Mine tab.** Webhooks (a new POS order), customer bots (a new Messenger customer) and background jobs used to "notify" by adding items such as "Handle new order..." to the Mine tab. That tab now only takes tasks you assign in a chat yourself; news goes to the notification bell as usual.
+
+## [0.663.0] - 2026-11-29
+### Improved
+- **The thinking level now defaults to High.** A newly connected model card, the main chat, background work, UNETI AI Core and assistants with no level of their own all think at High, so answers are better from the start.
+- **Old Off levels are raised to High once.** Off was mostly the old default, not your choice. For faster replies pick Off again on the Effort chip, and UNETI AI keeps that choice.
+
+## [0.662.0] - 2026-11-29
+### Added
+- **Pick a provider from a list on the Models page.** The OpenAI Compatible and Claude Compatible cards gain a picker: Kimi Code, GLM Coding Plan, MiniMax, Qwen, xAI, Mistral, Cerebras, NVIDIA, Hugging Face and a few more. Picking one fills the address, so only the API key is left to paste.
+- **A link to get the key sits right under the picker,** opening that provider's console.
+- **The Claude Compatible card suggests that provider's own model names** (Kimi Code, for example) when it lists none, instead of Claude names.
+- **Connecting Facebook now brings Instagram and post numbers too,** with no ticks. UNETI AI reads shares, comments and reactions of Page posts, and likes, comments, saves and shares of Instagram posts. If the Meta app lacks those permissions, click **Messenger only** while logging in.
+
+## [0.661.2] - 2026-11-29
+### Fixed
+- **The Muse card on the Models page is tidy again.** The account name and cookie boxes span the card, and Connect Muse sits on the right, level with the top of the cookie box, like the other model cards. On a phone the button drops below.
+
+## [0.661.1] - 2026-11-28
+### Improved
+- **History and Jobs tabs show a red dot.** History when another chat of the partner has unread replies, Jobs when a job needs you.
+### Fixed
+- **The card shown on hovering an avatar no longer has a stray number under its corner.** The unread count stays on the avatar in the strip.
+
+## [0.661.0] - 2026-11-28
+### Improved
+- **Connect Claude now does two steps in a row.** Step 1 is the full claude.ai sign-in, so the Gmail, Calendar, Drive... added on claude.ai work right away. Step 2 follows on its own to get the long-lived token as the backup; claude.ai is already signed in by then, so it is one click on Authorize.
+- **Skipping step 2 still gets a reminder.** The card shows an amber "No backup token yet" line with a button for the token, and the bell reminds once, so a sign-in running out never stops bots and background work.
+- Mac and Windows keep the old way: the token is the one way in.
+
+## [0.660.0] - 2026-11-28
+### Improved
+- **Per-chat exceptions can no longer be added by mistake.** Nobody is pre-picked any more: press Add a chat, type a name, tap the person. A saved exception is removed only with its X.
+- **Finding a person is easier on a phone.** The result list shows the name, the account and the last message time, in large, easy-to-tap rows.
+- **The Staff contact field is gone from the bot form.** Questions still waiting on the staff contact are deleted with it. When the bot meets a question only a person can answer, the owner's bell still opens the customer's chat as before.
+
+## [0.659.0] - 2026-11-28
+### Added
+- **Chatbots send product photos from the POS or another product tool.** When a customer asks for a picture, the bot looks the product up in a connected tool and sends the photo that tool returns. When no source has one, it says plainly it cannot send a picture right now, without promising one later. A bot sends only image links its own lookup tools or documents gave it, never a link any customer wrote.
+### Fixed
+- **Ticking "Read post insights" on the Meta card no longer ends in an unexplained error.** Facebook shows "Invalid Scopes: read_insights" when the Meta app has not added that permission. Its (i) now gives the exact steps to add it in the Meta app, and UNETI AI points to them under the login button.
+
+## [0.658.7] - 2026-11-28
+### Fixed
+- **End-to-end encrypted Zalo chats no longer show scrambled text.** Only the Zalo app on a device that joined the encryption can read them, so the inbox now says "End-to-end encrypted message: open the Zalo app to read it". The bot no longer answers them or reports a false "someone asked for A.I.". Messages stored earlier are relabelled when UNETI AI starts.
+
+## [0.658.6] - 2026-11-28
+### Improved
+- **The phone header keeps only the menu on the left and the bell on the right.** The "+" is gone; a new conversation is the "New conversation" button in the conversation drawer (Chat and Assistants pages).
+- **The Chat page bar drops its "Shrink" button back to the UNETI AI screen.** The contents button no longer touches the project folder chip.
+- **The Assistants right column fits one row on a phone.** History, Jobs and Settings have icons, a tab not chosen shows only its icon, and the X sits on the same row.
+### Fixed
+- **The Assistants page no longer sticks on "Loading the conversation…" with a send button that does nothing.** A partner list that takes over 16 seconds shows a message with Retry, and Retry asks for a fresh copy instead of waiting behind the stuck one.
+- **The Teams emoji card closes on a tap outside it.** Before, holding a message before the emoji showed left the card frozen on screen.
+- **The pin button in the actions card just says "Pin"** and no longer wraps.
+
+## [0.658.5] - 2026-11-28
+### Improved
+- **Every change is read by Claude before it ships.** A green CI used to be enough to merge; now a Claude review of bugs, security and the project rules must pass too, so fewer bugs reach your machine.
+
+## [0.658.4] - 2026-11-27
+### Fixed
+- **A tidier draft box in Conversations.** When you told UNETI AI how to answer, the draft box repeated your whole instruction in its title, which took almost half a phone screen. The title now only says UNETI AI followed your instruction; hover it to see the instruction.
+
+## [0.658.3] - 2026-11-27
+### Fixed
+- **The bot form shows every connected channel.** Picking channels when creating or editing a chatbot used to list only the open brain's channels, so a Page or bot connected in another brain could not be picked. Every brain now lists every channel; a channel another bot already answers still shows greyed out with that bot and its brain. Ticking another brain's channel into a bot moves the channel to the bot's brain, so that brain's inbox shows the chats the bot answers.
+
+## [0.658.2] - 2026-11-27
+### Fixed
+- **Every brain sees every connected Page.** The Facebook Messenger and Threads card on the Connections page used to list only the accounts of the open brain, so one brain showed some Pages and another brain showed others. Every brain now lists the same Pages, Threads accounts and saved apps. A newly connected Page is still saved under the open brain.
+
+## [0.658.1] - 2026-11-27
+### Fixed
+- **Antigravity no longer loses the question when the context is long.** An assistant with a large memory (tens of KB) on Antigravity used to reply "your request was cut off, please resend it" to a short question, because `agy` cuts the end of the first message, exactly where the question sits. A long first message now also carries the latest question at the top, so the model sees it and answers whatever gets cut.
+
+## [0.658.0] - 2026-11-27
+### Added
+- **Assistant memory is searched as needed.** An assistant with a large memory no longer loads the whole file on every turn. Always loaded: the opening text, the owner rules section, sections named as rules, and sections ending with "(always)", plus a map of what the memory holds. The rest and the attached documents are searched for each message (private chat on every engine, Telegram, CLI, workflow steps, team turns), and the assistant looks up more with the new `uneti_recall` tool. A 3 MB memory still costs about 1,500 characters of prompt and a search takes under 40 ms. A memory under 12,000 characters works exactly as before.
+- **Learning at write time.** Each new memory passage is read once in the background by a cheap model, which adds the questions it answers and other words for its subject, so a question in different words still finds it. Capped per day, switched off with `agent_recall.enrich: false`.
+- **The assistant's Learned tab** shows that its memory is searched as needed, and warns when the always-loaded rules have grown too long and should be merged.
+### Improved
+- **UNETI AI's memory index updates incrementally.** Adding or editing one memory reads only that file instead of rebuilding everything (5,000 memories: from 2.8 s to 0.3 s), and a query typed without diacritics now also matches the Vietnamese letter d with a stroke.
+
+## [0.657.0] - 2026-11-27
+### Added
+- **UNETI AI on Windows restarts itself when the server dies or hangs.** A background task checks UNETI AI every minute and restarts it after three missed answers in a row, so it is back within about 3 minutes.
+- **A deliberate stop is respected.** After `stop-uneti.bat` the watchdog waits until you start UNETI AI again, and it never interrupts an update.
+- **No command to run:** a machine with "Launch UNETI AI at startup" on gets the watchdog after updating, and turning it off removes the watchdog too. Remove it for good with `uneti-watchdog.bat uninstall`.
+
+## [0.656.0] - 2026-11-27
+### Added
+- **UNETI AI reads Facebook Page and post insights** (views, viewers, engagement, follows, clicks) through the Pages connected on the Facebook Messenger card, no separate connection needed. Tick "Read post insights" when connecting the Page.
+- **Supabase at Read only can run SELECT** when the connection is Supabase's official MCP server with `read_only=true`. Writes, several statements at once and functions with side effects stay blocked.
+### Security
+- **A custom MCP connection at Read only can no longer run data-changing tools with unusual names** such as `apply_migration`, `reset_branch`, `pause_project` (they used to be taken for reads).
+
+## [0.655.0] - 2026-11-27
+### Added
+- **Clicking "the bot needs a human" opens that customer's chat** on the Inbox page, so you no longer look for them while they wait.
+- **Every bot has a "Hard question in a private chat: stay quiet and tell me" tick**, Messenger and Zalo OA bots included. Before, only bots with groups could turn it on, and saving the form switched it off again.
+- **Bots wait for the customer to finish, then answer once** on every channel (Messenger, Zalo OA, Telegram, WhatsApp...), as personal Zalo already did. A customer tapping a few quick replies gets one combined answer. Set the seconds on the bot form, 5 by default.
+- **Turn off the "⚙ ... · 12s" tool line** under answers on Telegram, Zalo and all your chat channels, with one tick on the Channels page.
+
+## [0.654.0] - 2026-11-27
+### Added
+- **Rename a chat right in Chatbot.** A "Rename" item in the "..." menu and a pencil next to the name in the Info panel.
+- **Names sync both ways with Zalo.** Renaming a group in UNETI AI renames it on Zalo, renaming a customer sets your Zalo nickname for them. A group name or nickname changed on Zalo comes back to UNETI AI too.
+- **Telegram groups can be renamed from UNETI AI** when the bot is an admin. Other channels (Messenger, Zalo OA, Slack...) allow no rename through their API, so the name changes in UNETI AI only, and still follows when the channel reports a new one.
+### Improved
+- **"UNETI AI draft" and "Send" are icons only,** with their name on hover, for a tidier chat box.
+
+## [0.653.1] - 2026-11-27
+### Fixed
+- **Schedules made by background work no longer show up in an unrelated chat.** Before, when a background flow (for example a POSCake order flow) created a reminder while you were chatting about something else, that chat got "Created schedule · Undo" lines and later the "Reminder" cards too. Now the "Created schedule" line lists only what that chat itself made, and a background job's reminder reports to the inbox and UNETI AI Core instead of whichever chat is open.
+- **A schedule that fired or was paused no longer shows as "Removed schedule".** Only a schedule the chat cancelled gets that line.
+
+## [0.653.0] - 2026-11-27
+### Added
+- **Pack channels show their own logo.** A pack declaring `logo_svg` gets its logo on the Chatbot and Conversations pages. The SVG is sanitized: shapes only, no scripts or outside links.
+- **Account form declared by the pack.** A pack declaring `TOKEN_FORM` (text, password, and select fields loaded from the pack) replaces the plain token box, with Generate and Copy for secrets. Secret fields never go into the webhook URL. The form appears when adding and when editing an account.
+- **Duplicate reply warning.** Messenger already answers Facebook and Instagram. When a pack channel reaches either network again, those options start unselected, picking one shows a clear warning, and saving needs a ticked acknowledgement. The server refuses it too without the acknowledgement. Existing accounts can still be re-saved, but repointing one to another account on a covered network needs the acknowledgement too.
+
+## [0.652.0] - 2026-11-27
+### Improved
+- **Add a Page without pasting the App secret again.** The Facebook Messenger card lists the apps your connected Pages already use. Click one, leave the App secret empty and Log in with Facebook to pick more Pages; UNETI AI reuses the saved App secret. The picker marks Pages already connected and only ticks the new ones, with a hint to click Edit previous settings when Facebook returns only the old Pages.
+
+## [0.651.1] - 2026-11-27
+### Fixed
+- **A partner's unread count matches its chat history.** Opening any one chat of a partner used to clear the count on its card while its other chats kept their red dots, and the Partners dot on the left menu pointed at nothing you could find. The card now counts exactly the chats that still show a dot, the partner on screen included.
+- **Workflows get an unread count too**, and the Partners or Workflows tab shows a red dot when something inside is unread.
+- **Partners with unread replies move to an "Unread" block** right under the pinned ones, never hidden in a folded group or on a later page. When the filter hides an unread row, the filter button shows a red dot.
+- The Partners dot on the left menu no longer lights up for chats of a deleted partner or of the old Coding page.
+
+## [0.651.0] - 2026-11-27
+### Added
+- **Each assistant remembers the thinking level you pick in its chat.** Changing the level in a chat with an assistant also applies to new chats with it and to its chats with no level of their own. A window where you picked a level of its own keeps it. The assistant's background work keeps the level in its settings.
+- **Back to the assistant's settings in one tap.** The "Follow the model and thinking level set on the assistant" row in the model list clears both pins at once.
+
+## [0.650.0] - 2026-11-27
+### Added
+- **A long chat resumed after more than an hour no longer re-reads its whole thread.** The Claude Code and ChatGPT prompt cache lives about an hour. Once it has gone cold and the old thread is at least twice the size of a fresh one seeded from the saved conversation, UNETI AI starts a fresh thread and says so in one line in the chat, saving most of the tokens that would have been written again. A chat kept warm by cache keep-warm keeps its thread.
+- **The Usage page has a "Where Claude tokens go" table.** Counted from every Claude Code request logged on the machine: how many times and how many tokens were lost to a cold cache and to a model switch mid-chat, and the share of tokens in requests with more than 200k of context. Suggestions warn when the cold cache takes 5% or more of input tokens.
+
+## [0.649.0] - 2026-11-27
+### Improved
+- **UNETI AI sees every skill.** The skill list in the prompt used to hold about 20 skills (a 44-skill brain hid 23). The prompt now names every skill, short and fixed, so the prompt cache keeps holding.
+- **Skills are picked by their whole description, no longer cut at 150 characters.** Each turn UNETI AI ranks every skill against what you typed and gives the model the few that fit, with their whole description. Measured on two test sets: the right skill 95-96% of the time, against 23-64% before.
+- **A skill description can be up to 1,024 characters** (the Agent Skills standard), so skills from Anthropic or other stores work as written. The "Description too long" warning on the Skills page only shows past 1,024.
+- **UNETI AI learns how you ask for a skill.** A request the suggestions missed, followed by that skill being used, finds it next time. The model can also search skills by the job through `uneti_use_skill(find=...)`, the tool search and `uneti_code`. Skill description trials (review of skill improvement proposals) now score with the new routing too.
+
+## [0.648.0] - 2026-11-27
+### Added
+- **Each assistant remembers the model you pick in its chat.** Changing the model in a chat with an assistant pins it for chatting with that assistant: new chats and old ones with it run that model. Its background work (reminders, loops, Kanban, team turns, workflows, bots) keeps the model in its settings. The model list has a "Follow the model set on the assistant" row to clear the pin.
+- **A new assistant gets a model that fits its work.** An assistant made in chat, installed from the Store, created on the Partners page or in a team chat and left on "Default" gets one from the first card of your usage order: a strong model for code, data and finance, a balanced one for marketing, sales and customer care, a light one for translation, notes and reminders. Claude picks between Opus, Sonnet and Haiku; ChatGPT, Antigravity and Grok Build pick from your account's own model list. The line under the answer names the model, and you can change it any time.
+
+## [0.647.0] - 2026-11-27
+### Added
+- **Google Workspace card through Google's own servers.** Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat and Contacts go through Google's official MCP servers (generally available on 2026-11-24, the same backend as the Google Workspace CLI), with one sign-in. You sign in inside the dashboard, so it works on a VPS too, without the screen the old card needed. Making the OAuth client takes about 3 minutes with Google's Personal mode page: it enables the APIs, with no consent screen or app verification to do.
+- **Google asks before sensitive actions.** Sending mail outside, sharing, moving to trash: Google stops and asks, UNETI AI shows you the question and Google's preview in the chat, and the action runs only if you agree. UNETI AI never answers for you.
+### Improved
+- **Tidier Connections page:** the "Google" group card that opened a service picker is gone. One Google Workspace card connects in one click; Sheets, Keep and the other Google services are cards of their own like any other.
+- The old Google Workspace card (community workspace-mcp), Google Tasks, and the single Gmail and Google Calendar cards are no longer offered for new connections. Connections already made keep running unchanged.
+### Security
+- **Gmail card: sending real mail now needs Full access.** Google added send, reply, forward, trash and spam tools to its Gmail server. Before this release a Gmail connection at Draft could send real mail, and one at Read-only could mark spam.
+
+## [0.646.1] - 2026-11-27
+### Fixed
+- **UNETI AI runs on Windows with Python 3.15 again.** Since 0.642.3, Windows machines on Python 3.15 died at startup, so the Update button rolled back to the old version. The patch that keeps the port open on Windows now takes Python 3.15's new argument, and on a Python it does not know yet it stands aside so the server still starts.
+- **Machines patched by hand update normally.** If the updater reports a conflict in `server/accept_guard.py`, drop the local change to that file and press Update again.
+### Improved
+- **A failed update says why.** When the new version does not start, the updater reads that start's own log before rolling back, keeps its last lines in update.log and shows the error line on the Update screen, instead of only "the new version failed".
+
+## [0.646.0] - 2026-11-27
+### Added
+- **Meta's Muse has its own card on the Models page.** Open "Connect another provider", pick Muse, name the account, paste its cookie, press Connect Muse. Muse joins the usage order like ChatGPT or Claude, drag it in as a fallback or pick it as the background model.
+- **Several Muse accounts on one card.** One row per account: switch off or on, paste a new cookie when the session ends, remove. Needs Muse Gateway running on your machine or in Docker next to UNETI AI.
+- **Muse can do background work.** Muse cannot call tools by itself, so UNETI AI teaches it to call them in text: read and write brain files and use your connections like every other brain. This is an unofficial route, and accounts used this way may be locked by Muse.
+
+## [0.645.4] - 2026-11-26
+### Fixed
+- **Connectors added on claude.ai (Gmail, Calendar, Drive...) work again while Claude Code runs on the long-lived token.** Claude Code gives a `claude setup-token` token model access only, never claude.ai connectors. Now, when the machine still has a full claude.ai sign-in, UNETI AI runs on it so every connector loads, and keeps the token as the backup: once the sign-in ends, that turn runs again on the token and bots and background work keep going. The Claude Code card on the Models page says whether claude.ai connectors are on or off, with a Turn on claude.ai connectors button for a one-time sign-in.
+- **The ChatGPT browser sign-in asks for the same access as Codex.** It used to leave out ChatGPT apps and connectors, so Codex could not see them. Anyone who signed in this way signs in once more to get them.
+
+## [0.645.3] - 2026-11-26
+### Fixed
+- **NotebookLM no longer signs out after a few hours.** The session you paste is now kept in the connection's own file, readable only by your account, so the cookies Google rotates are saved. Existing connections switch over on their next start, with no need to paste again.
+
+## [0.645.2] - 2026-11-26
+### Fixed
+- **No more console errors after leaving the Tasks page or when the Skills panel is missing.** The Tasks auto-refresh stops cleanly once its page is closed, and the Skills panel exits early when its container is absent.
+
 ## [0.645.1] - 2026-11-26
 ### Fixed
 - **Background jobs that need you now ask you instead of retrying in silence.** A workflow step that keeps failing its check, or a workflow waiting for your approval, becomes a question on the Tasks page and in the bell. Answer it and the job carries on.

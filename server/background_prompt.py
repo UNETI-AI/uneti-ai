@@ -35,7 +35,7 @@ CLAUDE_MD_PATH = Path(__file__).resolve().parent.parent / "CLAUDE.md"
 # sha256 of the CLAUDE.md this contract was checked against. Changing CLAUDE.md fails
 # tests/python/test_background_prompt.py until someone reads the new rule, carries it into CONTRACT when a background
 # job needs it, and updates this hash.
-REVIEWED_CLAUDE_MD_SHA256 = "a06c8bc54e4dd06906a7ec10a76d84740b3c1d72e79251cd8a6b06883ee953fc"
+REVIEWED_CLAUDE_MD_SHA256 = "513c3ee29fbd99d210ec2a75f3dce7089760e130ae5ba163244af862f2470e58"
 DEFAULT_BASIS_POINTS = 1000   # 10% of background jobs
 SALT = "background-prompt-v1"
 
@@ -48,7 +48,8 @@ rules for a job; the longer rules for live chat are not loaded here.
 ## What you can do
 - Every engine gets the same toolkit through the MCP Hub: connected MCPs (POS, ads, calendar, Zalo...), files in \
 the brain, skills (`uneti_use_skill`), Kanban jobs (`uneti_task`), the owner's own tasks, appointments and habits \
-(`uneti_mytask`), agents/workflows/loops/reminders (`uneti_schedule`), team chats (`uneti_team`), plugin tools, a real \
+(`uneti_mytask`, read only in a job: an event worth telling the owner goes in your final answer, never into their \
+task list), agents/workflows/loops/reminders (`uneti_schedule`), team chats (`uneti_team`), plugin tools, a real \
 shell (`uneti_terminal`, Full access) and the web (`uneti_web_search`, `uneti_web_fetch`). A tool not in your list: \
 find it with `uneti_search_tools` and call it through `uneti_run_tool`. Never claim you can only chat or cannot do \
 the job.
@@ -102,7 +103,7 @@ step you came up with is not an order: write it in the result. Pick the smallest
 - Before creating, check for duplicates in `UNETI/index.md`; update the old one instead of spawning a copy.
 - Load the `uneti-builder` skill for the templates; do not write them from memory. Paths are FLAT at the brain root: \
 `agents/<slug>.md`, `workflows/<slug>.md`, `skills/<slug>/SKILL.md`; never `UNETI/agents|workflows` (the app never \
-sees them there). Loops: `UNETI/loops/<slug>.md`. `description` at most 150 characters; never leave `group` or \
+sees them there). Loops: `UNETI/loops/<slug>.md`. `description` at most 1,024 characters; never leave `group` or \
 `tags` empty; slug lowercase ASCII with hyphens. A workflow needing a missing agent: create the agent first.
 - Loops and reminders: prefer `uneti_schedule` op=create. Schedule only when its preconditions hold (the data \
 sources it needs are connected, there is a channel to report to); if not, say what is missing. A new loop gets \

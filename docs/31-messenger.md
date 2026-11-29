@@ -31,9 +31,25 @@ Không cần Graph API Explorer, không cần chép Page ID hay token. Làm lầ
 
 Cùng một lần nối ở thẻ Facebook Messenger, UNETI AI đăng được bài lên Trang: chữ, ảnh, album, video, sửa và xoá bài. Nhắn UNETI AI "đăng bài này lên Fanpage" để đăng ngay, hoặc "8 giờ sáng mỗi ngày đăng một bài" để đặt lịch. Cần quyền `pages_manage_posts` (nút Đăng nhập Facebook tự xin; app phải thêm quyền này trước, xem [hướng dẫn từng bước](31-messenger-tung-buoc.md)). Trang nối trước bản 0.438.0 thì Đăng nhập Facebook lại một lần. Bảng kiểm tra có dòng **Đăng bài lên Trang** báo còn thiếu quyền hay không. Kho cài đặt đã gỡ thẻ Facebook Trang; máy đã cài thẻ đó vẫn dùng như cũ.
 
-## Số liệu bài viết (không bắt buộc)
+## Instagram và số liệu bài viết (mặc định, từ 29/11/2026)
 
-Muốn UNETI AI đọc lượt tiếp cận, lượt lưu, lượt bấm của bài viết và của Trang thì tick **Đọc số liệu bài viết (lượt tiếp cận, lượt lưu)** trên form trước khi bấm Đăng nhập Facebook. Ô này xin thêm quyền `read_insights`; app Meta phải thêm quyền đó trước, nếu chưa thì Facebook từ chối cả lần đăng nhập, nên ô để trống sẵn. Trang đã nối thì bấm **Đổi token**, tick ô này và đăng nhập lại. Bảng kiểm tra có dòng **Đọc số liệu bài viết** báo token Trang đã có quyền chưa.
+Nút **Đăng nhập Facebook** nay xin luôn quyền Instagram và quyền đọc số liệu, không còn ô tick nào. Nối xong, UNETI AI đọc được:
+
+- **Bài Facebook của Trang:** lượt share, số bình luận, số cảm xúc (like, thả tim...). Hỏi UNETI AI "bài nào tuần này nhiều share nhất".
+- **Bài Instagram của Trang:** like, bình luận, **lượt lưu**, lượt share, lượt tiếp cận, lượt xem.
+- **Số liệu Trang:** lượt xem, người xem, tương tác, lượt theo dõi theo ngày, tuần, 28 ngày.
+
+Facebook không cho đọc lượt lưu của bài Trang qua API, nên lượt lưu chỉ có ở bài Instagram.
+
+App Meta phải có sẵn các quyền này, nếu chưa thì Facebook báo `Invalid Scopes` và từ chối cả lần đăng nhập. Cách thêm (một lần), ở developers.facebook.com, app của bạn, mục **Use cases**:
+
+1. Dòng **Manage everything on your Page**, bấm **Customize**, tìm `read_insights` và bấm **Add**.
+2. Thêm trường hợp sử dụng Instagram (**Manage messaging & content on Instagram**), bấm **Customize**, **Add** đủ `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`, `instagram_manage_insights`.
+3. Instagram phải là tài khoản chuyên nghiệp (doanh nghiệp hoặc nhà sáng tạo) đã gắn vào Trang.
+
+Chưa kịp thêm quyền, hoặc không dùng Instagram: lúc đang chờ đăng nhập, bấm **Chỉ Messenger** ngay dưới nút. UNETI AI đăng nhập lại chỉ với quyền của Trang; tin nhắn, bình luận và đăng bài vẫn chạy, chỉ thiếu Instagram và số liệu.
+
+Trang đã nối từ trước thì bấm **Đổi token** và đăng nhập lại một lần. Bảng kiểm tra có dòng **Đọc số liệu bài viết** và dòng Instagram báo token Trang đã đủ quyền chưa.
 
 ## Bình luận Fanpage (từ 0.434.0)
 
@@ -57,7 +73,7 @@ Phần dễ sai nhất khi tự làm là token: dán token người dùng thay v
 4. UNETI AI đổi sang token Trang không hết hạn, khai webhook của app với `messages`, `messaging_postbacks` và `message_echoes` (để bot thấy file nhân viên gửi từ hộp thư Trang), gắn Trang vào app, lưu kênh rồi hiện bảng kiểm tra từng dòng xanh hoặc đỏ kèm cách sửa.
 5. Vào **Chatbot**, **Bot** để tạo bot cho kênh vừa nối (mục 3).
 
-Mỗi Trang đã nối có nút **Kiểm tra**, **Sửa tự động** (khai lại webhook và gắn lại Trang) và **Đổi token**. Bộ não nào cũng gọi được tool `messenger_check` và `messenger_repair` khi bot im lặng. Muốn UNETI AI nhắn khách từ khung chat ("trả lời chị Lan là còn size M"), bộ não dùng `inbox_find` để tìm cuộc chat và `inbox_reply` để gửi, đi đúng Page hoặc Instagram của cuộc đó. `inbox_reply` gửi được cả ảnh, file có sẵn trong brain ("gửi chị Lan bảng giá trong attachments"). Messenger chỉ nhận tin trong 24 giờ kể từ tin cuối của khách. Xác minh doanh nghiệp và nộp duyệt `pages_messaging` (mục 4) vẫn làm trên trang Meta.
+Brain nào cũng thấy đủ các Trang đã nối trên thẻ này. Mỗi Trang đã nối có nút **Kiểm tra**, **Sửa tự động** (khai lại webhook và gắn lại Trang) và **Đổi token**. Bộ não nào cũng gọi được tool `messenger_check` và `messenger_repair` khi bot im lặng. Muốn UNETI AI nhắn khách từ khung chat ("trả lời chị Lan là còn size M"), bộ não dùng `inbox_find` để tìm cuộc chat và `inbox_reply` để gửi, đi đúng Page hoặc Instagram của cuộc đó. `inbox_reply` gửi được cả ảnh, file có sẵn trong brain ("gửi chị Lan bảng giá trong attachments"). Messenger chỉ nhận tin trong 24 giờ kể từ tin cuối của khách. Xác minh doanh nghiệp và nộp duyệt `pages_messaging` (mục 4) vẫn làm trên trang Meta.
 
 Cách làm tay bên dưới vẫn dùng được.
 
