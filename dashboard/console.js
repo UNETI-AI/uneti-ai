@@ -11299,6 +11299,8 @@
     if (ccm) ccm.onclick = () => datChatColThu(false);
     try { if (localStorage.getItem("uneti_chatcol_thu") === "1") document.body.classList.add("chatcol-thu"); } catch (e) {}
     refreshEngineBanner();
+    setTimeout(refreshEngineBanner, 2500);
+    setTimeout(refreshEngineBanner, 8000);
     setInterval(refreshEngineBanner, 90000);
     // Báo "chưa kết nối" mà không đưa được người ta tới chỗ kết nối thì chỉ là than phiền.
     const _eb = document.getElementById("engineBanner");

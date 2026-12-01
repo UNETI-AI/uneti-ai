@@ -94,6 +94,22 @@ I18N_TEXT = {
 # Keys upstream does not have, added to every language; only Vietnamese differs from English.
 I18N_NEW = {"star.support_go": ("Xem cách đóng góp", "See how to contribute")}
 
+# Screen text upstream left wrong or untranslated (found while writing the 0.645.1 handbook). Skipped quietly when a
+# key is gone, so a later upstream change never stops the weekly sync.
+I18N_SOFT = {
+    "vi": {"page.models.sub": "Model chính và nhà cung cấp",
+           # Shown for every provider without a key field (Ollama on this machine), not only Claude Code.
+           "models.no_key_note": "Không cần khóa API",
+           # The wizard pointed to the old `claude auth login`; the Models card now takes a long-lived token.
+           "app.wz_hint_cli_1": "Sau khi vào: mở Models, thẻ Claude Code, bấm Kết nối Claude. Nếu máy báo không tự lấy "
+                                "được token, chạy ",
+           "app.wz_hint_cli_2": " trong PowerShell hoặc Terminal rồi bấm Dán token."},
+    "en": {"models.no_key_note": "No API key needed",
+           "app.wz_hint_cli_1": "Once you are in: open Models, the Claude Code card, and connect Claude. If it cannot get "
+                                "the token by itself, run ",
+           "app.wz_hint_cli_2": " in PowerShell or Terminal, then paste the token."},
+}
+
 # The port. Upstream stops whatever holds 7777 and reads the port only from the process environment, while the server
 # also reads .env. A port is shared with the whole machine (another Javis behind wslrelay, a student's own server), and
 # a person who moves away from a busy port does it in .env. So every launcher reads the port the way the server does,
@@ -391,6 +407,13 @@ SOFT_PATCHES = (
     ("server/phien_am.py", '"javis": "gia vít", "jarvis": "gia vít"', '"uneti": "u nê ti", "jarvis": "gia vít"'),
     ("server/voice_brain.py", "tên bạn (Javis) thành 'David', 'Jarvis', 'Gia \"\n    \"vít';",
      f"tên bạn ({NAME}) thành 'u nê ti', 'Uni tea'\"\n    \";"),
+    # The wizard's Claude hint: the current sign-in is a long-lived token (the text around it is set in I18N_SOFT).
+    ("dashboard/app.js", '"<code>claude auth login --claudeai</code>"', '"<code>claude setup-token</code>"'),
+    # The "no AI connected" strip is drawn once at load, often before the Vietnamese text has loaded, and then only
+    # every 90 seconds, so a new user first sees the raw key cs.eng_nomodel. Draw it again once the text is in.
+    ("dashboard/console.js", "    refreshEngineBanner();\n    setInterval(refreshEngineBanner, 90000);",
+     "    refreshEngineBanner();\n    setTimeout(refreshEngineBanner, 2500);\n    setTimeout(refreshEngineBanner, 8000);\n"
+     "    setInterval(refreshEngineBanner, 90000);"),
     # This prompt is checked to be plain English, so the heard form is written without Vietnamese marks.
     ("server/channel_context.py", '(Javis becomes "\n        "David/Jarvis).', f'({NAME} becomes "\n        "\'u ne ti\').'),
     # The brain folder is "UNETI", while the word "Javis" alone becomes the two-word name.
@@ -578,6 +601,14 @@ def set_i18n():
             pattern = re.compile(r'("' + re.escape(key) + r'":\s*)"(?:[^"\\]|\\.)*"')
             if not pattern.search(text):
                 raise SystemExit(f"Thiếu khóa {key} trong {path.name}: bản gốc đã đổi, cần sửa apply_brand.py")
+            encoded = json.dumps(value, ensure_ascii=False)
+            text = pattern.sub(lambda m, e=encoded: m.group(1) + e, text, count=1)
+        write(path, text)
+    for lang, items in I18N_SOFT.items():
+        path = ROOT / "dashboard" / "i18n" / f"{lang}.json"
+        text = read(path)
+        for key, value in items.items():
+            pattern = re.compile(r'("' + re.escape(key) + r'":\s*)"(?:[^"\\]|\\.)*"')
             encoded = json.dumps(value, ensure_ascii=False)
             text = pattern.sub(lambda m, e=encoded: m.group(1) + e, text, count=1)
         write(path, text)

@@ -5898,7 +5898,7 @@ if (document.getElementById("wzFinish")) {
   const orKey = document.getElementById("wzOrKey");
   const hint = document.getElementById("wzProvHint");
   const HINTS = {
-    "anthropic-cli": () => window.t("app.wz_hint_cli_1") + "<code>claude auth login --claudeai</code>" + window.t("app.wz_hint_cli_2"),
+    "anthropic-cli": () => window.t("app.wz_hint_cli_1") + "<code>claude setup-token</code>" + window.t("app.wz_hint_cli_2"),
     "openai-oauth": () => window.t("app.wz_hint_gpt_1") + "<b>Models</b>" + window.t("app.wz_hint_gpt_2") + "<code>codex login</code>" + window.t("app.wz_hint_gpt_3"),
     "openrouter": () => window.t("app.wz_hint_or_1") + "<a href='https://openrouter.ai/keys' target='_blank' style='color:var(--link-ink)'>openrouter.ai/keys</a>" + window.t("app.wz_hint_or_2"),
   };
