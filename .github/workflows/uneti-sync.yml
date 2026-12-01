@@ -19,7 +19,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Kho blogminhquy/javis-os trả về 404 từ 01/12/2026. Không truy cập được thì bỏ qua lần này kèm thông báo,
+      # không treo chờ mật khẩu, không báo lỗi; kho mở lại thì tự cập nhật như cũ.
+      - name: Kiểm tra kho Javis OS còn truy cập được
+        id: up
+        run: |
+          if GIT_TERMINAL_PROMPT=0 timeout 60 git ls-remote https://github.com/blogminhquy/javis-os.git HEAD >/dev/null 2>&1; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Kho Javis OS không truy cập được, bỏ qua lần cập nhật này."
+            echo "Kho Javis OS (blogminhquy/javis-os) không truy cập được, có thể đã chuyển sang riêng tư. Lần cập nhật này được bỏ qua." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Dựng bản mới và mở yêu cầu duyệt
+        if: steps.up.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
