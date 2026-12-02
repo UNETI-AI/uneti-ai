@@ -164,6 +164,9 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
 - **Icon thay chữ** khi icon đủ nghĩa; không thêm chữ giải thích icon: "icon lửa và số 12 là được" (04/11).
 - **Tới 3 hành động thì hiện thẳng 3 icon,** không gom vào "...". Nhiều hơn thì một nút "..." cho cả hàng; hàng
   trong danh sách hội thoại cũng dùng một nút "..." như app Claude.
+- **Nút hành động trong khung chat chỉ để icon** (27/11, khung chat Chatbot: "nút UNETI AI soạn và nút gửi thì không cần
+  ghi text, chỉ cần giữ icon ... hover vào thì hiển thị"). Tên nằm ở `title` (hiện khi rê chuột) và `aria-label`, mọi
+  cỡ màn hình. Khung chat chính và trang Nhóm vốn đã như vậy.
 - **Số đứng bên phải icon của nó.**
 - **Bộ icon:** Lucide (`dashboard/icons.js`), cộng hai icon riêng của UNETI AI (ngôi sao linh vật, mạng nơ-ron). Biểu tượng
   của UNETI AI là ngôi sao.
@@ -176,6 +179,13 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   không". Mục đã chọn là một dòng KHÔNG bấm được, chỉ nút X ở cuối dòng mới bỏ; mục chưa chọn có dấu cộng, chạm một lần
   là thêm. Không dùng kiểu "chạm cả dòng để bật tắt dấu tích": dấu tích trông như chọn một, và một lần chạm lạc là mất
   mục. Thêm và bỏ là hai yêu cầu riêng, cái này lỗi không được hoàn lại cái kia.
+- **Ô chọn không bao giờ chọn sẵn một người hay một mục** (28/11, Ngoại lệ theo cuộc chat của form bot: "cơ cấu lại
+  ngoại lệ để không chọn nhầm, và khung tìm kiếm cũng phải thiết kế lại để dễ làm việc hơn"). Bỏ kiểu hộp thả xuống
+  luôn hiện sẵn dòng đầu cạnh nút Thêm: nhìn như đã chọn rồi, bấm Thêm là thêm nhầm. Thay bằng nút "+ Thêm ..." mở ô
+  tìm (chữ 16px, có icon kính lúp, nút X đóng, Esc đóng) và danh sách kết quả: mỗi dòng có chữ cái đầu, tên, một dòng
+  phụ (tài khoản khi có nhiều, lần nhắn gần nhất) và dấu cộng; chạm một lần là thêm rồi ô tìm tự đóng, dòng mới hiện ở
+  trên với viền màu nhấn. Ô tìm dùng `type="text"`, không `type="search"`: trình duyệt tự vẽ thêm một dấu X thứ hai.
+  Mẫu ở `chatbots.js`, `drawExcResults`.
 - **Việc bị chặn vì sẽ mất dữ liệu thì hỏi ngay tại dòng đó,** hai nút: giữ lại, hoặc vẫn làm (đỏ, nói rõ mất gì). Không
   để một câu lỗi ở cuối bảng rồi hết đường đi.
 - **Ô tích có hiệu lực ngay,** không bắt bấm Lưu riêng.
@@ -243,6 +253,29 @@ Chủ thử trên iPhone, iPad và app thêm vào màn hình chính, thường g
   và hiệu quả hơn"). Dòng 1 là kết quả kèm con số, dòng 2 là việc chủ cần làm, không có thì để trống; câu trả lời chat
   lấy tên cuộc chat làm dòng 1, không dùng chữ "UNETI AI". Chỉ rung khi chủ phải làm gì, việc đó gấp và chủ chưa biết;
   tin đáng xem mà không gấp vào bản tin gộp; có trần số lần rung mỗi ngày (`server/push_policy.py`).
+- **Dòng trạng thái trên cùng, kiểu điện thoại** (chủ chốt 29/11/2026: "tận dụng thanh trống trên để hiển thị 1 thông
+  báo gần nhất ở đó giống thanh trạng thái của các điện thoại", "tối giản"). Khoảng giữa thanh trên cùng
+  (`#statusLine`, `dashboard/status-line.js`) có ba lớp:
+  - **việc chạy ngầm** dài hết dòng, nền xám nhạt, chỉ chấm xanh là có màu, thời gian chạy ở mép phải; việc kẹt nền
+    vàng với tam giác cảnh báo thay chấm, không gắn nhãn "chưa chạy". Bấm thì danh sách thả xuống, rộng bằng viên (tối
+    đa 760px), mỗi việc một dòng;
+  - **tin mới** trượt xuống phủ kín dòng, chỉ có chữ (không nhãn loại, không nút Mở), 8 giây (điện thoại 6 giây và phủ
+    cả nút menu, chuông), rê chuột thì đứng yên. Chỉ tin cần chủ; kết quả của hội thoại đang mở thì không; từ 3 tin gộp
+    một dòng;
+  - **lịch hẹn sắp tới** đếm ngược từ lúc nhắc tới lúc bắt đầu, việc ngầm lùi thành chip bên phải.
+  Màu chỉ dùng khi cần chủ (vàng kẹt, cam tin mới và lịch hẹn), trạng thái bình thường thì trầm.
+- **Chuông chỉ là biểu tượng ở mọi độ rộng** (chủ chốt 29/11/2026: "bỏ chữ thông báo đi cũng được chỉ cần hiện icon
+  quả chuông"), số chưa đọc nổi ở góc trên.
+- **Chuông: một danh sách, một nút lọc** (chủ chốt 29/11/2026: "gom chung vào và có nút lọc", "fancy, đẹp, đơn giản và dễ
+  hiểu", trên điện thoại "nhìn text được nhiều hơn"; thay luật hai tab và "Đọc tất cả theo tab" cùng ngày). Tin chia theo
+  Hôm nay, Hôm qua, Trước đó. Bốn loại, mỗi loại một chấm màu nhỏ: đỏ cần bạn, xanh lá kết quả, xanh dương nhắc hẹn, tím
+  tin từ UNETI AI (thẻ nền tím nhạt riêng). Mỗi tin MỘT cột: dòng nhỏ (chấm, loại, giờ, chấm cam chưa đọc, nút ⋯), rồi tiêu
+  đề và mô tả, mỗi phần tới hai dòng, chạy hết bề ngang; không ô icon to, không cột giờ bên phải. Việc phụ (đã đọc, có
+  ích, không cần báo, xoá) nằm trong nút ⋯; tin cần bạn có nút chính trên thẻ. Tin UNETI AI Core lọc bớt và cài đặt bộ lọc
+  ở cuối menu lọc. "Đọc hết" đọc đúng loại đang xem. Mẫu ở `dashboard/bell-panel.js`.
+- **Thông báo đẩy trong chuông là một dòng có công tắc** (chủ chốt 30/11/2026: "gọn, ít nút, checkbox được thì loại, chiếm ít
+  diện tích"). Gửi thử và báo mỗi câu trả lời nằm trong "Cài đặt bộ lọc" (tuỳ chọn ẩn nội dung bị bỏ, chỉ còn hiện cho ai đang bật để tắt đi); làm mới là biểu tượng cạnh nút đóng,
+  nhật ký cập nhật ở cuối menu lọc. Đáy chuông không còn hàng nút nào khác.
 - **Tạo động lực:** trang Nhiệm vụ có chuỗi ngày, sao, gợi ý việc khi trống (kiểu trò chơi, 04/11).
 
 ## 9. Trang HTML của gói trong UNETI AI Store
@@ -303,6 +336,8 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
 | Khung chat trên điện thoại | một hàng: +, ô chữ, ghi âm, gửi (21/11) | **hai dòng: ô chữ ở trên, + bên trái và ghi âm, gửi bên phải ở dưới**; máy tính giữ một hàng (22/11) |
 | Chip repo GitHub ở khung chat | trong hàng nút, rồi một dải trên khung, rồi dưới khung bên trái (21/11) | **khay xám dính trên mép khung, cùng thư mục ghim, hiện đủ tên cả trên điện thoại** (22/11) |
 | Bảng chọn repo | chạm cả dòng để bật tắt dấu tích | **dòng đã chọn có nút X, dòng chưa chọn có dấu cộng**; viên dưới khung chat cũng có nút X (21/11) |
+| Viên việc chạy ngầm ở chat chính | viên một dòng trên khung nhập (15/10) | **dòng trạng thái trên cùng, dài hết dòng, mọi trang** (29/11) |
+| Chuông thông báo | hai tab Của tôi, Tin tức và tab Bộ lọc; "Đọc tất cả" đọc cả hai tab (0.204.0), rồi theo tab (29/11) | **một danh sách có nút lọc, "Đọc hết" theo loại đang xem** (29/11) |
 | Việc team chờ bạn trong khung chat | thẻ dài ở đầu khung chat | **viên thuốc một dòng trên khung nhập** như việc nền ở chat chính, tự ẩn khi bạn đã nhắn sau lúc việc dừng (17/11) |
 
 ## 12. Trích lời chủ theo thời gian
@@ -365,3 +400,5 @@ Mọi giải thích nằm sau nút (i), đóng sẵn.
   phù hợp hơn"; thông báo có link dài "bị tràn viền".
 - **22/11:** khung Effort "đang bị lệch"; điện thoại "có đủ không gian để hiển thị để ấn thành 3 nút trên máy tính rồi".
 - **22/11:** "anh muốn đổi lại đưa folder và repo github lên khung trên kiểu như này sẽ dễ nhìn hơn trên điện thoại".
+- **27/11:** nút "UNETI AI soạn" và "Gửi" ở khung chat Chatbot "không cần phải ghi text, chỉ cần giữ icon thôi ... hover vào thì
+  hiển thị cái thông tin chức năng lên là được".

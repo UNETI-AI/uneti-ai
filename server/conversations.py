@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS conversations(
     metadata_json TEXT NOT NULL DEFAULT '{}',
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
+    network TEXT NOT NULL DEFAULT '',
     UNIQUE(channel_account_id, external_chat_id)
 );
 CREATE INDEX IF NOT EXISTS ix_conv_last ON conversations(last_message_at);
@@ -218,10 +219,59 @@ def _nang_cap(db: sqlite3.Connection) -> None:
         # by `ghi_su_kien`; an old store is scanned once here so conversations from before the column count too.
         db.execute("ALTER TABLE conversations ADD COLUMN contact TEXT NOT NULL DEFAULT ''")
         _backfill_contact(db)
+    if "channel_title" not in cot_hoi_thoai:
+        # Two-way names (owner, 2026-11-27): the name the CHANNEL last gave this chat, kept apart from `title`, the name
+        # UNETI AI shows. A rename made in UNETI AI then survives the channel repeating its old name, and a rename made on the
+        # channel (a new name the channel never gave before) still comes through. Seeded with the current title, so an
+        # old store does not take the next message as a rename.
+        db.execute("ALTER TABLE conversations ADD COLUMN channel_title TEXT NOT NULL DEFAULT ''")
+        db.execute("UPDATE conversations SET channel_title=title")
+    if "channel_name" not in cot:
+        # The same for a person: the name their own messages carry, apart from `name` (which the owner may change).
+        db.execute("ALTER TABLE customers ADD COLUMN channel_name TEXT NOT NULL DEFAULT ''")
+        db.execute("UPDATE customers SET channel_name=name")
     if "hidden" not in cot_hoi_thoai:
         # Owner, 2026-10-25 (row menu like Zalo's): "Hide conversation" takes a chat out of the normal inbox list; the
         # "Hidden" filter shows it again. A NEW customer message clears it (`ghi_su_kien`), so a customer is never missed.
         db.execute("ALTER TABLE conversations ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+    if "network" not in cot_hoi_thoai:
+        # #1633: the social network a chat came from, for a channel that reaches several (Messenger: Facebook and
+        # Instagram; a pack bridging many). Empty = the channel's own. Old rows are filled once from the channel.
+        db.execute("ALTER TABLE conversations ADD COLUMN network TEXT NOT NULL DEFAULT ''")
+        _backfill_network(db)
+    db.execute("CREATE INDEX IF NOT EXISTS ix_conv_network ON conversations(network) WHERE network != ''")
+
+
+def _backfill_network(db: sqlite3.Connection) -> None:
+    """Fill `network` on stored chats from each channel's `network_of_chat` hook (see `chat_network`)."""
+    try:
+        rows = db.execute("SELECT c.id, a.channel, c.external_chat_id FROM conversations c"
+                          " JOIN channel_accounts a ON a.id=c.channel_account_id WHERE c.network=''").fetchall()
+    except sqlite3.Error:
+        return
+    for r in rows:
+        net = chat_network(r[1], r[2])
+        if net:
+            db.execute("UPDATE conversations SET network=? WHERE id=?", (net, r[0]))
+
+
+def clean_network(v: Any) -> str:
+    """A network id as stored and filtered on, or ''. The same rule as an account's declared network
+    (`channels.clean_network`), so a chat never carries a network id its account could not declare."""
+    return _channels.clean_network(v)
+
+
+def chat_network(channel: str, external_chat_id: str, given: Any = "") -> str:
+    """The network of one chat: what the event said, else the channel module's `network_of_chat(external_chat_id)`
+    hook (Messenger tells Instagram from Facebook by the chat id), else ''. Never raises."""
+    net = clean_network(given)
+    if net:
+        return net
+    try:
+        hook = getattr(_channels.module(channel), "network_of_chat", None)
+        return clean_network(hook(external_chat_id)) if callable(hook) else ""
+    except Exception:
+        return ""
 
 
 def close() -> None:
@@ -292,6 +342,7 @@ def chuan_hoa(ev: dict) -> dict:
         message_type         text | image | file | audio | video | sticker | reaction | other
         text                 nội dung chữ (hoặc mô tả media)
         external_message_id  id tin phía kênh, dùng chống trùng (tuỳ chọn)
+        network              the social network of the chat (instagram, tiktok...), optional; see `chat_network`
         created_at           epoch giây (mặc định: bây giờ)
         metadata             dict tuỳ ý (đường dẫn file tạm, tên file, ...)
         conversation_metadata  dict merged into the CONVERSATION's metadata (optional; the post a comment
@@ -345,7 +396,15 @@ def chuan_hoa(ev: dict) -> dict:
         "created_at": ts,
         "metadata": meta,
         "conversation_metadata": conv_meta,
+        "network": chat_network(kenh, chat, ev.get("network")),
     }
+
+
+# When a name an event carries replaces the stored one (two-way names, 2026-11-27). Only a name that is neither the
+# one shown (`old`: it may be what UNETI AI itself sent back, e.g. the owner's reply carries the group title it shows) nor
+# the one the channel gave last (`seen`: the channel repeating itself after the owner renamed the chat in UNETI AI). So the
+# last rename wins, wherever it was made. SQL over an upsert's `excluded` row; `v` is the column.
+_NEW_NAME = "(excluded.{v} != '' AND excluded.{v} != {old} AND excluded.{v} != {seen})"
 
 
 def _tai_khoan_id(kenh: str, account_id: str) -> str:
@@ -413,12 +472,15 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                     uid = e["sender_id"] or (e["external_chat_id"] if e["chat_type"] == "private" else "")
                     if uid:
                         db.execute(
-                            "INSERT INTO customers(channel_account_id, external_user_id, name,"
-                            " created_at, updated_at) VALUES(?,?,?,?,?)"
+                            "INSERT INTO customers(channel_account_id, external_user_id, name, channel_name,"
+                            " created_at, updated_at) VALUES(?,?,?,?,?,?)"
                             " ON CONFLICT(channel_account_id, external_user_id) DO UPDATE SET"
                             " updated_at=excluded.updated_at,"
-                            " name=CASE WHEN excluded.name != '' THEN excluded.name ELSE customers.name END",
-                            (tk_id, uid, e["sender_name"], now, now))
+                            f" name=CASE WHEN {_NEW_NAME.format(v='name', old='customers.name', seen='customers.channel_name')}"
+                            " THEN excluded.name ELSE customers.name END,"
+                            f" channel_name=CASE WHEN {_NEW_NAME.format(v='name', old='customers.name', seen='customers.channel_name')}"
+                            " THEN excluded.name ELSE customers.channel_name END",
+                            (tk_id, uid, e["sender_name"], e["sender_name"], now, now))
                         customer_id = db.execute(
                             "SELECT id FROM customers WHERE channel_account_id=? AND external_user_id=?",
                             (tk_id, uid)).fetchone()[0]
@@ -426,17 +488,20 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                 # 3. Hội thoại
                 tieu_de = e["chat_title"] or (e["sender_name"] if e["chat_type"] == "private"
                                                 and e["sender_type"] == "customer" else "")
+                renamed = _NEW_NAME.format(v="title", old="conversations.title", seen="conversations.channel_title")
                 db.execute(
                     "INSERT INTO conversations(channel_account_id, customer_id, bot_id,"
-                    " external_chat_id, chat_type, title, created_at, updated_at)"
-                    " VALUES(?,?,?,?,?,?,?,?)"
+                    " external_chat_id, chat_type, title, channel_title, created_at, updated_at, network)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?)"
                     " ON CONFLICT(channel_account_id, external_chat_id) DO UPDATE SET"
                     " updated_at=excluded.updated_at,"
                     " customer_id=COALESCE(conversations.customer_id, excluded.customer_id),"
                     " bot_id=CASE WHEN excluded.bot_id != '' THEN excluded.bot_id ELSE conversations.bot_id END,"
-                    " title=CASE WHEN excluded.title != '' THEN excluded.title ELSE conversations.title END",
+                    f" title=CASE WHEN {renamed} THEN excluded.title ELSE conversations.title END,"
+                    f" channel_title=CASE WHEN {renamed} THEN excluded.title ELSE conversations.channel_title END,"
+                    " network=CASE WHEN excluded.network != '' THEN excluded.network ELSE conversations.network END",
                     (tk_id, customer_id, e["bot_id"], e["external_chat_id"], e["chat_type"],
-                     tieu_de, now, now))
+                     tieu_de, tieu_de, now, now, e["network"]))
                 conv = db.execute(
                     "SELECT id, unread_count, message_count, metadata_json FROM conversations"
                     " WHERE channel_account_id=? AND external_chat_id=?",
@@ -567,6 +632,78 @@ def _don_sao_luu_cat_nhom() -> int:
         pass
     return n
 
+
+
+def customer_wrote(*needles: str) -> bool:
+    """Any customer message in the inbox, on any channel, holds one of `needles` (forms of one link), in its text or
+    in its metadata (a photo a customer sends keeps its link there: `image_url`, `mediaUrl`, a link card). A dedicated
+    bot never sends a web image a customer wrote or sent (bot_images.py): a history read hands those back as a tool
+    result. Scans the whole table on purpose, since a customer can write in one chat and the bot read it from
+    another; it runs only when a bot is about to send a web image."""
+    forms = [str(n) for n in dict.fromkeys(needles) if n]
+    if not forms:
+        return False
+    cond = " OR ".join("instr(text, ?) > 0 OR instr(metadata_json, ?) > 0" for _ in forms)
+    args = [x for f in forms for x in (f, f)]
+    with _lock:
+        row = _conn().execute(f"SELECT 1 FROM messages WHERE sender_type='customer' AND ({cond}) LIMIT 1",
+                              args).fetchone()
+    return row is not None
+
+
+_E2EE_MARK = "zalo_e2ee_relabel_v1"
+
+
+def relabel_e2ee() -> dict:
+    """ONE-TIME (owner report 28/11/2026): personal Zalo messages stored before `zalo_e2ee` existed hold the raw
+    ciphertext of an end-to-end encrypted chat. Replace it with the same sentence new ones get, in the messages and in
+    the chat list's last line. Only the text changes, so it is safe to run again; the mark keeps it to one scan.
+
+    Returns {"done_before", "messages", "chats"}. Never raises: called at start-up."""
+    out = {"done_before": False, "messages": 0, "chats": 0}
+    try:
+        with _lock:
+            db = _conn()
+            if db.execute("SELECT 1 FROM sync_state WHERE key=?", (_E2EE_MARK,)).fetchone():
+                out["done_before"] = True
+                return out
+            accounts = "SELECT id FROM channel_accounts WHERE channel='zalo_personal'"
+            db.execute("BEGIN IMMEDIATE")      # all or nothing: a half-run must not leave the shared connection mid-transaction
+            try:
+                _relabel_e2ee_rows(db, accounts, out)
+                db.execute("INSERT OR REPLACE INTO sync_state(key, value, updated_at) VALUES(?,?,?)",
+                           (_E2EE_MARK, _json({"messages": out["messages"], "chats": out["chats"]}), _now()))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                out["messages"] = out["chats"] = 0
+                raise
+    except Exception as e:      # noqa: BLE001 - the inbox works without it; the next start tries again
+        print(f"[conversations] relabel_e2ee: {type(e).__name__}: {e}", file=sys.stderr)
+    return out
+
+
+def _relabel_e2ee_rows(db: sqlite3.Connection, accounts: str, out: dict) -> None:
+    """The work of `relabel_e2ee`, inside its transaction."""
+    import zalo_e2ee
+    text = zalo_e2ee.placeholder()
+    rows = db.execute(
+        "SELECT id, text, metadata_json FROM messages WHERE message_type='text' AND length(text) >= ?"
+        " AND instr(text, ' ') = 0 AND conversation_id IN"
+        f" (SELECT id FROM conversations WHERE channel_account_id IN ({accounts}))",
+        (zalo_e2ee.MIN_LEN,)).fetchall()
+    for r in rows:
+        if zalo_e2ee.is_ciphertext(r["text"]):
+            meta = dict(_loads(r["metadata_json"], {}) or {}, e2ee=True)
+            db.execute("UPDATE messages SET text=?, metadata_json=? WHERE id=?", (text, _json(meta), r["id"]))
+            out["messages"] += 1
+    chats = db.execute(f"SELECT id, last_message FROM conversations WHERE channel_account_id IN ({accounts})"
+                       " AND length(last_message) >= ? AND instr(last_message, ' ') = 0",
+                       (zalo_e2ee.MIN_LEN,)).fetchall()
+    for r in chats:
+        if zalo_e2ee.is_ciphertext(r["last_message"]):
+            db.execute("UPDATE conversations SET last_message=? WHERE id=?", (text, r["id"]))
+            out["chats"] += 1
 
 
 def cat_nhom_cu(giu: int = GIU_TIN_NHOM) -> dict:
@@ -897,6 +1034,8 @@ def _conv_public(r: dict) -> dict:
         d["pin_ids"] = [int(p["id"]) for p in _pin_list({"pins": d["metadata"].pop("pins")})]
     d["channel_label"] = (_channels.nhan_giao_dien(d.get("channel") or "")
                           if _channels.spec(d.get("channel") or "") else (d.get("channel") or ""))
+    # How a rename from the inbox reaches the platform: "title", "alias" or "" (UNETI AI only). See `channels.rename_kind`.
+    d["rename_remote"] = _channels.rename_kind(d.get("channel") or "", d.get("chat_type") or "")
     if not d.get("title"):
         if d.get("chat_type") == "group":
             # KHÔNG mượn tên khách: khách gắn với cuộc chat là NGƯỜI NHẮN ĐẦU TIÊN, nên nhóm
@@ -973,6 +1112,7 @@ BOT_KHONG_CO = "-"      # giá trị `bot_id` của bộ lọc để chỉ lấy
 # `cmt:` and Instagram `igc:` on a Page (the messenger channel), and every Threads chat. Everything else, private chats
 # and groups alike, is a message. `is_comment_chat` is the same rule for one row.
 KINDS = ("message", "comment")
+_POST_ID_RE = re.compile(r"\d{5,25}_\d{5,25}")
 _COMMENT_SQL = ("(c.channel_account_id LIKE 'threads:%' OR (c.channel_account_id LIKE 'messenger:%'"
                 " AND (c.external_chat_id LIKE 'cmt:%' OR c.external_chat_id LIKE 'igc:%')))")
 # `contact` holds a phone as `0xxxxxxxxx` or else an email (`find_contact`): a phone is a contact without "@".
@@ -1009,7 +1149,8 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
               hesitant=None, tag: int = 0, has_contact: bool = False, sort: str = "",
               hidden: str = "", account_ids=None, ids=None, tags_any=None, tags_none=None,
               since: float = 0, until: float = 0, last_by: str = "", pinned: bool = False,
-              _light: bool = False, exclude_account_ids=None, kind: str = "", has_phone: bool = False) -> List[dict]:
+              _light: bool = False, exclude_account_ids=None, kind: str = "", has_phone: bool = False,
+              network: str = "") -> List[dict]:
     """Danh sách hội thoại, ĐÃ GHIM rồi tới MỚI NHẤT TRƯỚC, kèm tên khách và kênh.
 
     `q` tìm theo tên khách, tiêu đề, id chat, tin cuối (LIKE, không phân biệt hoa thường).
@@ -1036,7 +1177,7 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
     n = max(1, min(int(limit or 50), MAX_STATE_ROWS if _light else MAX_DANH_SACH))
     o = max(0, int(offset or 0))
     where, args = _base_where(account_ids, ids, tags_any, tags_none, since, until, last_by, pinned,
-                              exclude_account_ids)
+                              exclude_account_ids, network)
     if channel:
         where.append("a.channel=?"); args.append(str(channel))
     if bot_id == BOT_KHONG_CO:
@@ -1075,6 +1216,10 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
         for v in bien_the_sdt(q):
             dk += ["k.phone LIKE ?", "c.external_chat_id LIKE ?"]
             args += [f"%{v}%", f"%{v}%"]
+        if _POST_ID_RE.fullmatch(str(q).strip()):
+            # A Facebook post id (2026-11-29, the ad card's "Comments" button): the comment threads under that post
+            # (`metadata.post.id`) and the chats opened from an ad on it (`metadata.ad.id`).
+            dk.append("c.metadata_json LIKE ?"); args.append(f'%"{str(q).strip()}"%')
         where.append("(" + " OR ".join(dk) + ")")
     cols = ("c.id, c.bot_id, c.chat_type, c.external_chat_id, c.channel_account_id, c.mode, c.last_sender_type,"
             " c.unread_count, c.last_message, c.metadata_json, c.contact, a.channel AS channel" if _light else
@@ -1137,8 +1282,12 @@ def dem_bo_loc(hesitant=None, exclude_account_ids=None) -> dict:
             " SUM(CASE WHEN c.contact!='' THEN 1 ELSE 0 END) AS contact"
             " FROM conversations c WHERE c.hidden=0" + and_x + " GROUP BY c.bot_id", args_nr + args_x).fetchall()
         n_hidden = _conn().execute("SELECT COUNT(*) FROM conversations c WHERE c.hidden=1" + and_x, args_x).fetchone()[0]
+        nets = _conn().execute("SELECT c.network AS network, COUNT(*) AS n FROM conversations c"
+                               " WHERE c.hidden=0 AND c.network!=''" + and_x + " GROUP BY c.network", args_x).fetchall()
     out = {"tong": 0, "bots": {}, "status": {"unread": 0, "need_reply": 0, "human": 0, "hidden": int(n_hidden or 0)},
-           "type": {"group": 0, "private": 0}, "has_contact": 0}
+           "type": {"group": 0, "private": 0}, "has_contact": 0,
+           # #1633: chats per social network (the Filter menu's Network options); a chat without one is not counted.
+           "networks": {str(r["network"]): int(r["n"] or 0) for r in nets}}
     for r in rows:
         tong = int(r["tong"] or 0)
         out["tong"] += tong
@@ -1165,11 +1314,15 @@ def _exclude_accounts_sql(exclude_account_ids) -> tuple:
 
 
 def _base_where(account_ids=None, ids=None, tags_any=None, tags_none=None, since: float = 0, until: float = 0,
-                last_by: str = "", pinned: bool = False, exclude_account_ids=None) -> tuple:
+                last_by: str = "", pinned: bool = False, exclude_account_ids=None, network: str = "") -> tuple:
     """WHERE parts shared by `danh_sach` and `state_rows` for the Chatbot v5 filters: picked accounts, ids, tags
     any/none, the last message between `since` and `until` (timestamps, 0 = open), who sent the last message
-    (customer | ai | human, anything else ignored) and pinned chats only."""
+    (customer | ai | human, anything else ignored), pinned chats only, and one `network` (#1633; a malformed one is
+    ignored like any stale filter value)."""
     where, args = [], []
+    net = clean_network(network)
+    if net:
+        where.append("c.network=?"); args.append(net)
     if since:
         where.append("c.last_message_at>=?"); args.append(float(since))
     if until:
@@ -1207,7 +1360,8 @@ MAX_STATE_ROWS = 5000     # most conversations the "who is handling it" filter l
 def state_rows(channel: str = "", bot_id: str = "", q: str = "", status: str = "", chat_type: str = "",
                hesitant=None, tag: int = 0, has_contact: bool = False, hidden: str = "", account_ids=None,
                tags_any=None, tags_none=None, sort: str = "", since: float = 0, until: float = 0, last_by: str = "",
-               pinned: bool = False, exclude_account_ids=None, kind: str = "", has_phone: bool = False) -> List[dict]:
+               pinned: bool = False, exclude_account_ids=None, kind: str = "", has_phone: bool = False,
+               network: str = "") -> List[dict]:
     """Every conversation matching the inbox filters (newest first, at most MAX_STATE_ROWS), with only the columns the
     "who is handling it" state needs: id, bot_id, chat_type, external_chat_id, channel_account_id, channel, mode,
     last_sender_type, unread_count, last_message, metadata, plus `contact` for the quick row's counts. Same filters as
@@ -1216,7 +1370,7 @@ def state_rows(channel: str = "", bot_id: str = "", q: str = "", status: str = "
                      tag=tag, has_contact=has_contact, hidden=hidden, account_ids=account_ids, tags_any=tags_any,
                      tags_none=tags_none, sort=sort, since=since, until=until, last_by=last_by, pinned=pinned,
                      limit=MAX_STATE_ROWS, _light=True, exclude_account_ids=exclude_account_ids, kind=kind,
-                     has_phone=has_phone)
+                     has_phone=has_phone, network=network)
     return rows
 
 
@@ -1294,13 +1448,122 @@ def set_customer_name(channel: str, account_id: str, external_user_id: str, name
     tk = _tai_khoan_id(channel, account_id)
     with _lock:
         db = _conn()
-        a = db.execute("UPDATE customers SET name=? WHERE channel_account_id=?"
-                       " AND external_user_id=? AND name=''", (name, tk, uid)).rowcount
-        b = db.execute("UPDATE conversations SET title=? WHERE channel_account_id=? AND chat_type='private'"
-                       " AND title='' AND (external_chat_id=? OR customer_id IN (SELECT id FROM customers"
-                       " WHERE channel_account_id=? AND external_user_id=?))", (name, tk, uid, tk, uid)).rowcount
+        a = db.execute("UPDATE customers SET name=?, channel_name=? WHERE channel_account_id=?"
+                       " AND external_user_id=? AND name=''", (name, name, tk, uid)).rowcount
+        b = db.execute("UPDATE conversations SET title=?, channel_title=? WHERE channel_account_id=?"
+                       " AND chat_type='private' AND title='' AND (external_chat_id=? OR customer_id IN"
+                       " (SELECT id FROM customers WHERE channel_account_id=? AND external_user_id=?))",
+                       (name, name, tk, uid, tk, uid)).rowcount
         db.commit()
     return (a + b) > 0
+
+
+def rename_conversation(conversation_id: int, name: str, *, channel_title: Optional[str] = None,
+                        alias: Optional[str] = None) -> bool:
+    """The owner renames a chat in UNETI AI (owner, 2026-11-27: "có nút sửa tên ở trên chatbot của UNETI AI").
+
+    `title` becomes `name`; in a chat with one person (`is_profile_chat`) that person's customer name follows, so the
+    inbox, the Info panel and the bot all use the new name. What the platform was told decides what else is stored:
+      - `channel_title`: the platform now calls the chat this too (a group renamed on Zalo or Telegram), so the next
+        message carrying that name is not taken for a rename made over there;
+      - `alias`: the nickname set on the platform for this person (a Zalo friend alias), see `sync_aliases`.
+    Neither given (a channel with no rename in its API): UNETI AI keeps the name until the platform reports a NEW one.
+    False when there is no such conversation or the name is empty."""
+    new = _s(str(name or "").strip(), MAX_TEN).strip()
+    if not new:
+        return False
+    with _lock:
+        db = _conn()
+        r = db.execute("SELECT customer_id, chat_type, channel_account_id, external_chat_id, metadata_json"
+                       " FROM conversations WHERE id=?", (int(conversation_id),)).fetchone()
+        if r is None:
+            return False
+        meta = _loads(r["metadata_json"], {})
+        if not isinstance(meta, dict):
+            meta = {}
+        if alias is not None:
+            if str(alias).strip():
+                meta["channel_alias"] = _s(str(alias).strip(), MAX_TEN)
+            else:
+                meta.pop("channel_alias", None)
+        seen = None if channel_title is None else _s(str(channel_title).strip(), MAX_TEN)
+        db.execute("UPDATE conversations SET title=?, channel_title=COALESCE(?, channel_title), metadata_json=?,"
+                   " updated_at=? WHERE id=?", (new, seen, _json(meta), _now(), int(conversation_id)))
+        if r["customer_id"] and is_profile_chat(dict(r)):
+            db.execute("UPDATE customers SET name=?, updated_at=? WHERE id=?", (new, _now(), int(r["customer_id"])))
+        db.commit()
+    return True
+
+
+def sync_group_titles(channel: str, account_id: str, titles: Dict[str, str]) -> List[int]:
+    """Group names a channel reported in bulk (the Zalo thread list), for groups renamed on the platform while nobody
+    wrote in them. Same rule as a message (`_NEW_NAME`): only a name that is neither shown nor the one last reported
+    replaces the title. Returns the ids of the conversations renamed."""
+    tk = _tai_khoan_id(channel, account_id)
+    pairs = [(str(k), _s(str(v or "").strip(), MAX_TEN)) for k, v in (titles or {}).items()]
+    pairs = [(k, v) for k, v in pairs if k and v and v != "?"]
+    if not pairs:
+        return []
+    changed: List[int] = []
+    with _lock:
+        db = _conn()
+        for i in range(0, len(pairs), 200):
+            part = dict(pairs[i:i + 200])
+            rows = db.execute(
+                "SELECT id, external_chat_id, title, channel_title FROM conversations WHERE channel_account_id=?"
+                f" AND chat_type='group' AND external_chat_id IN ({','.join('?' * len(part))})",
+                (tk, *part.keys())).fetchall()
+            for row in rows:
+                name = part.get(str(row["external_chat_id"]))
+                if name and name != row["title"] and name != row["channel_title"]:
+                    db.execute("UPDATE conversations SET title=?, channel_title=?, updated_at=? WHERE id=?",
+                               (name, name, _now(), int(row["id"])))
+                    changed.append(int(row["id"]))
+        if changed:
+            db.commit()
+    return changed
+
+
+def sync_aliases(channel: str, account_id: str, aliases: Dict[str, str]) -> List[int]:
+    """Nicknames the owner gave people ON THE PLATFORM (Zalo friend aliases), `{user id: alias}`, the WHOLE list.
+
+    A person's messages keep carrying their own display name, so an alias never arrives with a message: it is read as
+    a list, and each private chat remembers the alias it last applied (`metadata.channel_alias`). A changed alias renames
+    the chat and its customer; a removed one gives back the name the person's messages carry (`channel_title`).
+    An alias equal to what is remembered changes nothing, so a rename made in UNETI AI meanwhile stays. Returns the ids of
+    the conversations renamed."""
+    tk = _tai_khoan_id(channel, account_id)
+    al = {str(k): _s(str(v or "").strip(), MAX_TEN) for k, v in (aliases or {}).items() if str(k or "").strip()}
+    changed: List[int] = []
+    with _lock:
+        db = _conn()
+        rows = db.execute(
+            "SELECT c.id, c.external_chat_id, c.title, c.channel_title, c.metadata_json, c.customer_id,"
+            " k.external_user_id AS uid, k.channel_name AS k_channel FROM conversations c"
+            " LEFT JOIN customers k ON k.id=c.customer_id"
+            " WHERE c.channel_account_id=? AND c.chat_type='private'", (tk,)).fetchall()
+        for row in rows:
+            uid = str(row["uid"] or row["external_chat_id"] or "")
+            meta = _loads(row["metadata_json"], {})
+            if not isinstance(meta, dict):
+                meta = {}
+            old = str(meta.get("channel_alias") or "")
+            new = al.get(uid, "")
+            if new == old:
+                continue
+            if new:
+                meta["channel_alias"] = new
+            else:
+                meta.pop("channel_alias", None)
+            name = new or str(row["channel_title"] or row["k_channel"] or row["title"] or "")
+            db.execute("UPDATE conversations SET title=?, metadata_json=?, updated_at=? WHERE id=?",
+                       (name, _json(meta), _now(), int(row["id"])))
+            if row["customer_id"] and name:
+                db.execute("UPDATE customers SET name=? WHERE id=?", (name, int(row["customer_id"])))
+            changed.append(int(row["id"]))
+        if changed:
+            db.commit()
+    return changed
 
 
 def group_speakers(account_key: str, chat_id: str, limit: int = 300) -> List[dict]:
@@ -1777,6 +2040,28 @@ def set_post_card(conversation_id: int, card: dict) -> bool:
     if not isinstance(card, dict) or not card:
         return False
     return _set_meta_key(conversation_id, "post", card)
+
+
+def set_ad_card(conversation_id: int, card: dict) -> bool:
+    """Keep the ad a customer tapped to open the chat (`metadata.ad`, 2026-11-29). An empty card leaves what is there."""
+    if not isinstance(card, dict) or not card:
+        return False
+    return _set_meta_key(conversation_id, "ad", card)
+
+
+def ad_of_chat(channel: str, account_id: str, external_chat_id: str) -> dict:
+    """The ad card kept on a conversation (`metadata.ad`, see `messenger_bot.ad_card_of`), {} when there is none or the
+    store fails. Read on every bot turn, so it never raises."""
+    try:
+        with _lock:
+            r = _conn().execute(
+                "SELECT metadata_json FROM conversations WHERE channel_account_id=? AND external_chat_id=?",
+                (_tai_khoan_id(channel, account_id), str(external_chat_id))).fetchone()
+        card = _loads(r["metadata_json"], {}).get("ad") if r else None
+        return card if isinstance(card, dict) else {}
+    except Exception as ex:      # noqa: BLE001
+        print(f"[conversations] ad card read failed: {type(ex).__name__}: {ex}", file=sys.stderr)
+        return {}
 
 
 def conversation_id_of(channel: str, account_id: str, external_chat_id: str) -> int:

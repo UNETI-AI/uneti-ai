@@ -155,6 +155,40 @@ def _post_card_due(c: dict, now: Optional[float] = None) -> bool:
     return not isinstance(card, dict) or now - float(card.get("at") or 0) >= messenger_bot.POST_CARD_TTL
 
 
+def _ad_card_due(c: dict, now: Optional[float] = None) -> bool:
+    """A Messenger chat opened from an ad (2026-11-29) whose card is old enough for its picture link to have expired,
+    with a post to read it again from, and that is not being read now nor came back empty within the last hour."""
+    import messenger_bot
+    card = (c.get("metadata") or {}).get("ad")
+    if c.get("channel") != "messenger" or not isinstance(card, dict) or not card.get("id"):
+        return False
+    cid = int(c.get("id") or 0)
+    now = time.time() if now is None else now
+    if not cid or cid in _POST_FILLING or now - _POST_MISSED.get(cid, 0) < POST_RETRY_S:
+        return False
+    return now - float(card.get("at") or 0) >= messenger_bot.POST_CARD_TTL
+
+
+async def _fill_ad_card(c: dict) -> None:
+    """Read the ad's post again and keep the fresh card. The open itself never waits for it."""
+    cid = int(c.get("id") or 0)
+    _POST_FILLING.add(cid)
+    try:
+        import messenger_bot
+        bot = messenger_bot.MessengerBot(channel_accounts.get_token(_tk_goc(c)), "", None, giau_trang_thai=True)
+        card = await bot.ad_card((c.get("metadata") or {}).get("ad") or {})
+        if card:
+            conversations.set_ad_card(cid, card)
+            _POST_MISSED.pop(cid, None)
+        else:
+            _POST_MISSED[cid] = time.time()
+    except Exception as e:      # noqa: BLE001 - a stale card never breaks the inbox
+        _POST_MISSED[cid] = time.time()
+        print(f"[inbox ad card] {type(e).__name__}: {e}", file=sys.stderr)
+    finally:
+        _POST_FILLING.discard(cid)
+
+
 async def _fill_post_card(c: dict) -> None:
     """Read the post a comment thread sits under and keep it on the conversation. Threads recorded before cards existed
     get theirs the first time they are opened; the open itself never waits for it."""
@@ -278,6 +312,41 @@ async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: 
     conversations.clear_draft(c["id"])
     return {"ok": True, "message_id": r.get("message_id"), "tiep_quan": tiep_quan,
             "conversation": conversations.chi_tiet(c["id"])}
+
+
+async def rename_conversation(conv_id: int, name: str) -> dict:
+    """Rename chat `conv_id` in UNETI AI and, where its platform allows it, on the platform too (owner, 2026-11-27: a name
+    changed in UNETI AI goes back to Zalo, and the other way round).
+
+    The platform first (`channels.rename`: a Zalo or Telegram group's name, a Zalo friend's alias). Whatever it answers,
+    UNETI AI keeps the new name: a chat the platform cannot rename (a Messenger customer, a Telegram user) or would not
+    (not a Zalo friend, the bot not a group admin) is still renamed here, and `warning` says why the platform did not
+    follow. `remote` is True when the platform took the name."""
+    c = conversations.chi_tiet(int(conv_id or 0))
+    if not c:
+        return {"ok": False, "code": "not_found", "error": localefmt.chu("không có hội thoại nào id đó", "no conversation with that id")}
+    new = " ".join(str(name or "").split())
+    if not new:
+        return {"ok": False, "code": "empty", "error": localefmt.chu("tên trống", "empty name")}
+    if len(new) > conversations.MAX_TEN:
+        return {"ok": False, "code": "too_long", "error": localefmt.chu(
+            f"tên dài quá {conversations.MAX_TEN} ký tự", f"name longer than {conversations.MAX_TEN} characters")}
+    channel, chat_type = str(c.get("channel") or ""), str(c.get("chat_type") or "private")
+    kind = channels.rename_kind(channel, chat_type)
+    if new == str(c.get("title") or ""):
+        return {"ok": True, "remote": False, "kind": kind, "warning": "", "unchanged": True, "conversation": c}
+    remote, warning = False, ""
+    if kind:
+        remote, err = await channels.rename(channel, _send_account(c), str(c.get("external_chat_id") or ""), new, chat_type)
+        if not remote:
+            warning = localefmt.chu(f"Đã đổi tên trong UNETI AI, nhưng {channels.nhan_giao_dien(channel)} không nhận: {err}",
+                                    f"Renamed in UNETI AI, but {channels.nhan_giao_dien(channel)} refused: {err}")
+    stored = conversations.rename_conversation(
+        int(c["id"]), new, channel_title=new if remote and kind == "title" else None,
+        alias=new if remote and kind == "alias" else None)
+    if not stored:
+        return {"ok": False, "code": "not_found", "error": localefmt.chu("không có hội thoại nào id đó", "no conversation with that id")}
+    return {"ok": True, "remote": remote, "kind": kind, "warning": warning, "conversation": conversations.chi_tiet(int(c["id"]))}
 
 
 async def owner_send_file(conv_id: int, name: str, data: bytes, caption: str = "", sender_name: str = "Bạn",
@@ -439,7 +508,7 @@ def register(app, deps: ConversationsDeps):
                                  sort: str = "", account_ids: str = "", who: str = "", tags_any: str = "",
                                  tags_none: str = "", date_from: str = Query("", alias="from"),
                                  date_to: str = Query("", alias="to"), last_by: str = "", pinned: int = 0,
-                                 brain: str = "", kind: str = "", has_phone: int = 0):
+                                 brain: str = "", kind: str = "", has_phone: int = 0, network: str = ""):
         """Danh sách hội thoại mới nhất trước, kèm vài con số đầu trang (cùng bộ lọc).
 
         0.65.3: thêm `status` (unread | need_reply | human) và `chat_type` (group | private); mỗi hàng có `bot_name`;
@@ -467,13 +536,15 @@ def register(app, deps: ConversationsDeps):
         The quick row (owner, 2026-11-24): `kind` (message | comment, see `conversations._COMMENT_SQL`) and
         `has_phone=1` (the customer left a phone number; `has_contact` still means phone or email). The first page also
         returns `quick_counts` {message, comment, phone}: how many rows each choice would show with every other filter,
-        `who` included, so a number on the row is what tapping it lists."""
+        `who` included, so a number on the row is what tapping it lists.
+        #1633: `network` keeps the chats of one social network (instagram, tiktok...), whatever channel brought them;
+        `facets.networks` counts the chats of each network, for the Filter menu."""
         # The store work runs in a worker thread (owner, 2026-11-07: the Chatbot page loaded slowly): this list is asked
         # every 5 seconds, and done on the event loop it held up every other request of the server while it counted.
         others = channel_accounts.keys_of_other_brains(brain) if str(brain or "").strip() else []
         rows = await run_in_threadpool(_list_rows, channel, bot_id, account_id, q, mode, limit, offset, status, chat_type,
                                        tag, has_contact, sort, account_ids, who, tags_any, tags_none, date_from, date_to,
-                                       last_by, pinned, others, kind, has_phone)
+                                       last_by, pinned, others, kind, has_phone, network)
         items, who_counts, total, hesitant, extra, ctx, quick_counts = rows
         if offset > 0:
             return {"ok": True, "items": items}
@@ -490,7 +561,7 @@ def register(app, deps: ConversationsDeps):
 
     def _list_rows(channel, bot_id, account_id, q, mode, limit, offset, status, chat_type, tag, has_contact, sort,
                    account_ids, who, tags_any, tags_none, date_from, date_to, last_by, pinned, others=(), kind="",
-                   has_phone=0) -> tuple:
+                   has_phone=0, network="") -> tuple:
         """The blocking part of GET /conversations: `(items, who_counts, total, hesitant, extra, ctx, quick_counts)`.
         From the second page on the rows already carry `bot_name` and `need_reply`."""
         hesitant = _hesitant()
@@ -500,7 +571,7 @@ def register(app, deps: ConversationsDeps):
         extra = dict(tag=tag, has_contact=bool(has_contact), sort=sort, hidden=hidden,
                      account_ids=_ids_param(account_ids), tags_any=_ids_param(tags_any), tags_none=_ids_param(tags_none),
                      since=since, until=until, last_by=last_by, pinned=bool(pinned),
-                     exclude_account_ids=list(others or []), kind=kind, has_phone=bool(has_phone))
+                     exclude_account_ids=list(others or []), kind=kind, has_phone=bool(has_phone), network=network)
         ctx = _StateCtx(hesitant)
         who = who if who in inbox_state.WHO else ""
         who_counts, total, quick_counts = None, None, None
@@ -523,7 +594,7 @@ def register(app, deps: ConversationsDeps):
             # inbox: ticking one Page or searching must not make the other Pages' numbers vanish.
             narrowed = bool(channel or bot_id or account_id or q or status or chat_type or tag or has_contact
                             or base["account_ids"] or base["tags_any"] or base["tags_none"] or since or until
-                            or base["last_by"] or pinned)
+                            or base["last_by"] or pinned or base["network"])
             every = ([(r, ctx.of(r)["who"]) for r in conversations.state_rows(
                          hesitant=hesitant, hidden="exclude", exclude_account_ids=base["exclude_account_ids"])]
                      if narrowed else pairs)
@@ -715,6 +786,8 @@ def register(app, deps: ConversationsDeps):
         # Only when the chat is opened (the first page), never on the 5-second poll (`after`) or scrolling up (`before`).
         if not moi and not before and _post_card_due(d):
             asyncio.create_task(_fill_post_card(dict(d)))
+        elif not moi and not before and _ad_card_due(d):
+            asyncio.create_task(_fill_ad_card(dict(d)))
         msgs = conversations.tin_nhan(conv_id, limit=limit, before_id=before, after_id=after)
         d["bot_name"] = _ten_bot(str(d.get("bot_id") or ""))
         bot_id = str(d.get("bot_id") or "")
@@ -889,6 +962,14 @@ def register(app, deps: ConversationsDeps):
             return r
         code = r.get("code")
         return JSONResponse(r, status_code=404 if code == "not_found" else 413 if code == "too_big" else 400)
+
+    @router.post("/conversations/{conv_id}/rename")
+    async def conversations_rename(conv_id: int, name: str = Form(...)):
+        """Rename a chat (owner, 2026-11-27). See `rename_conversation`."""
+        r = await rename_conversation(conv_id, name)
+        if r.get("ok"):
+            return r
+        return JSONResponse(r, status_code=404 if r.get("code") == "not_found" else 400)
 
     @router.post("/conversations/{conv_id}/block")
     async def conversations_block(conv_id: int):

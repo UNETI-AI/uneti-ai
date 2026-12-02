@@ -41,4 +41,9 @@ Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinu
   }
 }
 if (-not $killed) { Write-Host '  (Khong thay server nao dang chay)' }
+# Stopped on purpose: tell uneti-watchdog.ps1 to leave it down. start-uneti.vbs removes this file right
+# after its own stop step, so a restart through start-uneti.vbs never leaves the watchdog silenced.
+$stateDir = $env:UNETI_STATE_DIR
+if (-not $stateDir) { $stateDir = Join-Path $PSScriptRoot "server" }
+try { Set-Content -Path (Join-Path $stateDir "stopped-on-purpose") -Value (Get-Date -Format s) -Encoding ASCII -ErrorAction Stop } catch { }
 exit 0
