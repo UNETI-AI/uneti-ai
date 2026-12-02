@@ -1,8 +1,10 @@
 """Cold metadata/revocation needs no native, SQL context or prompt dependencies."""
 from _paths import ROOT, SERVER  # noqa: F401
 
+import gc
 import importlib.util
 import hashlib
+import sqlite3
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -27,6 +29,14 @@ class ContextRecordTests(unittest.TestCase):
         self.meta = self.f.create()
         self.owner = self.f.f.owner
         self.assets = self.f.f.assets
+        # Hold one connection open for the whole test, as the running app does, then let the garbage collector
+        # close the connections the fixture left open NOW. Otherwise one of those closes can land mid-test and,
+        # as the last connection, checkpoint the WAL: the byte comparison below then fails although the reader
+        # wrote nothing (02/12/2026, after cryptography 51 moved the GC timing).
+        holder = sqlite3.connect(str(self.assets.store.path))
+        self.addCleanup(holder.close)
+        holder.execute("SELECT count(*) FROM sqlite_master").fetchone()  # SQLite attaches on the first query
+        gc.collect()
 
     def test_cold_existing_reader_returns_exact_metadata_without_observers_or_writes(self):
         def files():
