@@ -14,3 +14,8 @@ tests/python/test_voice_transcript_integrity.py
 tests/python/test_info_tip_rule.py
 tests/js/test_hoi_thoai_bo_loc.js
 tests/js/test_inbox_tabs.js
+
+# Quy trình "Claude review" của bản gốc (.github/workflows/review.yml, từ 0.671.1) chấm từng PR bằng khóa Claude của
+# chủ repo. UNETI AI không đặt khóa đó và giữ bộ quy trình GitHub riêng, nên không có tệp này; bài kiểm tra chỉ
+# kiểm công cụ duyệt PR đó, không kiểm ứng dụng.
+tests/python/test_review_pr.py
