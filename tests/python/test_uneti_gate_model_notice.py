@@ -202,8 +202,9 @@ check("Read only still lists both (they only read)", "uneti_chat_models" in sug 
 props = full["uneti_chat_send"]["inputSchema"]["properties"]
 check("uneti_chat_send takes model and effort, effort on UNETI AI's ladder",
       "model" in props and props["effort"].get("enum") == list(engine.REASONING_LEVELS), props.get("effort"))
-check("uneti_chat_send keeps id and message as the only required fields",
-      full["uneti_chat_send"]["inputSchema"]["required"] == ["id", "message"])
+# 2026-11-30: id is optional too; leaving it out opens a new chat (test_uneti_gate_chat.py).
+check("uneti_chat_send keeps message as the only required field",
+      full["uneti_chat_send"]["inputSchema"]["required"] == ["message"])
 check("the tools never show on UNETI AI's own engines", "uneti_chat_models" not in ten_tool("full", None))
 
 txt, loi = goi("uneti_chat_models", {"id": WEB})

@@ -34,6 +34,7 @@ else
   out="${1:?usage: publish-desktop.sh <folder with the two installers> | --plan}"
   exe="$out/UNETI-AI-Setup.exe"
   dmg="$out/UNETI-AI-macOS.dmg"
+  zip="$out/UNETI-AI-macOS.zip"
   for f in "$exe" "$dmg"; do
     [ -f "$f" ] || { echo "missing: $f" >&2; exit 1; }
   done
@@ -88,7 +89,7 @@ fi
 notes="Desktop installers for UNETI AI. They install the newest UNETI AI on first run.
 
 - Windows 10/11: UNETI-AI-Setup.exe (built from ${exe_v})
-- macOS 11+: UNETI-AI-macOS.dmg (built from ${v})
+- macOS 11+: UNETI-AI-macOS.dmg or UNETI-AI-macOS.zip (built from ${v})
 
 Steps: QUICKSTART.md (Tiếng Việt) or QUICKSTART.en.md (English)."
 if [ "$exists" = 0 ]; then
@@ -98,6 +99,7 @@ else
 fi
 
 gh release upload desktop "$dmg" --clobber
+if [ -f "$zip" ]; then gh release upload desktop "$zip" --clobber; fi
 if [ "$replace_exe" = 1 ]; then
   gh release upload desktop "$exe" --clobber
   # Last, and only after the .exe is up: a failed upload must not leave a fingerprint that

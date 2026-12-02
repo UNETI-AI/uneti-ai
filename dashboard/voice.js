@@ -1216,6 +1216,10 @@ class UnetiVoice {
 
   _cleanForTTS(text) {
     return text
+      // 2026-11-30: UNETI AI's hidden blocks (<!-- UNETI_... -->, even half-streamed) and an assistant's marker lines
+      // (UNETI_REACT, UNETI_LESSON) are never read aloud; the server strips them only after the stream.
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
+      .replace(/^[ \t]*`?UNETI_[A-Z_]+:.*$/gm, "")
       .replace(/```[\s\S]*?```/g, " ")        // bỏ code block
       .replace(/\*\*(.+?)\*\*/g, "$1")
       .replace(/\*(.+?)\*/g, "$1")

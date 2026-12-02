@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# UNETI AI.app (the one inside UNETI-AI-macOS.dmg) - what a double-click runs.
+# UNETI AI.app (the one inside UNETI-AI-macOS.zip, or a .dmg built on a Mac) - what a double-click runs.
 #
 # First run (no UNETI AI in ~/UNETI-AI yet): opens Terminal on bootstrap.sh, which checks the Mac,
 # installs what is missing and starts UNETI AI. Terminal on purpose: the first install takes

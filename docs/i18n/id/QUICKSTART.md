@@ -18,7 +18,7 @@ Pasang UNETI AI seperti aplikasi biasa: unduh satu file, buka, lalu Anda punya i
   ```
   Perintah ini mengunduh UNETI AI, menyalin **UNETI AI** ke **Applications**, dan memasangnya langsung di jendela Terminal itu (mungkin meminta Anda membuat akun admin UNETI AI dan kata sandi Mac sekali). Setelah itu, buka UNETI AI dari Launchpad.
 
-  Lebih suka file? Unduh [UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg), buka, seret **UNETI AI** ke **Applications**, lalu buka dari Launchpad. File ini belum ditandatangani dengan Apple Developer ID, jadi macOS memblokir saat pertama dibuka: cara mengizinkannya ada di bagian unduhan yang diblokir di bawah.
+  Lebih suka file? Unduh [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip), buka, seret **UNETI AI** ke **Applications**, lalu buka dari Launchpad. File ini belum ditandatangani dengan Apple Developer ID, jadi macOS memblokir saat pertama dibuka: cara mengizinkannya ada di bagian unduhan yang diblokir di bawah.
 
 Mengklik ikon membuka UNETI AI di jendelanya sendiri (tanpa bilah alamat), UNETI AI berjalan bersama komputer, dan tombol **Update** di aplikasi berfungsi seperti biasa. Data Anda ada di folder `UNETI-AI` dalam folder pengguna; mencopot aplikasi tetap menyimpan folder itu.
 

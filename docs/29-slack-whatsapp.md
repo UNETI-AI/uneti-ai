@@ -90,7 +90,9 @@ Lệnh bot trên Slack bắt đầu bằng `!` thay cho `/`, vì Slack giữ `/`
 
 ## WhatsApp
 
-WhatsApp chỉ chạy qua **WhatsApp Business Cloud API** chính thức của Meta. UNETI AI không đăng nhập WhatsApp cá nhân (làm vậy là vi phạm điều khoản WhatsApp và số rất dễ bị khoá).
+WhatsApp chỉ chạy qua **WhatsApp Business Cloud API** chính thức của Meta. Bản thân UNETI AI không đăng nhập WhatsApp cá nhân (làm vậy là vi phạm điều khoản WhatsApp và số rất dễ bị khoá).
+
+**WhatsApp cá nhân bằng quét QR** (như Zalo cá nhân) có ở gói `uneti.whatsapp` trong Kho, từ UNETI AI 0.681.0. Gói chạy trên thư viện Baileys không chính thức: ai cài thì đọc danh sách cảnh báo trên màn quét QR và tự nhận rủi ro bị khoá số. Hướng dẫn và cảnh báo đầy đủ: [whatsapp-ca-nhan.md](https://github.com/blogminhquy/javis-store/blob/main/huong-dan/whatsapp-ca-nhan.md). Bot trả lời khách số lượng lớn thì vẫn dùng đường chính thức bên dưới.
 
 ### Trước khi bắt đầu
 

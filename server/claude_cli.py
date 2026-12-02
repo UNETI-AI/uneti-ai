@@ -842,6 +842,23 @@ def _ten_goi_dong(goi: str, email: str = "", folder=None, chi_ten_that: bool = F
         return "" if chi_ten_that else goi
 
 
+def _auth_status_json(r) -> dict:
+    """The JSON `claude auth status --json` printed. Raises when it printed none, so the caller reports "unknown",
+    never "signed out": a Claude Code older than 2.1.41 has no `auth` command at all and prints only an error, which
+    the card used to read as signed out forever, however often the owner signed in (owner's report 2026-11-30)."""
+    out = (getattr(r, "stdout", "") or "").strip()
+    i = out.find("{")
+    if i < 0:
+        said = " ".join(((getattr(r, "stderr", "") or "") + " " + out).split())[:200]
+        raise ValueError(localefmt.chu("Claude Code không trả lời lệnh kiểm tra đăng nhập (có thể là bản cũ)",
+                                       "Claude Code did not answer the sign-in check (it may be an old version)")
+                         + (f": {said}" if said else ""))
+    d = json.loads(out[i:])
+    if not isinstance(d, dict):
+        raise ValueError("claude auth status: not a JSON object")
+    return d
+
+
 def auth_status(bo_qua_cache: bool = False):
     """Trạng thái đăng nhập Claude Code: {connected, email, plan, org}.
 
@@ -889,7 +906,7 @@ def auth_status(bo_qua_cache: bool = False):
                            encoding="utf-8", errors="replace",
                            timeout=25 if bo_qua_cache else 8, creationflags=_no_window(),
                            env=({**os.environ, **_env} if _env else None))
-        d = json.loads((r.stdout or "").strip() or "{}")
+        d = _auth_status_json(r)
         goi = d.get("subscriptionType", "") or ""
         am = str(d.get("authMethod", "") or "")
         ra = {"connected": bool(d.get("loggedIn")), "email": d.get("email", ""),
@@ -938,7 +955,7 @@ def auth_status_folder(folder) -> dict:
     try:
         r = subprocess.run([cli, "auth", "status", "--json"], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=15, creationflags=_no_window(), env=env)
-        d = json.loads((r.stdout or "").strip() or "{}")
+        d = _auth_status_json(r)
         return {"connected": bool(d.get("loggedIn")), "email": d.get("email", ""),
                 "plan": _ten_goi_dong(d.get("subscriptionType", "") or "", d.get("email", ""), folder=folder)}
     except Exception as e:  # noqa: BLE001
@@ -1862,18 +1879,23 @@ def codex_mcp_open_login_terminal(name):
 _SANDBOX_HONG = re.compile(r"bwrap:|Failed to make / slave", re.I)
 
 _NOTE_SANDBOX_HONG = (
-    "⚠ UNETI AI tự kiểm: rào sandbox riêng của Codex (ChatGPT) KHÔNG khởi động được trong môi "
-    "trường này, nên mọi lệnh đọc/ghi file của nó đều bị chặn ngay từ đầu. Đây là giới hạn của "
-    "container chứ không phải lỗi của lượt chạy, và thử lại bao nhiêu lần cũng vậy. Hai lối ra: "
-    "đặt biến môi trường UNETI_CODEX_SANDBOX=off để Codex chạy không có rào riêng (chính "
-    "container vẫn là rào), hoặc chuyển việc nền này sang bộ não Claude."
+    "⚠ UNETI AI tự kiểm: rào sandbox riêng của Codex (ChatGPT) KHÔNG khởi động được trên máy này (hệ "
+    "điều hành chặn user namespace, hay gặp trong container và trên Ubuntu 24.04), nên mọi lệnh đọc/ghi "
+    "file của nó đều bị chặn ngay từ đầu. Đây là giới hạn của máy chứ không phải lỗi của lượt chạy, và "
+    "thử lại bao nhiêu lần cũng vậy. Hai lối ra: thêm dòng UNETI_CODEX_SANDBOX=off vào tệp .env trong "
+    "thư mục UNETI AI (bản Docker tự dựng: vào mục environment của compose) rồi khởi động lại UNETI AI, hoặc "
+    "chuyển việc nền này sang bộ não Claude. Tắt rào thì việc nền ChatGPT ở mức chỉ đọc không còn bị "
+    "chặn ghi file; rào tiền, đơn, đăng bài, gửi tin nằm ở MCP Hub nên vẫn giữ nguyên."
 )
 _NOTE_SANDBOX_HONG_EN = (
-    "⚠ UNETI AI self-check: Codex's own sandbox (ChatGPT) CANNOT start in this "
-    "environment, so every file read/write command it runs is blocked from the start. This is a limit of "
-    "the container, not a failure of this run, and retrying will not change it. Two ways out: "
-    "set the environment variable UNETI_CODEX_SANDBOX=off so Codex runs without its own sandbox (the "
-    "container itself is still the sandbox), or move this background work to the Claude brain."
+    "⚠ UNETI AI self-check: Codex's own sandbox (ChatGPT) CANNOT start on this machine (the system "
+    "blocks user namespaces, common inside a container and on Ubuntu 24.04), so every file read/write "
+    "command it runs is blocked from the start. This is a limit of the machine, not a failure of this run, "
+    "and retrying will not change it. Two ways out: add the line UNETI_CODEX_SANDBOX=off to the .env file "
+    "in the UNETI AI folder (a self-built Docker setup: under environment in compose), then restart UNETI AI, or "
+    "move this background work to the Claude brain. With the sandbox off, a ChatGPT background job at the "
+    "read-only level is no longer stopped from writing files; the money, order, posting and messaging "
+    "guards live in the MCP Hub and stay in place."
 )
 
 
@@ -2129,6 +2151,62 @@ def _codex_tool_name(it: dict) -> str:
     tên, nên Telegram in nguyên `/bin/sh -lc "sed -n ..."` lên dòng vết. mcp_tool_call của Codex
     có `server` + `tool`: tên tool mới nói việc gì."""
     return str(it.get("tool") or it.get("name") or it.get("server") or it.get("type") or "")[:80]
+
+
+# Text-only Codex (moved here from team_engine on 2026-11-30 so every text-only caller shares ONE recipe: the group
+# turn, `aux_engine.strip_tools` and the Auto goal turn). Native tools are switched off with `-c features.<name>=false`.
+# A name a given Codex does not know is ignored (tested), so the list may be longer than what one build has.
+# 23/11/2026 (field report, GPT-6 astra): with only `code_mode_host` off, Codex 0.171 still handed the model code
+# mode's run-code tool; the model called it, got "code-mode host is disabled", and told the team it "could not read the
+# config". `code_mode` and `code_mode_only` go off too.
+CODEX_TEXT_ONLY_OFF_FEATURES = (
+    "shell_tool", "unified_exec", "view_image", "goals", "apps", "multi_agent", "multi_agent_v2", "image_generation",
+    "browser_use", "browser_use_external", "computer_use", "plugins", "tool_suggest", "skill_search", "sleep_tool",
+    "code_mode", "code_mode_only", "code_mode_host", "in_app_browser", "shell_snapshot", "js_repl", "memories")
+_CODEX_TEXT_ONLY_PREFIXES = ("mcp_servers", "features.", "web_search", "service_tier=")
+
+
+def codex_text_only(cc):
+    """Put a CodexCLI in text-only mode: no profile (`-p` is where the hub lives), no hub turn key, no live steering,
+    `mcp_servers={}`, web search off, every native tool feature off, and ALWAYS `--sandbox read-only`, also when the
+    machine sets `UNETI_CODEX_SANDBOX=off`: a text-only turn runs no command, so a sandbox that cannot start in Docker
+    does not hurt the answer, while a leftover tool (`apply_patch`) is refused at the policy layer.
+
+    Checked on 2026-11-30 with Codex 0.172.0 against a fake Responses server: gpt-5.5 is offered only
+    `request_user_input` and `apply_patch` (without these flags: exec_command, web_search, view_image, goals and more);
+    an `apply_patch` to an absolute or a relative path answers "patch rejected: writing is blocked by read-only
+    sandbox", and `exec_command`/`shell` answer "unsupported call". gpt-6-astra still lists code mode and the agent
+    tools, but `exec` answers "code-mode host is disabled" and `spawn_agent` "unsupported call". No file was written."""
+    cc.profile = None
+    cc.hub_turn = False
+    cc.steer = False
+    cc.sandbox = "read-only"
+    cfg = [c for c in (cc.extra_config or []) if not str(c).startswith(_CODEX_TEXT_ONLY_PREFIXES)]
+    cfg.append("mcp_servers={}")
+    cfg.append('web_search="disabled"')
+    cfg += [f"features.{f}=false" for f in CODEX_TEXT_ONLY_OFF_FEATURES]
+    # Fast mode (0.164.0): text-only turns run at the normal tier whatever config.toml says.
+    cfg.append('service_tier="default"')
+    cc.extra_config = cfg
+    cc.text_only = True
+    return cc
+
+
+def codex_is_text_only(cc) -> bool:
+    """True only when `cc` still holds exactly what `codex_text_only` set: a later `-c` that re-adds an MCP server,
+    turns a feature back on, or a profile, hub key, steering or a looser sandbox makes it False."""
+    if getattr(cc, "text_only", False) is not True:
+        return False
+    if getattr(cc, "profile", None) or getattr(cc, "hub_turn", False) or getattr(cc, "steer", False):
+        return False
+    if getattr(cc, "sandbox", None) != "read-only":
+        return False
+    cfg = [str(c) for c in (getattr(cc, "extra_config", None) or [])]
+    want = {"mcp_servers={}", 'web_search="disabled"'} | {f"features.{f}=false" for f in CODEX_TEXT_ONLY_OFF_FEATURES}
+    if not want.issubset(cfg):
+        return False
+    # Nothing else may touch MCP, features or web search (the last `-c` for a key wins in Codex).
+    return all(c in want for c in cfg if c.startswith(("mcp_servers", "features.", "web_search")))
 
 
 class CodexCLI:

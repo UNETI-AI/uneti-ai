@@ -15,7 +15,7 @@ O UNETI AI transforma **Claude, ChatGPT, Gemini, Grok** e os modelos que você e
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](../../../LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/uneti-ai/uneti-ai?color=f97316)](https://github.com/uneti-ai/uneti-ai/commits/main)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)](../../../requirements.txt)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?logo=docker&logoColor=white)](https://github.com/uneti-ai/uneti-ai/pkgs/container/uneti-ai)
+[![Docker](https://img.shields.io/badge/docker-GitHub-2496ed?logo=docker&logoColor=white)](https://github.com/)
 [![MCP](https://img.shields.io/badge/tools-Model%20Context%20Protocol-8b5cf6)](https://modelcontextprotocol.io)
 
 <!-- flags:start -->
@@ -152,7 +152,7 @@ Escolha o cérebro na página **Models** e troque quando quiser. Hoje o UNETI AI
 Todo cérebro pode chamar os seus servidores MCP conectados, ler e escrever no Brain, executar skills, colocar trabalho no Kanban e criar agents, workflows, loops e lembretes. Os motores CLI, além disso, rodam **comandos de shell**, **buscam e pesquisam na web** e **disparam subagentes em paralelo**.
 
 > [!WARNING]
-> **Uma observação antes de deixar uma assinatura rodar trabalho em segundo plano.** A Anthropic limita o Claude Pro/Max ao **uso pessoal comum** do Claude Code. Execução contínua em segundo plano (loops, lembretes, jobs do Kanban, chatbots), rodar em uma VPS ou várias pessoas compartilhando uma mesma conta ficam fora desse escopo, então existe o risco de a conta **ser bloqueada**, embora o UNETI AI ainda não tenha nenhum caso registrado. Se acontecer com você, avise o desenvolvedor pelas [Issues](https://github.com/uneti-ai/uneti-ai/issues/new/choose). O UNETI AI nunca lê o seu token de login: ele roda o binário real do `claude`, mas isso não torna legítimo o uso em segundo plano 24 horas por dia. Por segurança, configure o Claude Code para rodar com uma **API key** na página Models, ou aponte o **modelo de trabalho em segundo plano** para outro provedor. A mesma cautela vale para o plano da xAI. Veja `server/claude_auth.py`.
+> **Uma observação antes de deixar uma assinatura rodar trabalho em segundo plano.** A Anthropic limita o Claude Pro/Max ao **uso pessoal comum** do Claude Code. Execução contínua em segundo plano (loops, lembretes, jobs do Kanban, chatbots), rodar em uma VPS ou várias pessoas compartilhando uma mesma conta ficam fora desse escopo, então existe o risco de a conta **ser bloqueada**, embora o UNETI AI ainda não tenha nenhum caso registrado. Se acontecer com você, avise o desenvolvedor pelas [Issues](https://github.com/uneti-ai/uneti-ai/issues/new). O UNETI AI nunca lê o seu token de login: ele roda o binário real do `claude`, mas isso não torna legítimo o uso em segundo plano 24 horas por dia. Por segurança, configure o Claude Code para rodar com uma **API key** na página Models, ou aponte o **modelo de trabalho em segundo plano** para outro provedor. A mesma cautela vale para o plano da xAI. Veja `server/claude_auth.py`.
 
 ---
 
@@ -476,7 +476,7 @@ Relatos de bugs, ideias, traduções e pull requests são todos bem-vindos, em i
 | [ARCHITECTURE.md](../../../ARCHITECTURE.md) | Como as peças se encaixam, e um mapa dos módulos do servidor |
 | [docs/dev/GLOSSARY.md](../../../docs/dev/GLOSSARY.md) | O código foi escrito em vietnamita: este glossário decifra nomes como `nhac_hen` (lembrete) |
 | [docs/dev/adding-a-language.md](../../../docs/dev/adding-a-language.md) | Como traduzir o UNETI AI para o seu idioma, passo a passo |
-| [Templates de issue](https://github.com/uneti-ai/uneti-ai/issues/new/choose) | Relato de bug, pedido de recurso, oferta de tradução |
+| [Templates de issue](https://github.com/uneti-ai/uneti-ai/issues/new) | Relato de bug, pedido de recurso, oferta de tradução |
 
 Siga o [Código de Conduta](../../../CODE_OF_CONDUCT.md) e reporte problemas de segurança de forma privada, como descrito no [SECURITY.md](../../../SECURITY.md).
 

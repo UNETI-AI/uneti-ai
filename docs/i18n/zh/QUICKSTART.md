@@ -18,7 +18,7 @@
   ```
   这条命令会下载 UNETI AI，把 **UNETI AI** 复制到 **Applications**，并直接在这个终端窗口里完成安装（可能会让你设置 UNETI AI 管理员账号，并输入一次 Mac 密码）。之后从启动台打开 UNETI AI 即可。
 
-  更想下载文件？下载 [UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg)，打开后把 **UNETI AI** 拖进 **Applications**，再从启动台打开。它暂未使用 Apple Developer ID 签名，所以 macOS 第一次会拦截：放行方法见下方“被拦截”部分。
+  更想下载文件？下载 [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip)，打开后把 **UNETI AI** 拖进 **Applications**，再从启动台打开。它暂未使用 Apple Developer ID 签名，所以 macOS 第一次会拦截：放行方法见下方“被拦截”部分。
 
 点击图标后 UNETI AI 会以独立窗口打开（没有地址栏），UNETI AI 随电脑启动，应用内的 **Update** 按钮照常可用。数据保存在用户文件夹下的 `UNETI-AI` 文件夹中；卸载应用不会删除该文件夹。
 

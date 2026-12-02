@@ -146,7 +146,7 @@ const LINKS = [
   ["docs/14-bao-mat-tai-khoan.md", "tài liệu bảo mật"],
 ];
 for (const [f, ten] of LINKS) {
-  check(`thẻ Token API có link tới ${ten}`, CON.includes("/blob/main/" + f));
+  check(`thẻ Token API có link tới ${ten}`, CON.includes("https://github.com/uneti-ai/uneti-ai/blob/main/" + f));
   check(`CANARY: ${ten} còn tồn tại đúng đường đó`, fs.existsSync(path.join(ROOT, f)));
 }
 check("link mở tab mới, không cuốn người dùng ra khỏi dashboard",

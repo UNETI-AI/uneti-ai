@@ -15,7 +15,7 @@ UNETI AI превращает **Claude, ChatGPT, Gemini, Grok** и выбран�
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](../../../LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/uneti-ai/uneti-ai?color=f97316)](https://github.com/uneti-ai/uneti-ai/commits/main)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)](../../../requirements.txt)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?logo=docker&logoColor=white)](https://github.com/uneti-ai/uneti-ai/pkgs/container/uneti-ai)
+[![Docker](https://img.shields.io/badge/docker-GitHub-2496ed?logo=docker&logoColor=white)](https://github.com/)
 [![MCP](https://img.shields.io/badge/tools-Model%20Context%20Protocol-8b5cf6)](https://modelcontextprotocol.io)
 
 <!-- flags:start -->
@@ -152,7 +152,7 @@ UNETI AI **не** чат-бот. Это **самостоятельно разм�
 Любой мозг может вызывать подключённые вами MCP-серверы, читать и писать в Brain, запускать skills, ставить работу в Kanban и создавать агентов (agents), workflows, loops и напоминания. CLI-движки дополнительно выполняют **команды shell**, **загружают страницы и ищут в интернете** и **запускают параллельных субагентов**.
 
 > [!WARNING]
-> **Небольшое замечание, прежде чем доверять подписке фоновую работу.** Anthropic ограничивает Claude Pro/Max **обычным личным использованием** Claude Code. Непрерывное фоновое выполнение (loops, напоминания, задачи Kanban, чат-боты), запуск на VPS или совместное использование одного аккаунта несколькими людьми выходят за эти рамки, поэтому есть риск, что аккаунт **заблокируют**, хотя UNETI AI пока не знает ни одного такого случая. Если это случится с вами, сообщите разработчику через [Issues](https://github.com/uneti-ai/uneti-ai/issues/new/choose). UNETI AI никогда не читает ваш токен входа: он запускает настоящий бинарник `claude`, но это не делает круглосуточную фоновую работу допустимой. Для надёжности переключите Claude Code на **API-ключ** на странице Models или направьте **модель для фоновой работы** на другого провайдера. Та же осторожность относится и к плану xAI. См. `server/claude_auth.py`.
+> **Небольшое замечание, прежде чем доверять подписке фоновую работу.** Anthropic ограничивает Claude Pro/Max **обычным личным использованием** Claude Code. Непрерывное фоновое выполнение (loops, напоминания, задачи Kanban, чат-боты), запуск на VPS или совместное использование одного аккаунта несколькими людьми выходят за эти рамки, поэтому есть риск, что аккаунт **заблокируют**, хотя UNETI AI пока не знает ни одного такого случая. Если это случится с вами, сообщите разработчику через [Issues](https://github.com/uneti-ai/uneti-ai/issues/new). UNETI AI никогда не читает ваш токен входа: он запускает настоящий бинарник `claude`, но это не делает круглосуточную фоновую работу допустимой. Для надёжности переключите Claude Code на **API-ключ** на странице Models или направьте **модель для фоновой работы** на другого провайдера. Та же осторожность относится и к плану xAI. См. `server/claude_auth.py`.
 
 ---
 
@@ -476,7 +476,7 @@ uneti-ai/
 | [ARCHITECTURE.md](../../../ARCHITECTURE.md) | Как связаны части системы, и карта серверных модулей |
 | [docs/dev/GLOSSARY.md](../../../docs/dev/GLOSSARY.md) | Код написан с вьетнамскими именами: здесь расшифрованы названия вроде `nhac_hen` (напоминание) |
 | [docs/dev/adding-a-language.md](../../../docs/dev/adding-a-language.md) | Пошаговый перевод UNETI AI на ваш язык |
-| [Шаблоны issue](https://github.com/uneti-ai/uneti-ai/issues/new/choose) | Сообщение об ошибке, запрос функции, предложение перевода |
+| [Шаблоны issue](https://github.com/uneti-ai/uneti-ai/issues/new) | Сообщение об ошибке, запрос функции, предложение перевода |
 
 Пожалуйста, соблюдайте [Кодекс поведения](../../../CODE_OF_CONDUCT.md) и сообщайте о проблемах безопасности приватно, как описано в [SECURITY.md](../../../SECURITY.md).
 

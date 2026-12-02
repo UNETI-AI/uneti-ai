@@ -4969,10 +4969,17 @@
       go.disabled = true;
       msg.textContent = t("models.opening");
       let r;
-      try {
-        r = await postJson("/plan-accounts/login-start", { provider: pid, account_id: box.dataset.re || "",
-          label: box.querySelector('[data-f="label"]').value.trim() }, 60000);
-      } catch (e) { r = { ok: false, error: String(e) }; }
+      const tUpd = Date.now();
+      for (;;) {
+        try {
+          r = await postJson("/plan-accounts/login-start", { provider: pid, account_id: box.dataset.re || "",
+            label: box.querySelector('[data-f="label"]').value.trim() }, 60000);
+        } catch (e) { r = { ok: false, error: String(e) }; }
+        // 2026-11-30: an old Claude Code is updated in the background first; the sheet asks again every few seconds.
+        if (!(r && r.updating) || !box.isConnected || Date.now() - tUpd > 8 * 60 * 1000) break;
+        msg.textContent = r.error || t("models.opening");
+        await new Promise((res) => setTimeout(res, 4000));
+      }
       go.disabled = false;
       msg.textContent = "";
       if (!r || !r.ok) { msg.innerHTML = WARN_ICON + " " + esc((r && r.error) || t("app.err_cap")); return; }
@@ -5546,17 +5553,20 @@
     const auto = d.auth_token_auto !== false;
     // 2026-11-28: full sign-in first, the token as its backup (server: claude_auth.login_then_token)
     const first = d.auth_login_first === true;
-    const help = infoBody(`${esc(t(mode === "switch" ? (first ? "models.tok_backup_info" : "models.tok_switch_info")
+    // 2026-11-30: where `setup-token` cannot run from here (Windows), Connect Claude is the full sign-in and the token
+    // is made in a terminal on this machine, then pasted.
+    const help = infoBody(`${esc(t(!auto ? (mode === "gate" ? "models.tok_info_manual" : "models.tok_info_manual_on")
+      : mode === "switch" ? (first ? "models.tok_backup_info" : "models.tok_switch_info")
       : first && mode === "gate" ? "models.tok_first_info" : "models.tok_info"))}
       <div class="prov-cmd"><code>claude setup-token</code></div>
       <div>${esc(t("models.tok_info_plan"))}</div>`);
-    const paste = `<div class="prov-action prov-code" id="cliTokPaste"${auto ? " hidden" : ""}>
+    const paste = `<div class="prov-action prov-code" id="cliTokPaste" hidden>
         <input class="js-input" id="cliTokIn" type="password" placeholder="${esc(t("models.tok_ph"))}"
           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
         <button class="gcard-btn ghost" type="button" data-tok-save="1">${esc(t("models.tok_save"))}</button>
       </div>`;
     const disc = inOrd ? "" : `<button class="gcard-btn ghost danger" type="button" id="cliLogout">${esc(t("models.disconnect"))}</button>`;
-    const pasteBtn = auto ? `<button class="gcard-btn ghost" type="button" data-tok-paste="1">${esc(t("models.tok_paste"))}</button>` : "";
+    const pasteBtn = `<button class="gcard-btn ghost" type="button" data-tok-paste="1">${esc(t("models.tok_paste"))}</button>`;
     if (mode === "saved") {
       // Anthropic ends each token after a year and only a new sign-in makes another, so the card shows the date (owner
       // 22/11/2026: "since it is the rule, keep showing the date"), turns amber in the last two weeks, and the bell
@@ -5592,8 +5602,11 @@
         ${paste}
         <div id="cliTokMsg" class="prov-msg"></div>`;
     }
-    return `<div class="prov-action">
-        ${acctNameField("anthropic-cli")}${auto ? `<button class="gcard-btn" type="button" data-tok-get="1">${esc(t("models.tok_connect"))}</button>` : ""}
+    // A Claude Code too old to sign in (claude_update.MIN_SIGNIN): Connect Claude updates it first, the row says so.
+    const oldRow = d.cli_outdated ? `<div class="prov-tok-row warn">${ic("triangle-alert")}
+        <span>${esc(t("models.cc_old", { v: d.cli_version || "?" }))}</span></div>` : "";
+    return `${oldRow}<div class="prov-action">
+        ${acctNameField("anthropic-cli")}<button class="gcard-btn" type="button" data-tok-get="1">${esc(t("models.tok_connect"))}</button>
         ${pasteBtn}
         <button class="gcard-btn ghost" type="button" id="cliRecheck">${esc(t("models.recheck"))}</button>${infoBtn()}
       </div>
@@ -5645,7 +5658,11 @@
       const name = takeAcctName(el, "anthropic-cli");
       if (name === null) return;
       try { await savePlanName("anthropic-cli", name); } catch (e) {}
-      startClaudeToken(el, box, mode === "gate" && d.auth_login_first === true ? "first" : "token");
+      // Linux: full sign-in, then the token. A Mac: the token. No pseudo-terminal (Windows): the full sign-in alone,
+      // the one way in that runs there (`setup-token` needs a terminal; owner's report 2026-11-30).
+      const auto = d.auth_token_auto !== false;
+      const flow = mode === "gate" && d.auth_login_first === true ? "first" : auto ? "token" : "signin";
+      startClaudeToken(el, box, flow, d.cli_outdated ? (d.cli_version || "?") : "");
     };
     const connBtn = box.querySelector("[data-conn-login]");
     if (connBtn) connBtn.onclick = () => startClaudeToken(el, box, "login");
@@ -5661,17 +5678,41 @@
   // 2026-11-28 (owner): Connect Claude = full sign-in, then the token (claude.ai already signed in: one Authorize)
   CLAUDE_FLOWS.first = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_first", step: "models.tok_step1", next: "backup" };
   CLAUDE_FLOWS.backup = { ...CLAUDE_FLOWS.token, s1: "models.tok_s1_backup", step: "models.tok_step2", later: true };
+  // 2026-11-30: no pseudo-terminal (Windows): Connect Claude is the full sign-in alone
+  CLAUDE_FLOWS.signin = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_first" };
 
-  async function startClaudeToken(el, box, flow) {
+  // `oldVer`: the installed Claude Code is too old to sign in; the server updates it before the link (1-2 minutes).
+  async function startClaudeToken(el, box, flow, oldVer) {
     const F = CLAUDE_FLOWS[flow] || CLAUDE_FLOWS.token;
     const m0 = box.querySelector("#cliTokMsg") || box.querySelector("#cliTokMsg2");
-    if (m0) m0.textContent = t("models.getting_link");
+    if (m0) m0.textContent = oldVer ? t("models.cc_upd_first", { v: oldVer }) : t("models.getting_link");
+    // Step 1 of Connect Claude (the full sign-in) did not go through: the token alone still runs Claude Code, without
+    // the claude.ai connectors, so it is one button away instead of a dead end (owner's report 2026-11-30).
+    let halt = null;   // the running sign-in's poll, stopped when the owner moves to the token
+    const skipTo = (m) => {
+      if (!m || flow !== "first") return;
+      m.insertAdjacentHTML("beforeend", `<div class="prov-action"><button class="gcard-btn ghost" type="button" data-tok-skip="1">${esc(t("models.tok_skip"))}</button></div>`);
+      const b = m.querySelector("[data-tok-skip]");
+      if (b) b.onclick = () => { if (halt) halt(); startClaudeToken(el, box, "token"); };
+    };
+    // An old Claude Code is updated in the background before the sign-in (`updating`): ask again every few seconds, so
+    // no request waits minutes (a tunnel cuts it at about 100 s).
     let r;
-    try { r = await (await fetch(F.start, { method: "POST" })).json(); }
-    catch (e) { if (m0) m0.textContent = t("common.net_err"); return; }
-    if (!r || !r.ok) { if (m0) m0.innerHTML = Icons.warn((r && r.error) || t("models.cant_start")); return; }
+    const tUpd = Date.now();
+    for (;;) {
+      try { r = await (await fetch(F.start, { method: "POST" })).json(); }
+      catch (e) { if (m0) m0.textContent = t("common.net_err"); return; }
+      if (!(r && r.updating) || !el.isConnected || Date.now() - tUpd > 8 * 60 * 1000) break;
+      if (m0) m0.textContent = t("models.cc_upd_first", { v: r.version || oldVer || "?" });
+      await new Promise((res) => setTimeout(res, 4000));
+    }
+    if (!r || !r.ok) {
+      if (m0) { m0.innerHTML = Icons.warn((r && r.error) || t("models.cant_start")); skipTo(m0); }
+      return;
+    }
     box.innerHTML = `
       <div class="prov-note" style="line-height:1.7">
+        ${r.cli_updated ? `<div class="prov-tok-row">${ic("circle-check")}<span>${esc(t("models.cc_upd_signin", { truoc: r.cli_updated.from || "?", sau: r.cli_updated.to || "" }))}</span></div>` : ""}
         ${F.step ? `<b>${esc(t(F.step))}</b><br>` : ""}
         <b>1)</b> ${esc(t(F.s1))}<br>
         <a href="${esc(safeHref(r.url))}" target="_blank" rel="noopener" style="color:var(--link-ink);word-break:break-all">${esc(r.url || t("models.no_link"))}</a><br>
@@ -5696,6 +5737,7 @@
       stopped = true; clearTimeout(timer);
       window.removeEventListener("focus", now); document.removeEventListener("visibilitychange", now);
     };
+    halt = stop;
     const poll = async () => {
       if (stopped || busy) return;
       clearTimeout(timer);
@@ -5705,7 +5747,7 @@
       busy = false;
       if (stopped) return;
       if (F.done(d)) { stop(); finish(); return; }
-      if (d && d.ended) { stop(); if (m2) m2.innerHTML = Icons.warn(d.error || t("models.login_incomplete")); return; }
+      if (d && d.ended) { stop(); if (m2) { m2.innerHTML = Icons.warn(d.error || t("models.login_incomplete")); skipTo(m2); } return; }
       timer = setTimeout(poll, 2500);
     };
     const now = () => { if (!document.hidden) poll(); };
@@ -5735,6 +5777,7 @@
           + `<div class="prov-action"><button class="gcard-btn ghost" type="button" data-tok-again="1">${esc(t("models.tok_again"))}</button></div>`;
         const again = m2.querySelector("[data-tok-again]");
         if (again) again.onclick = () => { stop(); startClaudeToken(el, box, flow); };
+        skipTo(m2);
       }
     };
   }
@@ -5933,6 +5976,7 @@
   // chỉ cần biết địa chỉ cửa hàng). Nhãn phải nói đúng chuyện đó, đừng để user đi tìm key.
   const AUTH_BADGE = { apikey: "cs.cn_auth_apikey", qr: "cs.cn_auth_qr", oauth: "cs.cn_auth_oauth", none: "cs.cn_auth_none" };
   let _connPoll = null;
+  let _qrCancel = null;
 
   function closeConnModal() {
     const m = document.getElementById("connectModal");
@@ -5940,6 +5984,8 @@
     // của lượt trước là hộp sau vừa mở đã tự đóng vì cú bấm còn đang nổi bọt lên.
     if (m) { m.classList.remove("open"); m.onclick = null; }
     if (_connPoll) { clearInterval(_connPoll); _connPoll = null; }
+    // A QR sign-in still waiting when the box closes is stopped, so its helper process does not wait out the timeout.
+    if (_qrCancel) { const stop = _qrCancel; _qrCancel = null; try { stop(); } catch (e) {} }
   }
   // `pkm=true`: dùng vỏ hộp thoại MỘT CỘT đã dựng sẵn cho trang Kho (xem khối .pkm trong
   // console.css). `.mp-box` mặc định là lưới hai cột của bộ chọn model; nhồi một màn hình đọc
@@ -6332,37 +6378,56 @@
     return window.UnetiPacks.caiGoiKho(pack, { batSan: true, sauKhiCai: () => renderConnect(el) });
   }
 
+  // QR sign-in. Zalo keeps its own endpoints. A connector that declares its own sign-in command (`qr_login`, 0.680.0,
+  // e.g. the WhatsApp Store pack) goes through /connect/qr/*: its `warnings` sit behind (i) next to the short risk
+  // line, and the QR button stays off until the owner ticks that they read them.
   function openQrFlow(el, con, isFirst) {
-    const risk = con.risk ? '<div class="conn-risk">' + WARN_ICON + ' ' + esc(con.risk) + '</div>' : "";
+    const generic = !!con.qr_login;
+    const base = generic ? "/connect/qr" : "/connect/zalo";
+    const warns = generic && Array.isArray(con.warnings) ? con.warnings.filter(Boolean) : [];
+    const warnList = warns.length ? '<ol class="conn-warn-list">' + warns.map(w => "<li>" + esc(w) + "</li>").join("") + "</ol>" : "";
+    const warnInfo = warnList && window.UnetiInfo ? window.UnetiInfo.pair(warnList, window.t("cs.cn_qr_warnings")) : warnList;
+    const risk = (con.risk || warnInfo)
+      ? '<div class="conn-risk">' + WARN_ICON + " " + esc(con.risk || "") + (warnInfo ? " " + warnInfo : "") + "</div>" : "";
     const guide = con.guide
       ? '<div class="conn-guide">' + esc(con.guide)
         + (con.guide_url ? ' <a href="' + esc(safeHref(con.guide_url))
           + '" target="_blank" rel="noopener">' + esc(window.t("cs.cn_guide_full")) + ' ↗</a>' : "")
         + '</div>'
       : "";
+    const ack = warns.length
+      ? '<label class="conn-ack"><input type="checkbox" id="qAck"> ' + esc(window.t("cs.cn_qr_ack")) + "</label>" : "";
     const m = connModal(mHead(esc(window.t("cs.cn_connect_head")) + " " + esc((con.name || "").toUpperCase()))
       + '<div class="conn-form">' + risk + guide
       + '<label class="mcp-lb">' + esc(window.t("cs.cn_label_short")) + '<input class="js-input" id="qLabel"></label>'
-      + '<button class="mp-btn primary" id="qGo">' + esc(window.t(con.risk ? "cs.cn_qr_risk" : "cs.cn_qr_show")) + '</button>'
+      + ack
+      + '<button class="mp-btn primary" id="qGo"' + (warns.length ? " disabled" : "") + '>' + esc(window.t(con.risk ? "cs.cn_qr_risk" : "cs.cn_qr_show")) + '</button>'
       + '<div id="qrZone"></div></div>'
       + '<div class="mp-foot"><span class="mp-note" id="qErr"></span><button class="mp-btn" data-act="close">' + esc(window.t("common.close")) + '</button></div>');
+    const ackBox = m.querySelector("#qAck");
+    if (ackBox) ackBox.onchange = () => { m.querySelector("#qGo").disabled = !ackBox.checked; };
     m.querySelector("#qGo").onclick = async () => {
       const err = m.querySelector("#qErr");
       err.textContent = "";
-      const r = await postJson("/connect/zalo/start", { label: m.querySelector("#qLabel").value.trim() });
+      const label = m.querySelector("#qLabel").value.trim();
+      const r = await postJson(base + "/start", generic ? { connector_id: con.id, label } : { label });
       if (!r.ok) { err.textContent = r.error || window.t("app.err_cap"); return; }
+      if (generic) _qrCancel = () => postJson(base + "/cancel", { sid: r.sid });
       m.querySelector("#qGo").style.display = "none";
       const zone = m.querySelector("#qrZone");
       zone.innerHTML = '<div class="mp-note" style="margin-top:8px">' + esc(window.t("cs.cn_qr_booting")) + '</div>';
       _connPoll = setInterval(async () => {
         let st;
-        try { st = await (await fetch("/connect/zalo/status?sid=" + encodeURIComponent(r.sid))).json(); } catch (e) { return; }
+        try { st = await (await fetch(base + "/status?sid=" + encodeURIComponent(r.sid))).json(); } catch (e) { return; }
         if (st.state === "qr" && st.qr) {
-          zone.innerHTML = '<img class="qr-img" src="' + st.qr + '"><div class="mp-note">' + esc(window.t("cs.cn_qr_howto")) + '</div>';
+          zone.innerHTML = '<img class="qr-img" src="' + esc(st.qr) + '"><div class="mp-note">'
+            + esc(window.t(generic ? "cs.cn_qr_howto_app" : "cs.cn_qr_howto")) + '</div>';
+        } else if (st.state === "scanned") {
+          zone.innerHTML = '<div class="mp-note" style="margin-top:8px">' + esc(window.t("cs.cn_qr_scanned")) + '</div>';
         } else if (st.state === "done") {
-          clearInterval(_connPoll); _connPoll = null;
-          zone.innerHTML = '<div class="conn-ok">' + CHECK_ICON + ' ' + esc(window.t("cs.cn_signed_in")) + ' <b>' + esc(st.label || "Zalo") + '</b>'
-            + (isFirst ? '<div class="conn-hint">' + esc(window.t("cs.cn_hint_zalo")) + '</div>' : "") + '</div>';
+          clearInterval(_connPoll); _connPoll = null; _qrCancel = null;
+          zone.innerHTML = '<div class="conn-ok">' + CHECK_ICON + ' ' + esc(window.t("cs.cn_signed_in")) + ' <b>' + esc(st.label || con.name || "") + '</b>'
+            + (isFirst ? '<div class="conn-hint">' + esc(generic ? window.t("cs.cn_hint_qr", { name: con.name || "" }) : window.t("cs.cn_hint_zalo")) + '</div>' : "") + '</div>';
           setTimeout(() => {
             closeConnModal(); renderConnect(el);
             // 0.73.0: the extra tools of this service (Zalo: send images, tag people, read group images)
@@ -6371,7 +6436,7 @@
             moiGoiDiKem(el, con.companion_pack);
           }, 1800);
         } else if (st.state === "error") {
-          clearInterval(_connPoll); _connPoll = null;
+          clearInterval(_connPoll); _connPoll = null; _qrCancel = null;
           zone.innerHTML = "";
           err.textContent = st.error || window.t("cs.cn_signin_err");
           m.querySelector("#qGo").style.display = "";
@@ -7573,7 +7638,7 @@
             ${Icons.kenh(c.key, { size: "18px" })}<span>${esc(c.tab || c.title)}</span><i class="ach-dot st-${state[c.key].state}" aria-hidden="true"></i></button>`).join("")}
         </div>
         <section id="ach-panel" class="ach-panel" role="tabpanel" tabindex="0"></section>
-        <div class="ach-opt"><label for="achTrace"><input type="checkbox" id="achTrace"${(s.chat || {}).tool_trace === false ? "" : " checked"}> ${esc(t("ach.tool_trace"))}</label>${infoBtn()}</div>
+        <div class="ach-opt"><label for="achTrace"><input type="checkbox" id="achTrace"${(s.chat || {}).tool_trace === true ? " checked" : ""}> ${esc(t("ach.tool_trace"))}</label>${infoBtn()}</div>
         ${infoBody(esc(t("ach.tool_trace_h")))}
       </div>`;
     el.querySelector("#achTrace").onchange = async (e) => {   // #1893
@@ -9661,8 +9726,10 @@
       .chatpage-main.edit-on > .chatpage-slot > .hud-voice{ grid-row:6; grid-column:1 / -1; }
       /* Nút thu khung hội thoại phải - đè lên góc trên-phải cột hội thoại (grid cho phép
          hai item cùng ô; slot display:contents nên không dùng position:absolute được). */
+      /* z-index 6, above the chat outline strip (#chatMarks, z-index 4, chat-marks.js): that strip runs the full height of
+         the right edge, so at 3 it covered this button, a hover opened the outline and a click never reached the button. */
       .chatpage-main.edit-on > .chatpage-slot > .cedit-thu-btn{ display:flex; grid-row:2;
-        grid-column:2; justify-self:end; align-self:start; z-index:3; margin:2px 2px 0 0;
+        grid-column:2; justify-self:end; align-self:start; z-index:6; margin:2px 2px 0 0;
         align-items:center; justify-content:center; width:26px; height:26px; border-radius:7px;
         border:1px solid var(--border); background:var(--bg2); color:var(--text3); cursor:pointer; }
       .chatpage-main.edit-on > .chatpage-slot > .cedit-thu-btn:hover{ color:var(--accent); border-color:var(--accent); }
@@ -10132,11 +10199,16 @@
   // Autosave and the dictation mic of the open text file (editor-autosave.js, editor-dictate.js, 2026-11-09).
   let _neAuto = null;
   let _neMic = null;
+  // The open file's title control (file name + save/word-count line) and its phone "typing" watcher (editor-bar.js).
+  let _neTitleCtl = null;
+  let _neTyping = null;
   // Detach both from the file being left. The mic first, so words still being heard land in the text that close()
   // writes. `discard` (the file was deleted) writes nothing.
   function _neDropAssist(discard) {
-    const auto = _neAuto, mic = _neMic;
-    _neAuto = null; _neMic = null;
+    const auto = _neAuto, mic = _neMic, typing = _neTyping;
+    _neAuto = null; _neMic = null; _neTyping = null;
+    if (typing) { try { typing.destroy(); } catch (e) {} }
+    try { if (window.UnetiEditorBar) { window.UnetiEditorBar.closeMenu(); window.UnetiEditorBar.hideSelectionBar(); } } catch (e) {}
     if (mic) { try { mic.destroy(); } catch (e) {} }
     return auto ? auto.close(discard) : Promise.resolve(true);
   }
@@ -10673,6 +10745,7 @@
     // nhường thì ô tìm cột trái trang Cộng sự và ô lọc cây Vault không bao giờ nhận được Esc,
     // và người dùng bấm Esc để xoá chữ lại bị đóng mất file đang mở.
     else if (e.key === "Escape") {
+      if (_neBarKeepsEsc(e.target)) return;
       if (_neOTextNgoai(e.target)) return;
       e.preventDefault(); e.stopPropagation(); closeNote();
     }
@@ -10686,6 +10759,12 @@
   function _neOTextNgoai(el) {
     if (!el || _neTrongEditor(el)) return false;
     return !!(el.hasAttribute && el.hasAttribute("data-esc"));
+  }
+  // An open menu of the bar or the rename box on the title takes Esc for itself (editor-bar.js, 2026-11-30): Esc there
+  // closes the menu or cancels the new name, not the file.
+  function _neBarKeepsEsc(el) {
+    if (window.UnetiEditorBar && window.UnetiEditorBar.isMenuOpen()) return true;
+    return !!(el && el.classList && el.classList.contains("eb-rename"));
   }
   // Chuột có nút lùi/tiến bên hông (button 3/4): dùng được luôn, không phải học gì thêm.
   // Chặn ở `mousedown` mới cắt được hành vi lùi TRANG của trình duyệt (chặn ở mouseup là
@@ -10741,9 +10820,12 @@
   // team, so the team just picked shows instead of the file of the last one.
   if (typeof window !== "undefined") window.UnetiCloseNote = closeNote;
   // Đổi tên file đang mở: lưu nội dung hiện tại trước (giữ chữ đã gõ), đổi tên, rồi mở lại ở tên mới.
-  async function _neRenameCur(rel, it) {
+  async function _neRenameCur(rel, it, newName) {
     const oldname = (it && it.name) || rel.split("/").pop();
-    const nn = prompt(window.t("cs.fm_new_name"), oldname);
+    // The name turns into a box right on the title bar (2026-11-30, editor-bar.js); prompt() only without that bar.
+    const EB = window.UnetiEditorBar;
+    if (newName === undefined && EB && _neTitleCtl && EB.renameInline(_neTitleCtl, oldname, (v) => _neRenameCur(rel, it, v))) return;
+    const nn = newName === undefined ? prompt(window.t("cs.fm_new_name"), oldname) : newName;
     if (!nn || nn === oldname) return;
     if (_neSaveFn) { try { await _neSaveFn(); } catch (e) {} }
     const fd = new FormData(); fd.append("brain", fbrain()); fd.append("path", rel); fd.append("newname", nn);
@@ -10757,9 +10839,10 @@
     _neLichSu.forEach(n => { if (n.rel === rel) { n.rel = newRel; n.name = nn; n.ext = ext; } });
     openNote(newRel, { name: nn, ext: ext, type: "file" });
   }
-  async function _neDeleteCur(rel, it) {
+  async function _neDeleteCur(rel, it, confirmed) {
     const name = (it && it.name) || rel.split("/").pop();
-    if (!confirm(window.t("cs.vt_del_file", { ten: name }))) return;
+    // `confirmed`: the More menu already asked, inside the menu (editor-bar.js).
+    if (!confirmed && !confirm(window.t("cs.vt_del_file", { ten: name }))) return;
     await _neDropAssist(true);   // a pending autosave must not recreate the file after it is deleted
     const fd = new FormData(); fd.append("brain", fbrain()); fd.append("path", rel);
     try { await fetch("/files/delete", { method: "POST", body: fd }); } catch (e) {}
@@ -10816,33 +10899,77 @@
     await _vtRevealInTree(rel);
   }
 
+  // The path as people think of it ("05 - Projects/x.md"), the brain's own folder taken off the front. For display only:
+  // what is copied, pinned or opened stays `rel`.
+  function _neShownPath(rel) {
+    const home = typeof _vtHome === "string" ? _vtHome : "";
+    return home && String(rel).indexOf(home + "/") === 0 ? String(rel).slice(home.length + 1) : rel;
+  }
   function _neCommonBtns(actions, rel, it) {
+    // One row for every file type (owner 30/11/2026, editor-bar.js): Share stays on the row on a computer; the file
+    // actions used a few times a week (copy path, file location, open in a tab, download, rename, delete) live in the
+    // More button, a popup on a computer and a sheet from the bottom on a phone, Delete last, in red, asking again
+    // inside the menu. Maximize is for a computer: a phone already shows the editor full screen.
     // label là HTML (icon SVG), không phải chữ trơ - dùng innerHTML kẻo in ra mã.
-    const mk = (label, title, fn) => { const b = document.createElement("button"); b.innerHTML = label; if (title) b.title = title; b.onclick = fn; return b; };
+    const mk = (label, title, fn, cls) => {
+      const b = document.createElement("button"); b.type = "button"; b.innerHTML = label;
+      if (title) { b.title = title; b.setAttribute("aria-label", title); }
+      if (cls) b.className = cls;
+      b.onclick = fn; return b;
+    };
     const ed = document.getElementById("noteEditor");
-    // Chép đường dẫn file đang mở. Đứng đầu hàng nút vì nó nói về CHÍNH file này chứ không
-    // sửa gì nó, và vì đây là thứ hay cần nhất khi đang đọc một file rồi muốn nhắc tới nó ở
-    // chỗ khác. Chép đúng chuỗi `rel` (đường dẫn trong brain) - thứ UnetiOpenNoteAt, wikilink
-    // và mọi tool đọc file của UNETI AI nhận vào.
-    const bSao = mk(ic("copy"), window.t("common.copy_path") + ": " + rel,
-                    () => { if (window.UnetiCopy) window.UnetiCopy(rel, bSao); });
-    actions.appendChild(bSao);
-    const locationButton = mk(ic("folder") + " " + esc(window.t("cs.ne_file_location")), window.t("cs.ne_file_location"), () => _neShowLocation(rel));
-    locationButton.type = "button";
-    actions.appendChild(locationButton);
-    actions.appendChild(mk(ic("pencil"), window.t("cs.ne_rename_file"), () => _neRenameCur(rel, it)));
-    actions.appendChild(mk(ic("trash-2"), window.t("cs.ne_del_file"), () => _neDeleteCur(rel, it)));
+    const EB = window.UnetiEditorBar;
     // CHIA SE: cung cai nut cua trinh sua modal (window.UnetiShareBtn), chi khac cho ve thanh
     // link ra la #neShare cua khung nay. Truoc ban 0.59.40 nut chi co o modal, nen nguoi dung
     // mo file tu cay vault - duong pho bien nhat - khong thay nut dau ca.
+    // eb-wide: a narrow bar (a chat column) moves it into the More menu, which then clicks this same button.
+    let share = null;
     if (window.UnetiShareBtn) {
       const hop = document.getElementById("neShare");
       if (hop) { hop.innerHTML = ""; hop.hidden = true; }
-      actions.appendChild(window.UnetiShareBtn(fbrain(), rel, hop, ""));
+      share = window.UnetiShareBtn(fbrain(), rel, hop, "eb-ib eb-wide");
+      actions.appendChild(share);
     }
-    actions.appendChild(mk("↗", window.t("cs.ne_open_tab"), () => window.open(_vtRaw(rel), "_blank")));
-    actions.appendChild(mk("⤓ " + esc(window.t("cs.fm_dl")), window.t("cs.fm_dl_title"), () => _dlFile(rel)));
-    actions.appendChild(mk(ic("maximize"), window.t("cs.ne_zoom"), () => { ed.classList.toggle("ne-full"); _neSyncFull(); }));
+    if (EB) {
+      const name = (it && it.name) || rel.split("/").pop();
+      const shown = (el) => !!(el && el.getClientRects && el.getClientRects().length);
+      // Built at press time: the word count, the mode switch and the hidden header buttons are read as they are now.
+      // Copy path copies `rel`, the path inside the brain that UnetiOpenNoteAt, wikilinks and UNETI AI's file tools take.
+      const items = () => {
+        const count = _neTitleCtl && _neTitleCtl.countEl;
+        const fwd = document.querySelector("#neNav button:last-child");
+        return [
+          { header: { icon: _fileIcon(it && it.ext), title: name, sub: _neShownPath(rel), meta: (count && count.dataset.full) || "" } },
+          actions.querySelector(".ne-seg") ? { modes: actions.querySelector(".ne-seg") } : null,
+          share && !shown(share) ? { icon: "share-2", label: window.t("fedit.share_title"), short: window.t("ebar.share"), tile: true, run: () => share.click() } : null,
+          { icon: "copy", label: window.t("common.copy_path"), tile: true, run: () => { if (window.UnetiCopy) window.UnetiCopy(rel, more); } },
+          { icon: "folder", label: window.t("cs.ne_file_location"), run: () => _neShowLocation(rel) },
+          { icon: "external-link", label: window.t("cs.ne_open_tab"), tile: true, run: () => window.open(_vtRaw(rel), "_blank") },
+          { icon: "download", label: window.t("cs.ne_dl_link"), tile: true, run: () => _dlFile(rel) },
+          fwd && !shown(fwd) ? { icon: "chevron-right", label: window.t("cs.ne_fwd"), disabled: fwd.disabled, run: () => fwd.click() } : null,
+          { sep: true },
+          { icon: "pencil", label: window.t("cs.ne_rename_file"), run: () => _neRenameCur(rel, it) },
+          { sep: true },
+          { icon: "trash-2", label: window.t("cs.ne_del_file"), danger: true, confirm: window.t("cs.vt_del_file", { ten: name }),
+            run: () => _neDeleteCur(rel, it, true) },
+        ];
+      };
+      const more = EB.menuButton("ellipsis", window.t("ebar.more"), items);
+      actions.appendChild(more);
+    } else {
+      // editor-bar.js did not load: the same file actions as plain buttons, so none of them goes missing.
+      const name = (it && it.name) || rel.split("/").pop();
+      [["copy", window.t("common.copy_path"), (b) => { if (window.UnetiCopy) window.UnetiCopy(rel, b); }],
+       ["folder", window.t("cs.ne_file_location"), () => _neShowLocation(rel)],
+       ["pencil", window.t("cs.ne_rename_file"), () => _neRenameCur(rel, it)],
+       ["trash-2", window.t("cs.ne_del_file") + ": " + name, () => _neDeleteCur(rel, it)],
+       ["external-link", window.t("cs.ne_open_tab"), () => window.open(_vtRaw(rel), "_blank")],
+       ["download", window.t("cs.fm_dl_title"), () => _dlFile(rel)]].forEach(([icon, label, run]) => {
+        const b = mk(ic(icon), label, () => run(b));
+        actions.appendChild(b);
+      });
+    }
+    actions.appendChild(mk(ic("maximize"), window.t("cs.ne_zoom"), () => { ed.classList.toggle("ne-full"); _neSyncFull(); }, "eb-desk"));
     actions.appendChild(mk(X_ICON, window.t("cs.ne_close"), closeNote));
   }
   function _neRenderDownload(body, actions, rel, it) {
@@ -10981,10 +11108,18 @@
   // Bảng lệnh nay ở editor-cmds.js (window.UnetiEditorCmds), KHÔNG còn nằm trong hàm này:
   // cùng một bảng đó nuôi luôn phím tắt và menu gõ "/". Để mỗi nơi giữ bảng riêng là ba chỗ
   // trôi khỏi nhau ngay lần thêm lệnh đầu tiên. Hàm này giờ chỉ còn việc vẽ nút.
-  function _neBuildToolbar(host, ctx) {
-    if (!host) return;
+  // 2026-11-30: the bar is drawn by editor-bar.js (dropdowns for paragraph style, lists and inserts; Bold, Italic and
+  // Link as buttons; on a phone it only shows while typing, on the keyboard, with OK). Returns its {micSlot}. The loop
+  // below, one button per command, stays only for a page without editor-bar.js.
+  function _neBuildToolbar(host, ctx, opts) {
+    if (!host) return null;
     const EC = window.UnetiEditorCmds;
-    if (!EC) { host.innerHTML = ""; return; }   // index.html nạp editor-cmds.js TRƯỚC console.js
+    if (!EC) { host.innerHTML = ""; return null; }   // index.html nạp editor-cmds.js TRƯỚC console.js
+    if (window.UnetiEditorBar) {
+      const bar = window.UnetiEditorBar.formatBar(host, ctx, opts);
+      if (ctx.wys) window.UnetiEditorBar.selectionBar(ctx.wys, ctx);
+      return bar;
+    }
     host.innerHTML = "";
     EC.CMDS.forEach((c) => {
       const b = document.createElement("button"); b.type = "button";
@@ -11004,9 +11139,13 @@
   // Bộ đếm "N từ · M ký tự" trên thanh công cụ của trình sửa (0.65.32, chủ dự án xin 02/10).
   // `doc()` trả {text, md}: md=true thì bỏ cú pháp markdown trước khi đếm (word-count.js).
   // Đếm lại sau mỗi lần gõ, gom 250 ms để file dài không giật. Trả hàm "đếm lại" cho chỗ gọi.
+  // 2026-11-30: `host` can be the .ne-count span of the status line under the file name (editor-bar.js title()). There
+  // the line shows the words only ("6.313 từ"); the full "words · characters" goes in its tooltip and in the More
+  // menu's header (dataset.full).
   function _neGanDemTu(host, doc, nguon) {
     if (!host || !window.UnetiWordCount) return () => {};
-    const el = document.createElement("span");
+    const inLine = !!(host.classList && host.classList.contains("ne-count"));
+    const el = inLine ? host : document.createElement("span");
     el.className = "ne-count";
     let lg = "vi";
     try { lg = window.UnetiI18n.lang(); } catch (e) {}
@@ -11015,13 +11154,16 @@
     const ve = () => {
       let r;
       try { const d = doc(); r = window.UnetiWordCount.dem(d.text, { md: d.md }); } catch (e) { return; }
-      el.textContent = window.t("cs.ne_count", { words: so(r.words), chars: so(r.chars) });
-      el.title = window.t("cs.ne_count_title", { nospace: so(r.charsNoSpace) });
+      const full = window.t("cs.ne_count", { words: so(r.words), chars: so(r.chars) });
+      const noSpace = window.t("cs.ne_count_title", { nospace: so(r.charsNoSpace) });
+      el.textContent = inLine ? window.t("cs.ne_count_words", { words: so(r.words) }) : full;
+      el.title = inLine ? full + ". " + noSpace : noSpace;
+      if (el.dataset) el.dataset.full = full;
     };
     let timer = null;
     const hen = () => { clearTimeout(timer); timer = setTimeout(ve, 250); };
     (nguon || []).forEach((n) => { if (n) n.addEventListener("input", hen); });
-    host.appendChild(el);
+    if (!inLine) host.appendChild(el);
     ve();
     return hen;
   }
@@ -11101,6 +11243,8 @@
         b.title = dich ? `${nhan}: ${dich.name} (${phim})` : `${khiTrong} (${phim})`;
         b.setAttribute("aria-label", b.title);
         b.onclick = () => _neDiLichSu(buoc);
+        // Forward leaves the row on a phone and in a narrow bar (2026-11-30); the More menu lists it there.
+        if (buoc > 0) b.className = "eb-wide eb-desk";
         host.appendChild(b);
       });
   }
@@ -11119,6 +11263,9 @@
 
   async function openNote(rel, it, opts) {
     const ed = document.getElementById("noteEditor"); if (!ed) return;
+    // The toolbar (editor-bar.js) and the Share button (file-editor.js) are the lazy group "editor", so the app opens
+    // lighter; the background load has it ready almost always, and a file opened before that waits for it here.
+    if (!window.UnetiEditorBar && window.UnetiNapCham) { try { await window.UnetiNapCham.cho("editor"); } catch (e) {} }
     it = it || {}; const ext = (it.ext || "").toLowerCase();
     // Rời một file đang sửa dở (bấm [[wikilink]], bấm file khác trong cây) thì lưu lại trước.
     // Trước bản này chữ vừa gõ bay sạch, im lặng - và nút Lùi/Tiến làm chuyện rời file xảy ra
@@ -11153,7 +11300,13 @@
     document.removeEventListener("keydown", _neKeyHandler, true);
     document.addEventListener("keydown", _neKeyHandler, true);
     try { if (window.__unetiGraph && window.__unetiGraph.pause) window.__unetiGraph.pause(); } catch (e) {}
-    document.getElementById("neTitle").innerHTML = `<span class="vt-ico">${_fileIcon(ext)}</span>${esc(it.name || rel)}`;
+    // File name with a small line under it for the save state and the word count (editor-bar.js, 2026-11-30).
+    const titleEl = document.getElementById("neTitle");
+    _neTitleCtl = window.UnetiEditorBar
+      ? window.UnetiEditorBar.title(titleEl, { icon: _fileIcon(ext), name: it.name || rel,
+          path: _neShownPath(rel) })
+      : null;
+    if (!_neTitleCtl) titleEl.innerHTML = `<span class="vt-ico">${_fileIcon(ext)}</span>${esc(it.name || rel)}`;
     const actions = document.getElementById("neActions"); const body = document.getElementById("neBody");
     _neDropPz();
     actions.innerHTML = ""; body.innerHTML = ""; body.className = "ne-body"; _neSaveFn = null;
@@ -11205,6 +11358,8 @@
       const pokeAuto = () => { if (auto) auto.poke(); };
       let applyText = (txt) => { ta.value = txt; };    // puts a restored draft into the editor
       let micTarget = () => ({ kind: "ta", el: ta });
+      let fmtBar = null;                               // the .md format bar (editor-bar.js), its mic slot
+      let typingAreas = [ta];                          // where the caret means "typing" (phone keyboard bar)
       if (isMd) {
         const wys = document.getElementById("neWys");
         // Thu muc chua CHINH file nay: de ![](anh.jpg) trong note nam o thu muc con tim anh
@@ -11221,15 +11376,20 @@
         applyText = (txt) => { ta.value = txt; srcToWys(); if (demLai) demLai(); };
         micTarget = () => (curMode === "wys" ? { kind: "wys", el: wys } : { kind: "ta", el: ta });
         let demLai = null;
-        _neBuildToolbar(body.querySelector(".ne-fmt"), { mode: () => curMode, ta, wys,
-          onChange: () => { if (demLai) demLai(); pokeAuto(); } });   // thanh công cụ chạy cả 2 chế độ
+        // OK (phone keyboard bar) saves now; the bar itself lets the keyboard go down.
+        fmtBar = _neBuildToolbar(body.querySelector(".ne-fmt"), { mode: () => curMode, ta, wys,
+          onChange: () => { if (demLai) demLai(); pokeAuto(); } },   // thanh công cụ chạy cả 2 chế độ
+          { onDone: () => { if (_neSaveFn) _neSaveFn(); } });
+        typingAreas = [wys, ta];
         // Đếm chữ HIỆN RA: chế độ Sửa lấy chữ của bản render, chế độ Mã nguồn bỏ cú pháp markdown.
-        demLai = _neGanDemTu(body.querySelector(".ne-fmt"),
+        // 2026-11-30: the count sits in the line under the file name; the format bar only without editor-bar.js.
+        demLai = _neGanDemTu(_neTitleCtl ? _neTitleCtl.countEl : body.querySelector(".ne-fmt"),
           () => (curMode === "wys" ? { text: wys.innerText, md: false } : { text: ta.value, md: true }), [ta, wys]);
         mdGetter = () => (curMode === "wys" ? (_mdFromHtml(wys.innerHTML) != null ? _mdFromHtml(wys.innerHTML) : ta.value) : ta.value);
-        const seg = document.createElement("span"); seg.className = "ne-seg";
+        // eb-desk: on a phone the switch moves into the More sheet (editor-bar.js draws it from this one).
+        const seg = document.createElement("span"); seg.className = "ne-seg eb-desk";
         [[window.t("common.edit"), "mode-wys"], [window.t("cs.ne_source"), "mode-source"]].forEach(([lbl, cls]) => {
-          const b = document.createElement("button"); b.textContent = lbl; b.classList.toggle("active", cls === (curMode === "wys" ? "mode-wys" : "mode-source"));
+          const b = document.createElement("button"); b.type = "button"; b.textContent = lbl; b.classList.toggle("active", cls === (curMode === "wys" ? "mode-wys" : "mode-source"));
           b.onclick = () => {
             const toSrc = cls === "mode-source";
             if (toSrc && curMode === "wys") wysToSrc();
@@ -11237,6 +11397,8 @@
             curMode = toSrc ? "source" : "wys";
             body.className = "ne-body ne-md " + cls;
             if (demLai) demLai();
+            if (fmtBar && fmtBar.refresh) fmtBar.refresh();
+            try { if (window.UnetiEditorBar) window.UnetiEditorBar.hideSelectionBar(); } catch (e) {}
             seg.querySelectorAll("button").forEach(x => x.classList.remove("active")); b.classList.add("active");
           };
           seg.appendChild(b);
@@ -11250,12 +11412,12 @@
           const hlLang = window.UnetiCodeHL ? window.UnetiCodeHL.langFromPath(rel) : "";
           if (hlLang) window.UnetiCodeHL.attach(ta, hlLang);
         } catch (e) {}
-        // File chữ khác không có thanh định dạng: bộ đếm đứng đầu thanh nút phía trên, đếm nguyên văn.
-        _neGanDemTu(actions, () => ({ text: ta.value, md: false }), [ta]);
+        // File chữ khác không có thanh định dạng: bộ đếm đếm nguyên văn, nằm ở dòng dưới tên file (2026-11-30);
+        // không có editor-bar.js thì đứng đầu thanh nút phía trên như trước.
+        _neGanDemTu(_neTitleCtl ? _neTitleCtl.countEl : actions, () => ({ text: ta.value, md: false }), [ta]);
         // .html (0.430.2): opens on the PREVIEW, like an artifact, with a Code tab (html-preview.js).
         if (window.UnetiHtmlPreview && window.UnetiHtmlPreview.isHtmlPath(rel)) _neHtmlTabs(body, actions, ta, rel);
       }
-      const saveBtn = document.createElement("button"); saveBtn.innerHTML = SAVE_ICON + " " + esc(window.t("common.save")); saveBtn.title = window.t("cs.ne_save_title");
       // Mốc so sánh "đã sửa gì chưa": lấy SAU khi dựng xong khung soạn, tức là bản đã vòng
       // qua markdown một lượt - xem chú thích ở `_neCoSuaChua`.
       const getter = () => (mdGetter ? mdGetter() : ta.value);
@@ -11274,10 +11436,17 @@
         } catch (e) { /* the autosave keeps the words and tries again */ }
         return false;
       };
-      // The button shows the autosave state, like Google Docs: Save, Saving..., Saved, or the error.
+      // No Save button since 2026-11-30 (owner: autosave on a pause, OK, X, leaving the screen and Ctrl+S is enough).
+      // The line under the file name shows the autosave state like Google Docs: Saved, Saving..., or a red "not saved,
+      // tap to retry". Without editor-bar.js a plain Save button stands in.
+      const titleCtl = _neTitleCtl;
+      let saveBtn = null;
+      if (!titleCtl) {
+        saveBtn = document.createElement("button"); saveBtn.type = "button";
+        saveBtn.innerHTML = SAVE_ICON + " " + esc(window.t("common.save")); saveBtn.title = window.t("cs.ne_save_title");
+      }
       const paintSave = (st) => {
-        saveBtn.classList.toggle("ne-saved", st === "saved");
-        saveBtn.classList.toggle("ne-save-err", st === "error");
+        if (titleCtl) { titleCtl.save(st); return; }
         saveBtn.innerHTML = st === "saved" ? CHECK_ICON + " " + esc(window.t("cs.ne_saved"))
           : st === "saving" ? SAVE_ICON + " " + esc(window.t("cs.ne_saving"))
           : st === "error" ? WARN_ICON + " " + esc(window.t("cs.ne_save_err"))
@@ -11301,21 +11470,30 @@
       } else {
         _neSaveFn = async () => { const ok = await write(getter()); paintSave(ok ? "saved" : "error"); return ok; };
       }
-      saveBtn.onclick = () => _neSaveFn();
-      actions.appendChild(saveBtn);
+      if (titleCtl) { titleCtl.save("idle"); titleCtl.onRetry(() => _neSaveFn && _neSaveFn()); }
+      else { saveBtn.onclick = () => _neSaveFn(); actions.appendChild(saveBtn); }
       // Mic: speak and the words land at the cursor (editor-dictate.js), same recorder as the chat box. Prose files
-      // only (.md, .txt): dictating into JSON or code is not something anyone asked for.
+      // only (.md, .txt): dictating into JSON or code is not something anyone asked for. A .md file has it in the
+      // format bar (on a phone, the keyboard bar); a .txt file on the title row.
       if (window.UnetiEditorDictate && (isMd || ext === ".txt")) {
         _neMic = window.UnetiEditorDictate.attach({
-          host: body.querySelector(".ne-fmt") || actions,
+          host: (fmtBar && fmtBar.micSlot) || body.querySelector(".ne-fmt") || actions,
           target: micTarget,
           onChange: pokeAuto,
         });
-        if (!body.querySelector(".ne-fmt")) actions.insertBefore(_neMic.button, saveBtn);
+        if (fmtBar) _neMic.button.classList.add("eb-ib");
+        else if (saveBtn && !body.querySelector(".ne-fmt")) actions.insertBefore(_neMic.button, saveBtn);
       }
       _neCommonBtns(actions, rel, it);
+      // Phone: the format bar (or, for other text files, a bar with only OK) shows while the caret is in the text.
+      if (window.UnetiEditorBar) {
+        _neTyping = window.UnetiEditorBar.typing(document.getElementById("noteEditor"), typingAreas,
+          { onDone: () => { if (_neSaveFn) _neSaveFn(); }, dockHost: isMd ? null : document.getElementById("noteEditor") });
+      }
       _vtMarkActive(isMd ? rel : null);
-      if (!body.classList.contains("mode-preview")) ta.focus();   // a preview needs no keyboard (phones)
+      // A preview needs no keyboard, and on a phone a file opens for reading: the keyboard comes when the text is tapped.
+      const phone = !!(window.UnetiEditorBar && window.UnetiEditorBar.isPhone());
+      if (!body.classList.contains("mode-preview") && !phone) ta.focus();
       return;
     }
     _neRenderDownload(body, actions, rel, it); _vtMarkActive(null);
@@ -11335,7 +11513,8 @@
       shown = ta.value;
       HP.render(prev, ta.value, rel, (p) => _vtRaw(p));
     };
-    const seg = document.createElement("span"); seg.className = "ne-seg";
+    // eb-desk: on a phone the switch moves into the More sheet (editor-bar.js draws it from this one).
+    const seg = document.createElement("span"); seg.className = "ne-seg eb-desk";
     [["preview", window.t("crender.ap_preview")], ["source", window.t("crender.ap_source")]].forEach(([mode, lbl]) => {
       const b = document.createElement("button"); b.type = "button"; b.textContent = lbl;
       b.classList.toggle("active", mode === "preview");

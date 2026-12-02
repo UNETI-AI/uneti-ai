@@ -15,7 +15,7 @@ UNETI AI **Claude, ChatGPT, Gemini, Grok** और आपके चुने ह�
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](../../../LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/uneti-ai/uneti-ai?color=f97316)](https://github.com/uneti-ai/uneti-ai/commits/main)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)](../../../requirements.txt)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?logo=docker&logoColor=white)](https://github.com/uneti-ai/uneti-ai/pkgs/container/uneti-ai)
+[![Docker](https://img.shields.io/badge/docker-GitHub-2496ed?logo=docker&logoColor=white)](https://github.com/)
 [![MCP](https://img.shields.io/badge/tools-Model%20Context%20Protocol-8b5cf6)](https://modelcontextprotocol.io)
 
 <!-- flags:start -->
@@ -152,7 +152,7 @@ UNETI AI में model एक ऐसा पुर्ज़ा है जिस
 हर ब्रेन आपके जुड़े हुए MCP servers को call कर सकता है, Brain को पढ़ और लिख सकता है, skills चला सकता है, Kanban में काम queue कर सकता है, और agents, workflows, loops और reminders बना सकता है। CLI engines इसके अलावा **shell commands** चलाते हैं, **web से fetch और search** करते हैं, और **parallel sub-agents** शुरू करते हैं।
 
 > [!WARNING]
-> **किसी subscription से background काम करवाने से पहले एक बात।** Anthropic, Claude Pro/Max को Claude Code के **सामान्य निजी इस्तेमाल** तक सीमित रखता है। लगातार background execution (loops, reminders, Kanban jobs, chatbots), VPS पर चलाना, या कई लोगों का एक ही account शेयर करना, ये सब उस दायरे से बाहर हैं, इसलिए account **block होने का जोखिम** है, हालाँकि अब तक UNETI AI के पास ऐसा कोई मामला दर्ज नहीं है। अगर आपके साथ ऐसा हो, तो कृपया [Issues](https://github.com/uneti-ai/uneti-ai/issues/new/choose) में developer को बताइए। UNETI AI आपका login token कभी नहीं पढ़ता: यह असली `claude` binary चलाता है, लेकिन इससे चौबीसों घंटे का background इस्तेमाल जायज़ नहीं हो जाता। सुरक्षित रहने के लिए Models page पर Claude Code को **API key** पर चलाइए, या **background-work model** को किसी दूसरे provider पर सेट कीजिए। यही सावधानी xAI plan पर भी लागू होती है। देखें `server/claude_auth.py`।
+> **किसी subscription से background काम करवाने से पहले एक बात।** Anthropic, Claude Pro/Max को Claude Code के **सामान्य निजी इस्तेमाल** तक सीमित रखता है। लगातार background execution (loops, reminders, Kanban jobs, chatbots), VPS पर चलाना, या कई लोगों का एक ही account शेयर करना, ये सब उस दायरे से बाहर हैं, इसलिए account **block होने का जोखिम** है, हालाँकि अब तक UNETI AI के पास ऐसा कोई मामला दर्ज नहीं है। अगर आपके साथ ऐसा हो, तो कृपया [Issues](https://github.com/uneti-ai/uneti-ai/issues/new) में developer को बताइए। UNETI AI आपका login token कभी नहीं पढ़ता: यह असली `claude` binary चलाता है, लेकिन इससे चौबीसों घंटे का background इस्तेमाल जायज़ नहीं हो जाता। सुरक्षित रहने के लिए Models page पर Claude Code को **API key** पर चलाइए, या **background-work model** को किसी दूसरे provider पर सेट कीजिए। यही सावधानी xAI plan पर भी लागू होती है। देखें `server/claude_auth.py`।
 
 ---
 
@@ -476,7 +476,7 @@ Bug reports, ideas, अनुवाद और pull requests, सबका स्
 | [ARCHITECTURE.md](../../../ARCHITECTURE.md) | सारे हिस्से आपस में कैसे जुड़ते हैं, और server modules का नक्शा |
 | [docs/dev/GLOSSARY.md](../../../docs/dev/GLOSSARY.md) | Code base वियतनामी में लिखा गया था: यह `nhac_hen` (reminder) जैसे नामों का मतलब समझाता है |
 | [docs/dev/adding-a-language.md](../../../docs/dev/adding-a-language.md) | UNETI AI को अपनी भाषा में अनुवाद करना, कदम-दर-कदम |
-| [Issue templates](https://github.com/uneti-ai/uneti-ai/issues/new/choose) | Bug report, feature request, अनुवाद की पेशकश |
+| [Issue templates](https://github.com/uneti-ai/uneti-ai/issues/new) | Bug report, feature request, अनुवाद की पेशकश |
 
 कृपया [Code of Conduct](../../../CODE_OF_CONDUCT.md) का पालन कीजिए, और security समस्याओं की रिपोर्ट [SECURITY.md](../../../SECURITY.md) में बताए तरीके से निजी रूप से कीजिए।
 

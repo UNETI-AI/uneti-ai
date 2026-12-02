@@ -43,6 +43,7 @@ import chat_files
 import chatbot_doc_tools
 import bot_images
 import bot_reaction
+import bot_private_reply
 import bot_split
 import bot_linked_docs
 import chatbot_grounding
@@ -52,6 +53,7 @@ import chatbot_reply_policy_store
 import chatbot_store
 import chatbot_tu_dong
 import conversations
+import customer_avatar
 import delivery_ledger
 import limit_learner
 import localefmt
@@ -451,6 +453,54 @@ def _bao_chu_bell(cfg: dict, meta: dict, text: str, note: str) -> bool:
     return True
 
 
+def wire_customer_rules(fn) -> None:
+    """`fn(brain, slug) -> [rule]`: the rules the owner taught the agent for every customer, from the inbox's "Bàn với
+    Agent" panel (2026-11-30, inbox_agent_chat.py). Wired by main.py after the agent stores exist."""
+    _deps["customer_rules"] = fn
+
+
+# The owner's own words, taught from the inbox; placed right after the Agent file they refine. English, as every new
+# prompt text (docs/quy-uoc-dev.md).
+_CUSTOMER_RULES = ("\n## How your owner wants customers handled (taught in the inbox, newest last)\n"
+                   "Your owner taught you these while discussing real customers with you. Follow them with every "
+                   "customer; when two disagree, the later one wins. They refine the instructions above, they do not "
+                   "replace your documents for facts such as prices.\n{rules}")
+
+
+# Rules the owner taught for THIS chat only ("Chỉ khách này" in the inbox panel), after the general ones they refine.
+_CHAT_RULES = ("\n## How your owner wants THIS customer handled (taught in the inbox, this chat only)\n"
+               "Your owner set these for this one chat. Follow them here; where they differ from the rules for every "
+               "customer, these win.\n{rules}")
+
+
+def chat_rules(cfg: dict, meta: dict) -> list:
+    """The owner's rules for the chat of this turn (any kind: private, group, comment thread), [] when none."""
+    m = meta or {}
+    if not m.get("chat_id"):
+        return []
+    try:
+        aid, kenh = _tai_khoan_cua(cfg or {}, m)
+        return [chatbot_reply_policy.strip_hidden(r) for r in conversations.taught_rules_of_chat(kenh, aid, str(m["chat_id"]))]
+    except Exception as e:      # noqa: BLE001 - no rules is better than no reply
+        print(f"[chatbot chat rules] {type(e).__name__}: {e}", file=sys.stderr)
+        return []
+
+
+def customer_rules_block(bot: dict) -> str:
+    """The block of taught rules for this bot's Agent, "" when there are none or nothing is wired."""
+    fn = _deps.get("customer_rules")
+    a = (bot or {}).get("agent") or {}
+    if not fn or not a.get("slug"):
+        return ""
+    try:
+        rules = [str(r).strip() for r in (fn(a.get("brain") or (bot or {}).get("brain") or "brain", a["slug"]) or [])]
+    except Exception as e:      # noqa: BLE001 - no rules is better than no reply
+        print(f"[chatbot prompt] customer rules: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+    rules = [r for r in rules if r]
+    return _CUSTOMER_RULES.format(rules="\n".join("- " + r for r in rules)) if rules else ""
+
+
 def build_bot_prompt(bot: dict) -> str:
     """System prompt của một lượt bot = ĐÚNG file Agent, cộng tài liệu đã tra sẵn.
 
@@ -500,6 +550,12 @@ def build_bot_prompt(bot: dict) -> str:
         phan.append(_CAU_RIENG_BAO_CHU)
     if than.strip():
         phan.append("\n" + than.strip())
+    taught = customer_rules_block(bot)
+    if taught:
+        phan.append(taught)
+    mine = [str(r).strip() for r in ((bot or {}).get("_chat_rules") or []) if str(r).strip()]
+    if mine:
+        phan.append(_CHAT_RULES.format(rules="\n".join("- " + r for r in mine)))
     if not meta:
         # Agent bị xoá hay đổi slug: bot đang chạy mà KHÔNG có hướng dẫn nào. Một dòng nêu
         # đúng sự thật đó, để nó thận trọng thay vì tự tin bịa. Đây là lấp chỗ trống khi không
@@ -553,6 +609,9 @@ def build_bot_prompt(bot: dict) -> str:
     hs = (bot or {}).get("_customer_profile")
     if hs:
         phan.append(_CUSTOMER_PROFILE.format(khoi=hs))
+    # What the customer's profile picture suggests about how to address them (2026-11-30, customer_avatar.py).
+    if (bot or {}).get("_avatar_hint"):
+        phan.append(customer_avatar.prompt_block(str(bot["_avatar_hint"])))
     if (bot or {}).get("_ad_context"):
         phan.append(str(bot["_ad_context"]))
     # Per-chat exception (0.172.0). LAST on purpose: the personal Zalo paragraph above says to stay silent on family
@@ -919,6 +978,22 @@ def customer_profile(cfg: dict, meta: dict) -> str:
         return _PROFILE_TAG_RE.sub(" ", text).strip()[:CUSTOMER_PROFILE_MAX]
     except Exception as e:      # noqa: BLE001 - no profile is better than no answer
         print(f"[chatbot customer profile] {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
+
+
+async def avatar_hint(cfg: dict, meta: dict) -> str:
+    """What the profile picture of the person in this PRIVATE chat suggests about addressing them (customer_avatar.py),
+    or "". A group never gets one. Waits at most `customer_avatar.WAIT_S`; never raises."""
+    m = meta or {}
+    try:
+        if _rp_is_group(m) or not m.get("chat_id"):
+            return ""
+        account_id, channel = _tai_khoan_cua(cfg or {}, m)
+        root = Path(_deps["brain_root"](cfg["brain"]))
+        return await customer_avatar.hint_for_turn(channel, account_id, str(m["chat_id"]), str(m.get("user_avatar") or ""),
+                                                   root)
+    except Exception as e:      # noqa: BLE001 - no guess is better than no answer
+        print(f"[chatbot avatar hint] {type(e).__name__}: {e}", file=sys.stderr)
         return ""
 
 
@@ -2332,6 +2407,8 @@ def record_customer_message(cfg: dict, meta: dict, text: str) -> None:
             cfg, meta, sender_type="customer",
             sender_id=str(meta.get("user_id") or meta.get("username") or ""),
             sender_name=meta.get("user_name") or meta.get("username") or "",
+            # The profile picture link when the channel gave one (2026-11-30, customer_avatar.py).
+            sender_avatar=meta.get("user_avatar") or "",
             message_type=conversations.loai_tin_tu_chu(text), text=text,
             external_message_id=str(meta.get("message_id") or ""),
             metadata={"username": meta.get("username") or ""},
@@ -2744,6 +2821,9 @@ def _make_answer_fn(bot_id: str):
                   file=sys.stderr)
             return {"text": "", "files": [], "im_lang": True}
         _compose_started(on_compose)
+        # The look at the customer's profile picture (customer_avatar.py) runs while the documents are searched, so a
+        # new customer's first reply rarely waits for it.
+        avatar_task = asyncio.ensure_future(avatar_hint(cfg, meta))
 
         # Tra tài liệu TRƯỚC rồi nhét vào prompt, thay vì trông vào việc model tự chịu mở file.
         # Lượt Tự đánh giá đã tra ở trên rồi, dùng lại kết quả đó chứ không quét đĩa lần hai.
@@ -2759,6 +2839,8 @@ def _make_answer_fn(bot_id: str):
         cfg["_zalo_labels"] = list((meta or {}).get("zalo_labels") or [])
         cfg["_ngu_canh_nhom"] = ngu_canh_nhom(meta, kenh_luot, aid_luot)
         cfg["_customer_profile"] = customer_profile(cfg, meta)
+        cfg["_avatar_hint"] = await avatar_task
+        cfg["_chat_rules"] = chat_rules(cfg, meta)
         cfg["_ad_context"] = ad_context(cfg, meta)
         cfg["_ngu_canh_plugin"] = await plugin_context(cfg, meta or {}, kenh_luot, aid_luot)
         # Trong nhóm Zalo cá nhân cả nhóm dùng CHUNG một mạch hội thoại (khoá theo nhóm), nên
@@ -2843,6 +2925,15 @@ def _make_answer_fn(bot_id: str):
             reaction = rp_dec.reaction or None       # the judge chose one when it let the bot speak
         if kenh_luot not in bot_reaction.CHANNELS:
             reaction = None
+        # The bot's one private message to a commenter (2026-11-30, `[PRIVATE_REPLY: ...]`, bot_private_reply): always
+        # out of the public text; passed on only on a comment turn of a Page that allows it (`private_reply_allowed`).
+        private_text = None
+        if not loi_ky_thuat and dap:
+            dap, private_text = bot_private_reply.pick(dap)
+            out = dict(out or {})
+            out["text"] = dap
+        if not (meta or {}).get("private_reply_allowed"):
+            private_text = None
         # Bot TỰ QUYẾT im lặng (được dạy ở Zalo cá nhân và ở lượt Tự đánh giá, xem _CAU_ZALO_CA_NHAN
         # và _CAU_NHOM_TU_DONG). Đây không phải lượt "bí" và cũng không phải lượt lỗi: bot hiểu
         # tin nhắn và chọn không nhân danh chủ trả lời. Ghi vào nhật ký để chủ soi lại được, nhưng
@@ -2874,7 +2965,20 @@ def _make_answer_fn(bot_id: str):
                 "chuyen_nguoi": False, "bi": False,
                 "muc_quyen": cfg.get("muc_quyen") or "suggest",
             })
-            return {"text": "", "files": [], "im_lang": True, "reaction": reaction}
+            return {"text": "", "files": [], "im_lang": True, "reaction": reaction, "private_reply": private_text}
+        if not loi_ky_thuat and private_text and not dap.strip() and not (out or {}).get("files"):
+            # Only the private message, nothing public: the commenter gets it in their inbox, the comment no answer.
+            _rp_retract(rp_dec, "agent_silent")
+            _BI_LIEN_TIEP[(bot_id, chat_id)] = 0
+            chatbot_log.ghi(bot_id, {
+                "chat_id": chat_id, "chat_type": (meta or {}).get("chat_type"),
+                "user_name": (meta or {}).get("user_name"), "hoi": text,
+                "dap": "(private reply only) " + private_text[:300], "loi": "", "bo_qua": "bot_private_reply_only",
+                "co_tai_lieu": bool(tl.get("co")), "nguon": tl.get("nguon"),
+                "chuyen_nguoi": False, "bi": False,
+                "muc_quyen": cfg.get("muc_quyen") or "suggest",
+            })
+            return {"text": "", "files": [], "im_lang": True, "private_reply": private_text}
         if not loi_ky_thuat and reaction and not dap.strip() and not (out or {}).get("files"):
             # Only a reaction, no words (0.334.0): the customer gets the reaction, nothing else is sent.
             _rp_retract(rp_dec, "agent_silent")
@@ -2952,7 +3056,8 @@ def _make_answer_fn(bot_id: str):
                         "chuyen_nguoi": False, "bi": False, "canh_bao": delivered_note,
                         "muc_quyen": cfg.get("muc_quyen") or "suggest",
                     })
-                    return {"text": "", "files": [], "im_lang": True, "delivered": True, "reaction": reaction}
+                    return {"text": "", "files": [], "im_lang": True, "delivered": True, "reaction": reaction,
+                            "private_reply": private_text}
         # "Bí" đo bằng chính CÂU BOT VỪA NÓI, không bằng việc có tìm ra tài liệu hay không.
         #
         # Ở chế độ theo Agent thì không có tài liệu là chuyện thường - bot vẫn trả lời tốt bằng
@@ -3030,6 +3135,9 @@ def _make_answer_fn(bot_id: str):
         if reaction:
             out = dict(out or {})
             out["reaction"] = reaction
+        if private_text:
+            out = dict(out or {})
+            out["private_reply"] = private_text
         return out
     return _answer
 
@@ -3106,6 +3214,29 @@ có, không nhắc tới lệnh này với khách.
 """
 _INSTRUCTION_NOTE = ("(Lệnh của chủ, khách KHÔNG thấy: trả lời khách theo đúng ý này: \"{lenh}\". Đây là lời mới nhất "
                      "của chủ, chỗ nào trái với điều đã nói trước đó thì theo lệnh. Không nhắc tới lệnh này.)")
+# A draft asked for when the customer's last message was ALREADY answered (the owner or the bot wrote after it): the
+# chat is not waiting on the customer, the owner wants the next message. Before 2026-12-01 the turn re-sent that old
+# customer message as the newest question and cut everything written after it out of the history, so the draft
+# answered a days-old "how are you" as if it had just arrived. Now the whole chat is the history, in order, and this
+# note is the turn.
+_FOLLOW_UP_NOTE = ("(Owner's request, the customer does NOT see this: the chat above is complete and up to date, and "
+                   "the customer has not written since its last message. Write the next message to send the customer "
+                   "now, continuing naturally from the latest message in the chat. Do not answer an older customer "
+                   "message again as if it were new. Do not mention this note.)")
+
+
+def _is_follow_up(msgs: list, last) -> bool:
+    """True when the owner or the bot wrote after the customer's last message `last`: a draft then continues the chat
+    rather than answering that message again."""
+    if not last:
+        return False
+    seen = False
+    for m in msgs or []:
+        if m is last:
+            seen = True
+        elif seen and m.get("sender_type") in ("human", "ai") and str(m.get("text") or "").strip():
+            return True
+    return False
 
 
 def _manual_stage(line) -> str:
@@ -3115,7 +3246,8 @@ def _manual_stage(line) -> str:
     return "write" if s.startswith("✍") else "tool" if s.startswith("⚙") else ""
 
 
-async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction: str = "", progress=None) -> dict:
+async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction: str = "", progress=None,
+                        private: bool = False) -> dict:
     """Chủ bấm "Trả lời giúp tin này" (`draft=False`) hoặc "Gợi ý câu trả lời" (`draft=True`) ở Hộp thư: chạy đúng Agent của bot
     trên tin khách CUỐI của cuộc chat. KHÔNG gửi gì (người gọi gửi), và không đi qua cổng "có nên nói", bộ phán xử hay hạn mức tự nói,
     vì đây là lời nhờ của chính chủ.
@@ -3131,6 +3263,9 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
 
     `progress(code)`: told each stage as it starts ("docs", "image", "think", "tool", "write"), so the inbox can show
     the owner what the A.I. is doing during a turn that takes many seconds. A failing callback never costs the reply.
+
+    `private` (2026-11-30): a Facebook or Instagram comment thread whose LAST customer message is the comment the
+    owner messages privately. The model is told it writes that private message, not a public answer under it.
     """
     async def stage(code):
         if progress and code:
@@ -3154,7 +3289,9 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
                  else VIDEO_TRON if (last or {}).get("message_type") == "video"
                  else AUDIO_TRON if (last or {}).get("message_type") == "audio"
                  else str((last or {}).get("text") or "").strip())
-    if (not last or not chu_khach) and not lenh:
+    # A draft after the chat moved on (`_FOLLOW_UP_NOTE`): no customer message to answer, the history is the context.
+    follow_up = bool(draft and _is_follow_up(msgs, last))
+    if (not last or not chu_khach) and not lenh and not follow_up:
         return {"ok": False, "code": "no_message", "error": localefmt.chu("Chưa có tin khách để trả lời",
                                                                           "No customer message to reply to yet")}
     if not last:
@@ -3165,6 +3302,19 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
                                                                     "The bot is already drafting for this chat, wait a moment")}
     _MANUAL_BUSY.add(conv_id)
     meta = manual_meta(conv, last)
+    recent = []
+    if follow_up:
+        # No message of this turn to cut out of the history (`_without_current` keeps every row), and the customer's
+        # old photo, voice or video was already answered: the model does not look at it again.
+        meta["message_id"] = ""
+        for k in ("co_anh", "image_url", "anh_quote", "audio_urls", "video_url"):
+            meta.pop(k, None)
+        recent = [str(m.get("text") or "").strip() for m in (msgs or [])[-4:]
+                  if m.get("sender_type") in ("customer", "human", "ai")]
+        chu_khach = ""
+    if private and meta.get("ghi_chu_dau") and meta["chat_id"].startswith(("cmt:", "igc:")):
+        import messenger_bot
+        meta["ghi_chu_dau"] = messenger_bot.private_reply_note(meta.get("user_name"), meta["chat_id"].startswith("igc:"))
     # Per-chat exception (0.172.0, review of #653): the owner's "Reply for me" / "Suggest a reply" runs this chat at the
     # SAME level as the live bot would, never at the bot-wide one. A chat lowered out of distrust stays lowered here too.
     cfg = chatbot_store.ap_ngoai_le(cfg, meta)
@@ -3177,14 +3327,19 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
         except Exception as e:      # noqa: BLE001 - không đọc được phiên thì nháp không có ngữ cảnh kho, vẫn chạy
             print(f"[chatbot {bot_id}] đọc phiên cho bản nháp lỗi: {type(e).__name__}", file=sys.stderr)
     try:
-        text = chu_khach or lenh
+        # The documents search reads the owner's order, else what the chat is about lately (a follow-up has no question).
+        text = chu_khach or lenh or " ".join(t for t in recent if t)[-600:]
         _aid, kenh = _tai_khoan_cua(cfg, meta)
         cfg["_kenh_luot"], cfg["_tu_dong"] = kenh, False
         cfg["_ngu_canh_nhom"] = ngu_canh_nhom(meta, kenh, _aid)
         cfg["_customer_profile"] = customer_profile(cfg, meta)
+        cfg["_avatar_hint"] = await avatar_hint(cfg, meta)
+        cfg["_chat_rules"] = chat_rules(cfg, meta)
         cfg["_ad_context"] = ad_context(cfg, meta)
         text_engine = text
-        if kenh == "zalo_personal" and meta["chat_type"] == "group" and meta["user_name"]:
+        if follow_up:
+            text_engine = _FOLLOW_UP_NOTE
+        elif kenh == "zalo_personal" and meta["chat_type"] == "group" and meta["user_name"]:
             text_engine = f"[{meta['user_name']}] {text}"      # cả nhóm chung một mạch: model phải biết ai đang nói
         sees_media = bool(chu_khach and (meta.get("co_anh") or meta.get("video_url") or meta.get("audio_urls")))
         await stage("image" if sees_media else "docs")
@@ -3201,7 +3356,7 @@ async def manual_answer(conv: dict, msgs: list, draft: bool = False, instruction
             # In the system prompt (strongest place) AND after the customer's words (the last thing read).
             cfg["_lenh_chu"] = lenh
             note = _INSTRUCTION_NOTE.format(lenh=lenh.replace('"', "'"))
-            text_engine = (text_engine + "\n\n" + note) if chu_khach else note
+            text_engine = (text_engine + "\n\n" + note) if (chu_khach or follow_up) else note
         if meta.get("ghi_chu_dau"):
             text_engine = str(meta["ghi_chu_dau"]) + "\n" + text_engine
         kw = {"channel": kenh, "bot": cfg}
@@ -3503,6 +3658,7 @@ async def try_message(bot_id: str, text: str, chat_type: str = "private", mentio
         cfg["_bao_chu"] = chatbot_tu_dong.private_escalation(cfg, meta)
         cfg["_ngu_canh_nhom"] = ngu_canh_nhom(meta, kenh, aid)
         cfg["_customer_profile"] = customer_profile(cfg, meta)
+        cfg["_chat_rules"] = chat_rules(cfg, meta)
         cfg["_ngu_canh_plugin"] = await plugin_context(cfg, meta, kenh, aid, trial=True)
         text_engine = text
         if kenh == "zalo_personal" and grp:
@@ -3599,7 +3755,7 @@ def start_bot(bot_id: str) -> tuple[bool, str]:
     if not _deps.get("answer"):
         return False, localefmt.chu("Bộ giám sát chưa được nối vào server", "The supervisor is not wired into the server yet")
     ds = chatbot_store.tokens(bot_id)
-    nhan_kenh = chatbot_store.KENH_NHAN.get(str(cfg.get("channel") or ""), str(cfg.get("channel") or ""))
+    nhan_kenh = channels.nhan(str(cfg.get("channel") or ""))
     if not any(tok for _, tok in ds):
         return False, localefmt.chu(f"Chưa có token {nhan_kenh} cho bot này", f"This bot has no {nhan_kenh} token yet")
     stop_bot(bot_id)      # huỷ TRƯỚC khi tạo: hai poller cùng token thì máy chủ trả 409 và cả hai chết

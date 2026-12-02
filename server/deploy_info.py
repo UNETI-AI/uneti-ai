@@ -25,6 +25,7 @@ def deploy_mode() -> str:
     return "native"
 
 
+# The official image lives on GitHub (Cloudflare R2) since 0.686.0; ghcr.io went with the GitHub account.
 OFFICIAL_IMAGE = "ghcr.io/uneti-ai/uneti-ai"
 
 

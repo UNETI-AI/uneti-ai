@@ -18,7 +18,7 @@ UNETI AI को किसी भी सामान्य ऐप की तर�
   ```
   यह कमांड UNETI AI डाउनलोड करता है, **UNETI AI** को **Applications** में कॉपी करता है और उसी Terminal विंडो में इंस्टॉल कर देता है (यह एक बार UNETI AI एडमिन खाता बनाने और Mac का पासवर्ड पूछ सकता है)। इसके बाद UNETI AI को Launchpad से खोलें।
 
-  फ़ाइल से इंस्टॉल करना चाहते हैं? [UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg) डाउनलोड करें, खोलें, **UNETI AI** को **Applications** में खींचें, फिर Launchpad से खोलें। यह अभी Apple Developer ID से साइन नहीं है, इसलिए macOS पहली बार खोलने से रोकता है: इसे अनुमति देने का तरीका नीचे "ब्लॉक होने पर" वाले हिस्से में है।
+  फ़ाइल से इंस्टॉल करना चाहते हैं? [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip) डाउनलोड करें, खोलें, **UNETI AI** को **Applications** में खींचें, फिर Launchpad से खोलें। यह अभी Apple Developer ID से साइन नहीं है, इसलिए macOS पहली बार खोलने से रोकता है: इसे अनुमति देने का तरीका नीचे "ब्लॉक होने पर" वाले हिस्से में है।
 
 आइकन पर क्लिक करने से UNETI AI अपनी अलग विंडो में खुलता है (बिना एड्रेस बार), कंप्यूटर के साथ अपने आप चालू होता है, और ऐप का **Update** बटन सामान्य रूप से काम करता है। आपका डेटा यूज़र फ़ोल्डर के `UNETI-AI` फ़ोल्डर में रहता है; ऐप हटाने पर भी यह फ़ोल्डर बना रहता है।
 

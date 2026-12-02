@@ -15,7 +15,7 @@ Cài UNETI AI như một ứng dụng bình thường: tải một file, bấm m
   ```
   Lệnh này tải UNETI AI về, chép **UNETI AI** vào **Applications** rồi cài luôn trong cửa sổ Terminal đó (có thể hỏi đặt tài khoản quản trị UNETI AI và mật khẩu máy Mac một lần). Xong thì mở UNETI AI từ Launchpad.
 
-  Thích tải file hơn? Tải [UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg), mở ra, kéo **UNETI AI** vào **Applications**, rồi mở từ Launchpad. File chưa ký bằng Apple Developer ID, nên lần mở đầu macOS sẽ chặn: cách mở nằm ở mục "bị chặn" bên dưới.
+  Thích tải file hơn? Tải [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip), mở ra, kéo **UNETI AI** vào **Applications**, rồi mở từ Launchpad. File chưa ký bằng Apple Developer ID, nên lần mở đầu macOS sẽ chặn: cách mở nằm ở mục "bị chặn" bên dưới.
 
 Bấm vào biểu tượng là UNETI AI mở thành cửa sổ riêng (không thanh địa chỉ), UNETI AI tự chạy cùng máy, nút **Cập nhật** trong app dùng được như thường. Dữ liệu nằm ở thư mục `UNETI-AI` trong thư mục người dùng; gỡ app không xoá thư mục này.
 

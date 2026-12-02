@@ -1071,6 +1071,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
     max-height: min(72dvh, calc(100dvh - 76px - env(safe-area-inset-bottom, 0px)));
     border-radius: 14px;
   }
+  .notification-panel.menu-open { min-height: min(72dvh, calc(100dvh - 76px - env(safe-area-inset-bottom, 0px))); }
   .notification-shade { background: var(--scrim); backdrop-filter: blur(2px); }
   .noti-head { padding: 14px 13px 12px; }
   .noti-list { padding: 7px; }
@@ -1452,6 +1453,12 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .conn-risk { font-size: 13px; background: var(--warn-wash); border: 1px solid var(--warn-line);
   border-radius: 8px; padding: 10px 12px; line-height: 1.55;
   white-space: pre-line; overflow-wrap: anywhere; }
+/* QR sign-in warnings of a pack connector (0.680.0): a numbered list inside the (i) popup, and the tick the owner
+   gives before the QR shows. */
+.conn-warn-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; line-height: 1.55;
+  white-space: normal; overflow-wrap: anywhere; }
+.conn-ack { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; font-size: 14px; line-height: 1.5; }
+.conn-ack input { margin-top: 3px; flex: 0 0 auto; }
 .conn-wizard { display: flex; flex-direction: column; gap: 10px; }
 .wiz-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .wiz-links .wiz-open { margin-left: 0; font-size: 13px; padding: 7px 12px; }
@@ -2107,7 +2114,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
    màn cùng một luật, đúng luật mà màn hẹp vẫn chạy từ trước. */
 .ws-main.edit-on > .ws-slot { display: none; }
 .ws-main.edit-on > .ws-onboard { display: none; }
-.ws-main.edit-on > .ws-bar, .ws-main.edit-on > .ws-id { display: none; }
+.ws-main.edit-on > .ws-bar, .ws-main.edit-on > .ws-idrow { display: none; }
 .ws-right { width: 320px; flex: none; overflow: hidden; padding: 14px 12px;
   display: flex; flex-direction: column; gap: 8px;
   border-left: 1px solid var(--glass-brd); background: var(--surface-1); }
@@ -2122,12 +2129,11 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-rtabs .cside-tab svg { flex: none; }
 .ws-rtabs .ws-rtab-dot { flex: none; }
-/* Cột phải co xuống 272px ở màn hẹp hơn: chia ba thì mỗi tab còn 76px, không đủ cho cả icon
-   lẫn chữ ("Thư mục" bị cắt đuôi). Bỏ ICON chứ không cắt CHỮ - chữ mới là thứ nói tab nào là
-   tab nào, icon chỉ là trang trí khi có chỗ. */
-@media (max-width: 1240px) {
-  .ws-rtabs .cside-tab svg { display: none; }
-}
+/* 2026-11-30 (owner): on a computer too, like on a phone, a tab shows only its icon and the chosen one adds its name,
+   so the three tabs never crowd the column. */
+.ws-rtabs .cside-tab { flex: none; }
+.ws-rtabs .cside-tab svg { display: block; width: 16px; height: 16px; }
+.ws-rtabs .cside-tab:not(.active) .ws-rtab-lbl { display: none; }
 .ws-rpane { display: none; flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .ws-rpane.on { display: flex; flex-direction: column; }
 .ws-rpane[data-rpane="cai"] { gap: 0; }
@@ -2215,9 +2221,17 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 /* Tên + vai trò của cộng sự CẮT BỚT bằng ba chấm, tuyệt đối không xuống dòng. Vai trò trong
    file agent là cả một câu, nên để nó tự ngắt dòng là thanh tiêu đề cao mấy trăm pixel và
    ĐẨY Ô NHẬP RỚT KHỎI MÀN HÌNH (đo thật ở màn 1024px: ô nhập nằm ở y=850/768). */
-.ws-id { flex: none; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; margin: 0 2px 8px; }
+/* The name row: the partner's name, then (on a phone) the chat's outline button at the right end (chat-marks.js). */
+.ws-idrow { flex: none; min-width: 0; display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; }
+.ws-marks-host { flex: none; margin-left: auto; display: inline-flex; }
+.ws-marks-host:empty { display: none; }
+.ws-id { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .ws-id:has(.ws-err) { flex-wrap: wrap; }
 #wsRightBtn { margin-left: auto; }
+/* 2026-11-30: the chat's project chip sits at the right edge, just before the panel toggle. */
+.ws-bar .ws-proj-host { margin-left: auto; min-width: 0; }
+.ws-bar .ws-proj-host:empty { display: none; }
+.ws-bar .ws-proj-host:not(:empty) + #wsRightBtn { margin-left: 0; }
 .ws-id > svg, .ws-id > .ic { flex: none; }
 .ws-id > div { min-width: 0; }
 .ws-id strong, .ws-id small, .ws-id .ws-err { display: block; overflow: hidden;
@@ -2317,7 +2331,8 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
    chứa phải là flex dọc CÓ chiều cao, vì .cside-list bên trong tự cuộn - nhét vào một khung
    cao tự do thì nó không bao giờ cuộn mà đẩy dài cả cột phải. */
 .ws-chatside { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 260px; }
-/* `.cside-gon` = chế độ gọn của chính module đó (không có hàng tab, không có thanh project).
+/* `.cside-gon` = chế độ gọn của chính module đó (không có hàng tab; thanh project có từ 2026-11-30
+   ở lịch sử của một trợ lý, không có ở lịch sử quy trình).
    Nhắm vào nó chứ vào khung chứa: luật đi theo CHẾ ĐỘ, nên chỗ nào gắn kiểu này cũng đúng. */
 .cside-gon .cside-pane { flex: 1 1 auto; min-height: 0; gap: 8px; }
 /* Cột phải hẹp hơn cột lịch sử trang Trò chuyện: hàng giờ / số tin / nút nép sát lại cho khỏi
@@ -2596,8 +2611,6 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
     width:34px; height:34px; padding:0; align-items:center; justify-content:center; }
   .ws-rtabs { padding-right:44px; }
   .ws-rtabs .cside-tab { flex:none; min-height:34px; padding:7px 10px; }
-  .ws-rtabs .cside-tab svg { display:block; width:16px; height:16px; }
-  .ws-rtabs .cside-tab:not(.active) .ws-rtab-lbl { display:none; }
 }
 .agent-avatar[data-state="listening"] .aa-eyes { transform:scaleY(1.2); }
 
@@ -2857,6 +2870,9 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .ht-form-acts { display: flex; justify-content: flex-end; margin-top: 14px; }
 /* A channel set up on its own Connections card (Messenger, 0.438.3) hides the token part and Save. */
 #htTokenPart[hidden], .ht-form-acts .ht-save[hidden] { display: none; }
+/* The token row is a flex `.cb-row`, so its [hidden] needs its own rule: without it a channel with a declared form or a
+   generated key still showed an empty Telegram-style token box and Check button under its own fields. */
+#htTokenRow[hidden] { display: none; }
 .ht-card-hint .ht-mo-the { margin-left: 4px; }
 .ht-zo-oauth { margin-top: 12px; line-height: 1.5; }
 .ht-zo-oauth code { word-break: break-all; }
@@ -2972,6 +2988,27 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .ht-form input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border);
   background: var(--bg3); color: var(--text); font-size: 14px; }
 .ht-form input:focus { border-color: var(--info-line); outline: none; }
+/* Selects of the account form (a declared form's Page, Account, Connection; the brain picker): the same box as the text
+   fields, not the browser's raw control, with the chevron drawn in the theme's own colour. Text fields, selects and the
+   button beside them (Check page, Load accounts, Open Connections) share one 44px height so a row lines up. */
+.ht-form select { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 34px 8px 10px; border-radius: 9px;
+  border: 1px solid var(--border); background-color: var(--bg3); color: var(--text); font: inherit; font-size: 14px;
+  line-height: 1.3; -webkit-appearance: none; appearance: none; cursor: pointer; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text2) 50%),
+    linear-gradient(135deg, var(--text2) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat; }
+.ht-form select:focus { border-color: var(--info-line); outline: none; }
+.ht-form input:not([type="checkbox"]):not([type="radio"]), .ht-form select { min-height: 44px; }
+.ht-form .cb-row > button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+/* Phone: a declared form's select takes the whole row, so the picked page or account name is shown whole instead of cut to
+   a few letters beside "Check page". The button that fills the list (Check page, Load accounts) goes above it, in the
+   order the owner uses them; Open Connections stays under it. */
+@media (max-width: 600px) {
+  .ht-ftk .cb-row { flex-wrap: wrap; }
+  .ht-ftk .cb-row > select { flex: 1 1 100%; }
+  .ht-ftk .cb-row > [data-load] { order: -1; }
+}
 .ht-form .cb-kenh-o { background: var(--surface-1); }
 .ht-form-acts { gap: 8px; }
 /* Ô trả lời khách (0.61.0): chỉ hiện khi kênh gửi được từ UNETI AI. */
@@ -2985,7 +3022,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   .cview.cview-hoi-thoai .cview-body { padding: 8px 14px 10px; }
   .ht-title { font-size: 16px; }
   .ht-tab { font-size: 16px; padding: 10px 12px; }
-  .ht-acc-title strong, .ht-compose textarea, .ht-form input { font-size: 16px; }
+  .ht-acc-title strong, .ht-compose textarea, .ht-form input, .ht-form select { font-size: 16px; }
   .ht-acc-meta, .ht-acc-title small, .ht-compose-note, .ht-form label { font-size: 14px; }
   .ht-acc-grid { grid-template-columns: 1fr; }
 }
@@ -3592,14 +3629,38 @@ body.on-teams .cview-head { display: none; }
   line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   overflow-wrap: anywhere; }
 .tm-quote b { display: block; color: var(--text); font-weight: 600; }
-/* Read-only reaction chips of assistants: small, like the reaction counters of a chat app. */
-.tm-msgs .tm-react-agent { font-size: 13px; padding: 0 8px; border-style: solid; background: var(--bg); }
-.tm-msgs .tm-react-agent .tm-react-emoji { font-size: 14px; margin-right: 3px; }
 @media (hover: hover) { .tm-team-wrap:hover .tm-team-time, .tm-team-wrap.is-menu .tm-team-time { visibility: hidden; } }
-.tm-react-agents { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; flex: 1 1 100%; }
+/* Reactions of assistants, like Zalo (since 2026-11-30): one pill on the bubble's bottom edge, the emoji and how many
+   reacted; hover (a tap on a phone) opens a plain card of who reacted. An assistant bubble keeps the owner's like corner
+   at its right, so the pill sits just left of it, as on Zalo. */
+.tm-bubble > .tm-react-agents { position: absolute; right: 12px; bottom: -13px; z-index: 2; display: flex; }
+.tm-msg-agent .tm-bubble > .tm-react-agents { right: 30px; }
+.tm-msg:has(.tm-bubble > .tm-react-agents) { margin-bottom: 12px; }
 .tm-react-agents[hidden] { display: none; }
-.tm-react-agent { display: inline-flex; align-items: center; border: 1px dashed var(--border); border-radius: 999px; padding: 1px 10px;
-  font-size: 16px; line-height: 1.4; color: var(--text2); cursor: default; }
+.tm-react-agent { position: relative; display: inline-flex; border-radius: 999px; outline: none; cursor: default;
+  -webkit-tap-highlight-color: transparent; }
+.tm-react-pill { display: inline-flex; align-items: center; gap: 1px; height: 24px; padding: 0 8px 0 5px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--bg); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); font-size: 13px;
+  line-height: 1; color: var(--text2); white-space: nowrap; }
+.tm-react-pill .tm-react-emoji { font-size: 15px; line-height: 1;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.tm-react-n { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.tm-react-agent:focus-visible .tm-react-pill { box-shadow: 0 0 0 2px var(--accent); }
+.tm-react-who { position: absolute; right: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; gap: 6px;
+  width: max-content; max-width: min(280px, 80vw); padding: 8px 12px; border-radius: 12px; background: var(--bg);
+  border: 1px solid var(--border); box-shadow: 0 6px 20px rgba(0, 0, 0, .18); font-size: 14px; line-height: 1.35;
+  color: var(--text); visibility: hidden; opacity: 0; transform: translateY(3px); z-index: 5;
+  transition: opacity .12s ease .15s, transform .12s ease .15s, visibility 0s linear .27s; }
+@media (hover: hover) {
+  .tm-react-agent:hover .tm-react-who { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
+}
+.tm-react-agent:focus .tm-react-who { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
+.tm-react-row { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.tm-react-row .tm-react-emoji { flex: none; width: 18px; font-size: 16px; line-height: 1.2; text-align: center;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.tm-react-row .tm-react-name { min-width: 0; }
+.tm-react-note { display: block; color: var(--text3); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .tm-react-who { transition: none; } }
 .tm-react-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
   white-space: nowrap; }
 .tm-pin { display: inline-flex; align-items: center; }
@@ -4182,7 +4243,10 @@ span.tmp-lead { cursor: default; }
    corner and folds the chips that would be cut into "+n"; only the first chip may shrink, and only when it is alone.
    Before that runs (hidden page) the last line of the text keeps 104px clear for the corner (rule above). */
 .ws-item-sub { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 4px; overflow: hidden; }
-.ws-item-sub .ws-sys { font-size: 12px; padding: 0 7px; line-height: 16px; }
+/* The System badge shrinks like the first chip when the corner needs the room (narrow column): its own ellipsis, never
+   under the time. */
+.ws-item-sub .ws-sys { flex: 0 1 auto; min-width: 2.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; padding: 0 7px; line-height: 16px; }
 .ws-item-sub .ws-tags { flex: 0 1 auto; flex-wrap: nowrap; margin-top: 0; overflow: hidden; }
 .ws-item-sub .ws-tag { flex: none; font-size: 12px; line-height: 16px; }
 .ws-item-sub .ws-tag:first-child { flex: 0 1 auto; min-width: 2.6em; }

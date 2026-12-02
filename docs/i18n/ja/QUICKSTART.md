@@ -18,7 +18,7 @@ UNETI AI を普通のアプリのようにインストールできます。フ�
   ```
   このコマンドは UNETI AI をダウンロードし、**UNETI AI** を **Applications** にコピーして、そのターミナルウィンドウ内でそのままインストールします（UNETI AI の管理者アカウントの設定と、Mac のパスワードを一度求められることがあります）。終わったら Launchpad から UNETI AI を開きます。
 
-  ファイルで入れたい場合は、[UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg) をダウンロードして開き、**UNETI AI** を **Applications** にドラッグしてから Launchpad で開きます。まだ Apple Developer ID で署名されていないため、初回は macOS にブロックされます。許可する方法は下の「ブロックされた場合」にあります。
+  ファイルで入れたい場合は、[UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip) をダウンロードして開き、**UNETI AI** を **Applications** にドラッグしてから Launchpad で開きます。まだ Apple Developer ID で署名されていないため、初回は macOS にブロックされます。許可する方法は下の「ブロックされた場合」にあります。
 
 アイコンをクリックすると UNETI AI は専用ウィンドウ（アドレスバーなし）で開き、パソコンの起動時に自動で動き、アプリ内の **Update** ボタンも通常どおり使えます。データはユーザーフォルダ内の `UNETI-AI` フォルダにあり、アプリをアンインストールしてもこのフォルダは残ります。
 

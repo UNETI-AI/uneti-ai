@@ -335,7 +335,7 @@ cụ UNETI AI đã có, cửa này có thêm năm công cụ chỉ AI bên ngoà
 |---|---|---|
 | `uneti_chat_find` | Tìm hội thoại theo tên (không phân biệt dấu) hoặc nội dung | Mọi mức |
 | `uneti_chat_read` | Đọc các tin cuối của một hội thoại | Mọi mức |
-| `uneti_chat_send` | Nhắn vào hội thoại như chủ gõ, chờ câu trả lời | Chỉ Toàn quyền |
+| `uneti_chat_send` | Nhắn vào hội thoại như chủ gõ (không đưa `id` thì mở hội thoại mới), chờ câu trả lời | Chỉ Toàn quyền |
 | `uneti_chat_result` | Đọc câu trả lời khi UNETI AI làm lâu | Mọi mức |
 | `uneti_chat_note` | Ghi lại cuộc chat bên ngoài: chủ nói gì, đã chốt gì (từ 0.441.0) | Ghi nháp, Toàn quyền |
 | `uneti_sync_setup` | Bật UNETI AI Sync trên máy của AI viết code: trả về một lệnh cài, AI tự chạy | Ghi nháp, Toàn quyền |

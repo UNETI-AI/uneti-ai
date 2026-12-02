@@ -679,11 +679,20 @@
             '<button type="button" class="ws-btn" id="wsFiles" title="' + esc(nhanNutTaiLieu()) + '" aria-label="' + esc(nhanNutTaiLieu()) + '">' +
               ic("paperclip") + ' <span class="ws-files-lbl">' + esc(nhanNutTaiLieu()) + '</span></button>' +
             '<button type="button" class="ws-btn" id="wsNewChat">' + esc(t("sess.new_chat")) + '</button>' +
+            // 2026-11-30: the project this chat with the assistant is in (sessions-ui.js renderProjChip draws it, the
+            // chip alone since the paperclip is already here). Empty, and hidden, for a chat in no project.
+            '<span class="proj-chip-host ws-proj-host" data-proj-only></span>' +
             // Bộ icon chưa đóng gói "panel-right" (xem icons.manifest.json) và thêm icon mới
             // phải chạy gen_icons tải mạng - lật gương panel-left bằng CSS rẻ hơn mà cùng nghĩa.
             '<button type="button" class="ws-ico lat" id="wsRightBtn" title="' + esc(t("ws.toggle_panel")) + '">' + ic("panel-left") + '</button>' +
           '</div>' +
-          '<div class="ws-id" id="wsIdentity">' + dangTaiHtml("ws.loading_chat") + '</div>' +
+          // 2026-11-30 (owner: "cái mục lục để cao lên trùng dòng với tên của agent"): the name row also holds a slot
+          // that this file never rewrites, where chat-marks.js puts its "≡ n/m" outline button on a phone, instead of
+          // leaving it over the first message. #wsIdentity is redrawn whole on every open, so the slot sits beside it.
+          '<div class="ws-idrow">' +
+            '<div class="ws-id" id="wsIdentity">' + dangTaiHtml("ws.loading_chat") + '</div>' +
+            '<span class="ws-marks-host"></span>' +
+          '</div>' +
           // Màn khởi đầu: danh sách rỗng thì không có phiên nào để mở, ô nhập bị khoá, nên
           // chỗ khung chat là hai nút tạo. Nằm TRƯỚC #wsSlot trong DOM cho thuận mắt, còn
           // khung chat thì ẩn đi bằng lớp .onboard-on (xem console.css).
@@ -1305,6 +1314,7 @@
   // the System badge (UNETI AI Core) and the assistant's tags, on the same row as the time and Auto switch in the right
   // corner. One line only: two chips, the rest folded into "+n" (every name in its title), each chip cuts its own text.
   var CARD_TAG_MAX = 2;
+  var CORE_BADGE_MIN = 44;   // px: the System badge cut to its first letters (CSS min-width 2.6em plus its padding)
   function cardSubInner(x, he, max) {
     return (he ? '<span class="ws-sys">' + esc(t("ws.system_badge")) + '</span>' : "") + chipTagHtml(x, max);
   }
@@ -1324,11 +1334,19 @@
       var btn = wrap && wrap.querySelector("[data-slug]"), end = wrap && wrap.querySelector(".ws-item-end");
       var x = btn && danhSach().find(function (m) { return m.slug === btn.dataset.slug; });
       var tg = x ? tagsCua(x) : [];
-      if (!tg.length || !end || !sub.getBoundingClientRect) return;
+      var he = !!wrap && wrap.classList.contains("he");
+      // UNETI AI Core has no tags, only the System badge: its line still ends where the corner starts, so a narrow column
+      // cuts the badge (CSS ellipsis) instead of the badge running under the time (2026-11-30).
+      if ((!tg.length && !he) || !end || !sub.getBoundingClientRect) return;
       var room = Math.floor(end.getBoundingClientRect().left - sub.getBoundingClientRect().left - 8);
       if (!(room > 0) || !sub.clientWidth) return;
       sub.style.paddingRight = "0"; sub.style.maxWidth = room + "px";
-      var he = wrap.classList.contains("he");
+      if (!tg.length) {
+        // Too little room even for the cut badge ("S..."): the time wins, the badge steps aside. The card's accent edge
+        // still marks UNETI AI Core.
+        sub.style.visibility = room < CORE_BADGE_MIN ? "hidden" : "";
+        return;
+      }
       sub.classList.add("measure");    // chips do not shrink while measuring: a cut chip must count as "does not fit"
       for (var k = Math.min(tg.length, CHIP_TOI_DA); k >= 1; k--) {
         sub.innerHTML = cardSubInner(x, he, k);
@@ -1869,7 +1887,11 @@
       }
       var phienMoiTao = !id;
       if (!id) {
-        var n = await api("/sessions/new", { method: "POST", body: fd({ brain: brain(), channel: ch }) });
+        // 2026-11-30 (owner: one assistant working on several projects): the project picked in this assistant's
+        // history column. The chat is born in it, so its first turn already has the project's instructions, documents
+        // and GitHub repos. The server ignores a project that is gone.
+        var pid = (window.UnetiProjects && window.UnetiProjects.forChannel) ? window.UnetiProjects.forChannel(ch) : "";
+        var n = await api("/sessions/new", { method: "POST", body: fd({ brain: brain(), channel: ch, project_id: pid || "" }) });
         if (!still()) return false;
         // Câu lỗi của server (vd "channel phải là agent:<slug>...") là chữ cho NHẬT KÝ, không
         // phải chữ cho màn hình: nó nói về khuôn dữ liệu bên trong, không nói người dùng phải

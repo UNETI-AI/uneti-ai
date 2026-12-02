@@ -228,7 +228,8 @@ check("get-uneti.ps1 runs inside & { } so `irm | iex` leaves no settings in the 
       gps.split("# ===", 2)[-1].lstrip().split("\n", 1)[-1].lstrip().startswith("& {"))
 check("get-uneti.ps1 downloads the published setup and opens it",
       REL + "UNETI-AI-Setup.exe" in gps and "Start-Process -FilePath $out" in gps)
-check("get-uneti.sh downloads the published .dmg", REL + "UNETI-AI-macOS.dmg" in gsh)
+check("get-uneti.sh downloads the published .zip and unpacks it keeping permissions",
+      REL + "UNETI-AI-macOS.zip" in gsh and 'ditto -x -k' in gsh)
 check("get-uneti.sh gives the installer the keyboard back (stdin is the curl pipe)", "< /dev/tty" in gsh)
 check("get-uneti.sh only replaces the app bundle, never ~/UNETI-AI (the brain)",
       'rm -rf "${DEST}/UNETI AI.app"' in gsh and not any("rm -rf" in ln and "UNETI-AI" in ln and ".app" not in ln
@@ -255,11 +256,24 @@ if shutil.which("bash") and os.name != "nt":
               and (app / "Resources" / (info["CFBundleIconFile"] + ".icns")).exists())
         check("app executable is executable", os.access(app / "MacOS" / "uneti", os.X_OK))
     shutil.rmtree(ROOT / "dist", ignore_errors=True)
-for f in (LAUNCHER, BOOT_SH, BUILD_DMG, PK / "macos" / "get-uneti.sh", ROOT / "install.sh", ROOT / "bin" / "uneti-start.sh"):
+for f in (LAUNCHER, BOOT_SH, BUILD_DMG, PK / "macos" / "build-zip.sh", PK / "macos" / "get-uneti.sh", ROOT / "install.sh", ROOT / "bin" / "uneti-start.sh"):
     r = subprocess.run(["bash", "-n", str(f)], capture_output=True, text=True)
     check(f"bash -n {f.relative_to(ROOT)}", r.returncode == 0, r.stderr)
 check("in-repo UNETI AI.app now has the icon its Info.plist names",
       (ROOT / "UNETI AI.app" / "Contents" / "Resources" / "uneti.icns").exists())
+
+# ---- the macOS .zip builds anywhere (0.686.2): no Mac needed for a release ----
+if shutil.which("bash") and shutil.which("zip") and shutil.which("unzip") and os.name != "nt":
+    r = subprocess.run(["bash", str(PK / "macos" / "build-zip.sh")], capture_output=True, text=True)
+    zipped = ROOT / "dist" / "UNETI-AI-macOS.zip"
+    check("build-zip.sh builds dist/UNETI-AI-macOS.zip", r.returncode == 0 and zipped.is_file(), r.stderr[-400:])
+    if zipped.is_file():
+        listing = subprocess.run(["unzip", "-Z", "-l", str(zipped)], capture_output=True, text=True).stdout
+        check("the zipped launcher and bootstrap keep their execute bit",
+              any(ln.startswith("-rwx") and ln.endswith("Contents/MacOS/uneti") for ln in listing.splitlines())
+              and any(ln.startswith("-rwx") and ln.endswith("Contents/Resources/bootstrap.sh") for ln in listing.splitlines()),
+              listing[-400:])
+    shutil.rmtree(ROOT / "dist", ignore_errors=True)
 
 # ---- publishing and docs agree on the download links ----
 base = "https://github.com/uneti-ai/uneti-ai/releases/download/desktop/"
@@ -451,7 +465,7 @@ check("the code signing policy carries the SignPath wording, the team roles and 
       and "Committers and reviewers" in policy and "Approvers" in policy and "## Privacy policy" in policy
       and "will not transfer any information to other networked systems unless specifically requested" in policy)
 check("the privacy policy says what UNETI AI fetches on its own, auto-updates included",
-      "pypi.org" in privacy and "raw.githubusercontent.com" in privacy and "UNETI_CLAUDE_AUTO_UPDATE=0" in privacy
+      "pypi.org" in privacy and "GitHub" in privacy and "UNETI_CLAUDE_AUTO_UPDATE=0" in privacy
       and "UNETI_AGY_AUTO_UPDATE=0" in privacy)
 check("the privacy policy names switches that exist",
       '_ENV = "UNETI_CLAUDE_AUTO_UPDATE"' in (ROOT / "server" / "claude_update.py").read_text(encoding="utf-8")
@@ -468,7 +482,7 @@ for f in (ROOT / "docs" / "code-signing-policy.md", ROOT / "PRIVACY.md"):
 for doc in ("QUICKSTART.md", "QUICKSTART.en.md"):
     s = (ROOT / doc).read_text(encoding="utf-8")
     check(f"{doc} links the Windows installer", base + "UNETI-AI-Setup.exe" in s)
-    check(f"{doc} links the macOS installer", base + "UNETI-AI-macOS.dmg" in s)
+    check(f"{doc} links the macOS installer", base + "UNETI-AI-macOS.zip" in s)
 
 # ---- repo rule: no long dashes ----
 for f in (ISS, BOOT_PS1, OPEN_VBS, LAUNCHER, BOOT_SH, BUILD_DMG, WF, PUBLISH, PK / "make_icons.py", PK / "check_brains.py"):

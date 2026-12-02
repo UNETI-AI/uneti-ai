@@ -15,7 +15,7 @@ UNETI AI; **Claude, ChatGPT, Gemini, Grok** ve seçtiğiniz modelleri kendi maki
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](../../../LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/uneti-ai/uneti-ai?color=f97316)](https://github.com/uneti-ai/uneti-ai/commits/main)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)](../../../requirements.txt)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?logo=docker&logoColor=white)](https://github.com/uneti-ai/uneti-ai/pkgs/container/uneti-ai)
+[![Docker](https://img.shields.io/badge/docker-GitHub-2496ed?logo=docker&logoColor=white)](https://github.com/)
 [![MCP](https://img.shields.io/badge/tools-Model%20Context%20Protocol-8b5cf6)](https://modelcontextprotocol.io)
 
 <!-- flags:start -->
@@ -151,7 +151,7 @@ Bunun size kazandırdıkları:
 Her beyin bağlı MCP sunucularınızı çağırabilir, beyni okuyup yazabilir, becerileri çalıştırabilir, Kanban işlerini kuyruğa alabilir ve ajanlar, iş akışları, döngüler ve hatırlatıcılar oluşturabilir. CLI motorları ek olarak **kabuk komutları** çalıştırır, **web'i getirip arar** ve **paralel alt ajanlar başlatır**.
 
 > [!WARNING]
-> **Bir aboneliğin arka plan işi yürütmesine izin vermeden önce bir not.** Anthropic, Claude Pro/Ultra planlarını Claude Code'un **olağan kişisel kullanımı** ile sınırlandırır. Sürekli arka plan yürütme (döngüler, hatırlatıcılar, Kanban işleri, sohbet botları), bir VPS üzerinde çalıştırma veya birden fazla kişinin tek bir hesabı paylaşması bu kapsamın dışındadır; bu nedenle UNETI AI'te şu ana kadar bildirilmiş bir vaka olmasa da hesabın **kilitlenmesi** riski vardır. Başınıza gelirse lütfen [Issues](https://github.com/uneti-ai/uneti-ai/issues/new/choose) üzerinden geliştiriciye bildirin. UNETI AI giriş token'ınızı asla okumaz: gerçek `claude` ikili dosyasını çalıştırır, ancak bu 7/24 arka plan kullanımını meşru kılmaz. Güvende kalmak için Models sayfasında Claude Code'u bir **API anahtarı** üzerinde çalışacak şekilde ayarlayın veya **arka plan işi modelini** başka bir sağlayıcıya yönlendirin. Aynı uyarı xAI planı için de geçerlidir. Bkz. `server/claude_auth.py`.
+> **Bir aboneliğin arka plan işi yürütmesine izin vermeden önce bir not.** Anthropic, Claude Pro/Ultra planlarını Claude Code'un **olağan kişisel kullanımı** ile sınırlandırır. Sürekli arka plan yürütme (döngüler, hatırlatıcılar, Kanban işleri, sohbet botları), bir VPS üzerinde çalıştırma veya birden fazla kişinin tek bir hesabı paylaşması bu kapsamın dışındadır; bu nedenle UNETI AI'te şu ana kadar bildirilmiş bir vaka olmasa da hesabın **kilitlenmesi** riski vardır. Başınıza gelirse lütfen [Issues](https://github.com/uneti-ai/uneti-ai/issues/new) üzerinden geliştiriciye bildirin. UNETI AI giriş token'ınızı asla okumaz: gerçek `claude` ikili dosyasını çalıştırır, ancak bu 7/24 arka plan kullanımını meşru kılmaz. Güvende kalmak için Models sayfasında Claude Code'u bir **API anahtarı** üzerinde çalışacak şekilde ayarlayın veya **arka plan işi modelini** başka bir sağlayıcıya yönlendirin. Aynı uyarı xAI planı için de geçerlidir. Bkz. `server/claude_auth.py`.
 
 ---
 
@@ -255,7 +255,7 @@ flowchart LR
 >   ```
 >   curl -fsSL https://raw.githubusercontent.com/uneti-ai/uneti-ai/main/packaging/macos/get-uneti.sh | bash
 >   ```
->   Bir dosya mı tercih ediyorsunuz? [UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg) aynı uygulamayı kurar. Henüz bir Apple Geliştirici Kimliği ile imzalanmamıştır, bu nedenle macOS **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** altından izin verene kadar ilk açılışı engeller.
+>   Bir dosya mı tercih ediyorsunuz? [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip) aynı uygulamayı kurar. Henüz bir Apple Geliştirici Kimliği ile imzalanmamıştır, bu nedenle macOS **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç** altından izin verene kadar ilk açılışı engeller.
 >
 > Adımlar: [QUICKSTART.en.md](../../../QUICKSTART.en.md).
 
@@ -489,7 +489,7 @@ Hata bildirimleri, fikirler, çeviriler ve pull request'lerin tümü İngilizce 
 | [ARCHITECTURE.md](../../../ARCHITECTURE.md) | Parçaların nasıl bir araya geldiği ve sunucu modüllerinin haritası |
 | [docs/dev/GLOSSARY.md](../../../docs/dev/GLOSSARY.md) | Kod tabanı Vietnamca yazılmıştır: `nhac_hen` (hatırlatıcı) gibi adları çözer |
 | [docs/dev/adding-a-language.md](../../../docs/dev/adding-a-language.md) | Adım adım UNETI AI'i kendi dilinize çevirme |
-| [Issue templates](https://github.com/uneti-ai/uneti-ai/issues/new/choose) | Hata bildirimi, özellik isteği, çeviri teklifi |
+| [Issue templates](https://github.com/uneti-ai/uneti-ai/issues/new) | Hata bildirimi, özellik isteği, çeviri teklifi |
 
 Lütfen [Davranış Kurallarına](../../../CODE_OF_CONDUCT.md) uyun ve güvenlik sorunlarını [SECURITY.md](../../../SECURITY.md) dosyasında açıklandığı şekilde gizli olarak bildirin.
 

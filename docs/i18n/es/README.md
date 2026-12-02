@@ -15,7 +15,7 @@ UNETI AI convierte a **Claude, ChatGPT, Gemini, Grok** y los modelos que elijas 
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](../../../LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/uneti-ai/uneti-ai?color=f97316)](https://github.com/uneti-ai/uneti-ai/commits/main)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)](../../../requirements.txt)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?logo=docker&logoColor=white)](https://github.com/uneti-ai/uneti-ai/pkgs/container/uneti-ai)
+[![Docker](https://img.shields.io/badge/docker-GitHub-2496ed?logo=docker&logoColor=white)](https://github.com/)
 [![MCP](https://img.shields.io/badge/tools-Model%20Context%20Protocol-8b5cf6)](https://modelcontextprotocol.io)
 
 <!-- flags:start -->
@@ -152,7 +152,7 @@ Elige el cerebro en la página **Models** (Modelos) y cámbialo cuando quieras. 
 Todos los cerebros pueden llamar a tus servidores MCP conectados, leer y escribir en el Brain, ejecutar skills, encolar trabajo en Kanban y crear agents, workflows, loops y recordatorios. Los motores CLI, además, ejecutan **comandos de shell**, **consultan y buscan en la web** y **lanzan subagentes en paralelo**.
 
 > [!WARNING]
-> **Una nota antes de dejar que una suscripción ejecute trabajo en segundo plano.** Anthropic limita Claude Pro/Max al **uso personal ordinario** de Claude Code. La ejecución continua en segundo plano (loops, recordatorios, trabajos de Kanban, chatbots), ejecutarlo en un VPS o que varias personas compartan una misma cuenta quedan fuera de ese ámbito, así que existe el riesgo de que la cuenta **sea bloqueada**, aunque UNETI AI no tiene ningún caso registrado hasta ahora. Si te ocurre, avisa al desarrollador en [Issues](https://github.com/uneti-ai/uneti-ai/issues/new/choose). UNETI AI nunca lee tu token de inicio de sesión: ejecuta el binario real de `claude`, pero eso no hace legítimo un uso en segundo plano las 24 horas. Para ir sobre seguro, configura Claude Code para que funcione con una **API key** en la página Models, o apunta el **modelo de trabajo en segundo plano** a otro proveedor. La misma precaución se aplica al plan de xAI. Consulta `server/claude_auth.py`.
+> **Una nota antes de dejar que una suscripción ejecute trabajo en segundo plano.** Anthropic limita Claude Pro/Max al **uso personal ordinario** de Claude Code. La ejecución continua en segundo plano (loops, recordatorios, trabajos de Kanban, chatbots), ejecutarlo en un VPS o que varias personas compartan una misma cuenta quedan fuera de ese ámbito, así que existe el riesgo de que la cuenta **sea bloqueada**, aunque UNETI AI no tiene ningún caso registrado hasta ahora. Si te ocurre, avisa al desarrollador en [Issues](https://github.com/uneti-ai/uneti-ai/issues/new). UNETI AI nunca lee tu token de inicio de sesión: ejecuta el binario real de `claude`, pero eso no hace legítimo un uso en segundo plano las 24 horas. Para ir sobre seguro, configura Claude Code para que funcione con una **API key** en la página Models, o apunta el **modelo de trabajo en segundo plano** a otro proveedor. La misma precaución se aplica al plan de xAI. Consulta `server/claude_auth.py`.
 
 ---
 
@@ -476,7 +476,7 @@ Los informes de errores, las ideas, las traducciones y los pull requests son bie
 | [ARCHITECTURE.md](../../../ARCHITECTURE.md) | Cómo encajan las piezas y un mapa de los módulos del servidor |
 | [docs/dev/GLOSSARY.md](../../../docs/dev/GLOSSARY.md) | El código se escribió en vietnamita: aquí se descifran nombres como `nhac_hen` (recordatorio) |
 | [docs/dev/adding-a-language.md](../../../docs/dev/adding-a-language.md) | Traducir UNETI AI a tu idioma, paso a paso |
-| [Plantillas de issues](https://github.com/uneti-ai/uneti-ai/issues/new/choose) | Informe de error, petición de función, oferta de traducción |
+| [Plantillas de issues](https://github.com/uneti-ai/uneti-ai/issues/new) | Informe de error, petición de función, oferta de traducción |
 
 Sigue el [Código de conducta](../../../CODE_OF_CONDUCT.md) e informa de los problemas de seguridad en privado, como se describe en [SECURITY.md](../../../SECURITY.md).
 

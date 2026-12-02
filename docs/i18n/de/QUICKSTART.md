@@ -18,7 +18,7 @@ Installiere UNETI AI wie jede andere App: eine Datei herunterladen, öffnen, und
   ```
   Der Befehl lädt UNETI AI herunter, kopiert **UNETI AI** nach **Applications** und installiert es direkt in diesem Terminal-Fenster (er fragt eventuell einmal nach einem Uneti-Admin-Konto und nach deinem Mac-Passwort). Danach öffnest du UNETI AI über das Launchpad.
 
-  Lieber eine Datei? Lade [UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg) herunter, öffne es, ziehe **UNETI AI** in **Applications** und öffne es über das Launchpad. Die Datei ist noch nicht mit einer Apple Developer ID signiert, daher blockiert macOS das erste Öffnen: Wie du es erlaubst, steht unten im Abschnitt zu blockierten Downloads.
+  Lieber eine Datei? Lade [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip) herunter, öffne es, ziehe **UNETI AI** in **Applications** und öffne es über das Launchpad. Die Datei ist noch nicht mit einer Apple Developer ID signiert, daher blockiert macOS das erste Öffnen: Wie du es erlaubst, steht unten im Abschnitt zu blockierten Downloads.
 
 Ein Klick auf das Symbol öffnet UNETI AI in einem eigenen Fenster (ohne Adressleiste), UNETI AI startet mit dem Computer, und der **Update**-Knopf in der App funktioniert wie gewohnt. Deine Daten liegen im Ordner `UNETI-AI` in deinem Benutzerordner; beim Deinstallieren bleibt dieser Ordner erhalten.
 

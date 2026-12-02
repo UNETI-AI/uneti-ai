@@ -2,8 +2,10 @@
 from _paths import ROOT, SERVER  # noqa: F401
 
 import gc
+import gc
 import importlib.util
 import hashlib
+import sqlite3
 import sqlite3
 import unittest
 from pathlib import Path
@@ -42,6 +44,14 @@ class ContextRecordTests(unittest.TestCase):
         def files():
             return {p: hashlib.sha256(p.read_bytes()).hexdigest()
                     for p in self.f.f.root.rglob("*") if p.is_file()}
+        # The fixture leaves SQLite connections in reference cycles. If the garbage collector frees them inside the
+        # measured window, the last one checkpoints the WAL into the database and the read looks like a write: CI
+        # failed this way on 2026-12-02 with code that passed the day before. Free them first, then hold one plain
+        # connection open across the window, so the WAL and SHM the reader relies on exist and nothing checkpoints.
+        gc.collect()
+        holder = sqlite3.connect(self.assets.store.path)
+        self.addCleanup(holder.close)
+        holder.execute("SELECT count(*) FROM sqlite_master").fetchone()
         before = files()
         wrapper = IM.read_existing(self.assets.store.path, self.assets.blobs)
         with patch.object(fixtures.HOST.HostContextStore, "__init__", side_effect=AssertionError("No host wiring")), \

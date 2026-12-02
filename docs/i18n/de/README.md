@@ -15,7 +15,7 @@ UNETI AI macht aus **Claude, ChatGPT, Gemini, Grok** und den Modellen deiner Wah
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](../../../LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/uneti-ai/uneti-ai?color=f97316)](https://github.com/uneti-ai/uneti-ai/commits/main)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)](../../../requirements.txt)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?logo=docker&logoColor=white)](https://github.com/uneti-ai/uneti-ai/pkgs/container/uneti-ai)
+[![Docker](https://img.shields.io/badge/docker-GitHub-2496ed?logo=docker&logoColor=white)](https://github.com/)
 [![MCP](https://img.shields.io/badge/tools-Model%20Context%20Protocol-8b5cf6)](https://modelcontextprotocol.io)
 
 <!-- flags:start -->
@@ -152,7 +152,7 @@ Wähle das Gehirn auf der Seite **Models** und wechsle es, wann immer du willst.
 Jedes Gehirn kann deine verbundenen MCP-Server aufrufen, das Brain lesen und schreiben, Skills ausführen, Kanban-Arbeit einreihen und Agents, Workflows, Loops und Erinnerungen anlegen. Die CLI-Engines können zusätzlich **Shell-Befehle ausführen**, **das Web abrufen und durchsuchen** und **parallele Sub-Agents starten**.
 
 > [!WARNING]
-> **Ein Hinweis, bevor du ein Abo Hintergrundarbeit erledigen lässt.** Anthropic beschränkt Claude Pro/Max auf die **gewöhnliche persönliche Nutzung** von Claude Code. Dauerhafte Ausführung im Hintergrund (Loops, Erinnerungen, Kanban-Jobs, Chatbots), der Betrieb auf einem VPS oder mehrere Personen, die sich ein Konto teilen, fallen nicht darunter, daher besteht ein Risiko, dass das Konto **gesperrt wird**, auch wenn UNETI AI bisher keinen Fall kennt. Falls es dir passiert, melde es bitte dem Entwickler über [Issues](https://github.com/uneti-ai/uneti-ai/issues/new/choose). UNETI AI liest nie dein Login-Token: Es führt das echte `claude`-Binary aus, aber das macht eine Hintergrundnutzung rund um die Uhr nicht zulässig. Stell Claude Code sicherheitshalber auf der Seite Models auf einen **API-Schlüssel** um oder richte das **Modell für Hintergrundarbeit** auf einen anderen Anbieter. Dieselbe Vorsicht gilt für das xAI-Abo. Siehe `server/claude_auth.py`.
+> **Ein Hinweis, bevor du ein Abo Hintergrundarbeit erledigen lässt.** Anthropic beschränkt Claude Pro/Max auf die **gewöhnliche persönliche Nutzung** von Claude Code. Dauerhafte Ausführung im Hintergrund (Loops, Erinnerungen, Kanban-Jobs, Chatbots), der Betrieb auf einem VPS oder mehrere Personen, die sich ein Konto teilen, fallen nicht darunter, daher besteht ein Risiko, dass das Konto **gesperrt wird**, auch wenn UNETI AI bisher keinen Fall kennt. Falls es dir passiert, melde es bitte dem Entwickler über [Issues](https://github.com/uneti-ai/uneti-ai/issues/new). UNETI AI liest nie dein Login-Token: Es führt das echte `claude`-Binary aus, aber das macht eine Hintergrundnutzung rund um die Uhr nicht zulässig. Stell Claude Code sicherheitshalber auf der Seite Models auf einen **API-Schlüssel** um oder richte das **Modell für Hintergrundarbeit** auf einen anderen Anbieter. Dieselbe Vorsicht gilt für das xAI-Abo. Siehe `server/claude_auth.py`.
 
 ---
 
@@ -476,7 +476,7 @@ Fehlerberichte, Ideen, Übersetzungen und Pull Requests sind willkommen, auf Eng
 | [ARCHITECTURE.md](../../../ARCHITECTURE.md) | Wie die Teile zusammenspielen, und eine Übersicht der Server-Module |
 | [docs/dev/GLOSSARY.md](../../../docs/dev/GLOSSARY.md) | Die Codebasis wurde auf Vietnamesisch geschrieben: Hier werden Namen wie `nhac_hen` (Erinnerung) entschlüsselt |
 | [docs/dev/adding-a-language.md](../../../docs/dev/adding-a-language.md) | UNETI AI Schritt für Schritt in deine Sprache übersetzen |
-| [Issue-Vorlagen](https://github.com/uneti-ai/uneti-ai/issues/new/choose) | Fehlerbericht, Feature-Wunsch, Übersetzungsangebot |
+| [Issue-Vorlagen](https://github.com/uneti-ai/uneti-ai/issues/new) | Fehlerbericht, Feature-Wunsch, Übersetzungsangebot |
 
 Bitte halte dich an den [Code of Conduct](../../../CODE_OF_CONDUCT.md) und melde Sicherheitsprobleme vertraulich, wie in [SECURITY.md](../../../SECURITY.md) beschrieben.
 

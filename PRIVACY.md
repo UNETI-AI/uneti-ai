@@ -14,7 +14,7 @@ No analytics, no crash reports, no advertising identifiers, no tracking of any k
 
 To tell you that an update exists, UNETI AI reads public files over HTTPS. These requests carry no information about you or your data. As with any download, the server sees your IP address.
 
-- **GitHub** (`raw.githubusercontent.com`, `github.com`): the current version number, the changelog, community announcements and the catalog of the add-on store.
+- **UNETI AI's code address** (`GitHub`, which passes the request to GitHub, GitLab or Cloudflare R2, whichever answers): the current version number, the changelog, community announcements, the catalog of the add-on store and, when you press **Update**, the new release.
 - **PyPI** (`pypi.org`): the latest version number of the Claude Agent SDK.
 
 UNETI AI itself is updated only when you press **Update**. The AI command-line tools are different: once a day UNETI AI runs the vendor's own update command for Claude Code and Antigravity CLI, and takes a newer Claude Agent SDK from PyPI, so that new models and security fixes arrive. The Claude part has a switch on the Models page (or `UNETI_CLAUDE_AUTO_UPDATE=0`); `UNETI_AGY_AUTO_UPDATE=0` turns the Antigravity part off.

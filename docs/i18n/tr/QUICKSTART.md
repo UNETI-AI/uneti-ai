@@ -16,7 +16,7 @@ UNETI AI'i diğer uygulamalar gibi kurun: tek bir dosya indirin, açın ve her g
   ```
   UNETI AI'i indirir, **UNETI AI**'u **Uygulamalar** klasörüne kopyalar ve doğrudan Terminal penceresinde kurar (bir UNETI AI yönetici hesabı belirlemenizi ve Mac parolanızı bir kez sorabilir). Ardından UNETI AI'u Launchpad'den açın.
 
-  Dosya mı tercih edersiniz? [UNETI-AI-macOS.dmg](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.dmg) dosyasını indirin, açın, **UNETI AI**'u **Uygulamalar** klasörüne sürükleyin ve Launchpad'den açın. Henüz bir Apple Developer ID ile imzalanmadığı için macOS ilk açılışı engeller: nasıl izin verileceği aşağıdaki "engellendi" bölümünde.
+  Dosya mı tercih edersiniz? [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip) dosyasını indirin, açın, **UNETI AI**'u **Uygulamalar** klasörüne sürükleyin ve Launchpad'den açın. Henüz bir Apple Developer ID ile imzalanmadığı için macOS ilk açılışı engeller: nasıl izin verileceği aşağıdaki "engellendi" bölümünde.
 
 Simgeye tıklamak UNETI AI'i kendi penceresinde açar (adres çubuğu yok), UNETI AI bilgisayarla birlikte başlar ve uygulama içindeki **Güncelle** düğmesi her zamanki gibi çalışır. Verileriniz kullanıcı klasörünüzdeki `UNETI-AI` klasöründe durur; uygulamayı kaldırmak bu klasörü silmez.
 

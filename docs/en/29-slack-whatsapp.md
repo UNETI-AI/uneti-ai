@@ -90,7 +90,9 @@ Bot commands start with `!` instead of `/` on Slack, because Slack keeps `/` for
 
 ## WhatsApp
 
-WhatsApp only works through Meta's official **WhatsApp Business Cloud API**. UNETI AI never logs into a personal WhatsApp account (that breaks WhatsApp's terms and gets numbers banned).
+WhatsApp only works through Meta's official **WhatsApp Business Cloud API**. UNETI AI itself never logs into a personal WhatsApp account (that breaks WhatsApp's terms and gets numbers banned).
+
+**Personal WhatsApp by QR code** (like personal Zalo) comes from the `uneti.whatsapp` Store pack, from UNETI AI 0.681.0. It runs on the unofficial Baileys library: whoever installs it reads the warnings on the QR screen and takes the ban risk themselves. Guide and full warnings: [whatsapp-ca-nhan.md](https://github.com/blogminhquy/javis-store/blob/main/huong-dan/whatsapp-ca-nhan.md). For a bot that answers many customers, keep the official path below.
 
 ### Before you start
 
