@@ -414,6 +414,23 @@ SOFT_PATCHES = (
     ("dashboard/console.js", "    refreshEngineBanner();\n    setInterval(refreshEngineBanner, 90000);",
      "    refreshEngineBanner();\n    setTimeout(refreshEngineBanner, 2500);\n    setTimeout(refreshEngineBanner, 8000);\n"
      "    setInterval(refreshEngineBanner, 90000);"),
+    # This test compares the database files byte for byte around a cold read. The fixture leaves SQLite connections
+    # open; when the garbage collector closes the last one mid-test it checkpoints the WAL and the test fails although
+    # the reader wrote nothing. Seen 02/12/2026 once cryptography 51 moved the GC timing on CI (main 6aba8f6 red with
+    # no change). Hold one attached connection for the whole test and collect the fixture's leftovers in setUp.
+    ("tests/python/test_improvement_trial_records.py", "import importlib.util\nimport hashlib\n",
+     "import gc\nimport importlib.util\nimport hashlib\nimport sqlite3\n"),
+    ("tests/python/test_improvement_trial_records.py",
+     "        self.meta = self.f.create()\n        self.owner = self.f.f.owner\n        self.assets = self.f.f.assets\n",
+     "        self.meta = self.f.create()\n        self.owner = self.f.f.owner\n        self.assets = self.f.f.assets\n"
+     "        # Hold one connection open for the whole test, as the running app does, then let the garbage collector\n"
+     "        # close the connections the fixture left open NOW. Otherwise one of those closes can land mid-test and,\n"
+     "        # as the last connection, checkpoint the WAL: the byte comparison below then fails although the reader\n"
+     "        # wrote nothing (02/12/2026, after cryptography 51 moved the GC timing).\n"
+     "        holder = sqlite3.connect(str(self.assets.store.path))\n"
+     "        self.addCleanup(holder.close)\n"
+     "        holder.execute(\"SELECT count(*) FROM sqlite_master\").fetchone()  # SQLite attaches on the first query\n"
+     "        gc.collect()\n"),
     # This prompt is checked to be plain English, so the heard form is written without Vietnamese marks.
     ("server/channel_context.py", '(Javis becomes "\n        "David/Jarvis).', f'({NAME} becomes "\n        "\'u ne ti\').'),
     # The brain folder is "UNETI", while the word "Javis" alone becomes the two-word name.
