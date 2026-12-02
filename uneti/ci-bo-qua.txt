@@ -19,3 +19,8 @@ tests/js/test_inbox_tabs.js
 # chủ repo. UNETI AI không đặt khóa đó và giữ bộ quy trình GitHub riêng, nên không có tệp này; bài kiểm tra chỉ
 # kiểm công cụ duyệt PR đó, không kiểm ứng dụng.
 tests/python/test_review_pr.py
+
+# Từ 0.686.0 bản gốc đẩy ảnh Docker lên kho riêng trên Cloudflare (.github/workflows/publish-image.yml,
+# tools/image/publish.py). UNETI AI chỉ dùng GitHub: ảnh dựng bằng docker-publish.yml lên ghcr.io, nên không có quy
+# trình đó; bài kiểm tra chỉ kiểm công cụ phát hành của bản gốc, không kiểm ứng dụng.
+tests/python/test_publish_image.py

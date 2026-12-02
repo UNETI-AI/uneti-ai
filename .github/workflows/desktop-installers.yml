@@ -240,8 +240,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # get-uneti.sh downloads the .zip since upstream 0.686.2 (built without hdiutil); the website still links the .dmg.
+      # Built first and kept aside, so the .dmg build cannot clear it from dist/.
+      - name: Build UNETI-AI-macOS.zip
+        run: |
+          set -e
+          bash packaging/macos/build-zip.sh
+          mv dist/UNETI-AI-macOS.zip "$RUNNER_TEMP/"
+
       - name: Build UNETI-AI-macOS.dmg
-        run: bash packaging/macos/build-dmg.sh
+        run: |
+          set -e
+          bash packaging/macos/build-dmg.sh
+          mv "$RUNNER_TEMP/UNETI-AI-macOS.zip" dist/
+
+      - name: Check the zip
+        run: |
+          set -e
+          rm -rf "$RUNNER_TEMP/zip-check"
+          ditto -x -k dist/UNETI-AI-macOS.zip "$RUNNER_TEMP/zip-check"
+          app="$RUNNER_TEMP/zip-check/UNETI AI.app"
+          test -x "$app/Contents/MacOS/uneti"
+          test -f "$app/Contents/Resources/bootstrap.sh"
+          plutil -lint "$app/Contents/Info.plist"
 
       - name: Check the disk image
         run: |
@@ -335,7 +356,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: UNETI-AI-macOS
-          path: dist/UNETI-AI-macOS.dmg
+          path: |
+            dist/UNETI-AI-macOS.dmg
+            dist/UNETI-AI-macOS.zip
           if-no-files-found: error
 
   # Free code signing for open source through SignPath Foundation: the policy, and what the owner

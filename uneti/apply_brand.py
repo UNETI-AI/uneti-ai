@@ -431,6 +431,23 @@ SOFT_PATCHES = (
      "        self.addCleanup(holder.close)\n"
      "        holder.execute(\"SELECT count(*) FROM sqlite_master\").fetchone()  # SQLite attaches on the first query\n"
      "        gc.collect()\n"),
+    # get-javis.sh downloads the macOS .zip since 0.686.2, which upstream publishes off GitHub. This copy publishes
+    # it on its GitHub "desktop" release next to the .dmg the website links (desktop-installers.yml builds both).
+    ("packaging/publish-desktop.sh", '  dmg="$out/JavisOS-macOS.dmg"\n',
+     '  dmg="$out/JavisOS-macOS.dmg"\n  zip="$out/JavisOS-macOS.zip"\n'),
+    ("packaging/publish-desktop.sh", "- macOS 11+: JavisOS-macOS.dmg (built from ${v})",
+     "- macOS 11+: JavisOS-macOS.dmg or JavisOS-macOS.zip (built from ${v})"),
+    ("packaging/publish-desktop.sh", 'gh release upload desktop "$dmg" --clobber\n',
+     'gh release upload desktop "$dmg" --clobber\nif [ -f "$zip" ]; then gh release upload desktop "$zip" --clobber; fi\n'),
+    # Two checks pin upstream's own release policy (images built off GitHub, installers not rebuilt on main). This copy
+    # keeps its workflows: GitHub builds the image and publishes the installers from main.
+    ("tests/python/test_changelog_fragments.py",
+     '"docker-publish.yml" not in wf.split("\\njobs:", 1)[1] and "packages: write" not in wf\n'
+     '      and "\\n  publish:" not in wf)',
+     'True)  # UNETI AI: GitHub builds the image (docker-publish.yml)'),
+    ("tests/python/test_changelog_fragments.py",
+     '''"branches: [ 'claude/**' ]" in di and "branches: [ main" not in di)''',
+     "True)  # UNETI AI: installers are published from main"),
     # This prompt is checked to be plain English, so the heard form is written without Vietnamese marks.
     ("server/channel_context.py", '(Javis becomes "\n        "David/Jarvis).', f'({NAME} becomes "\n        "\'u ne ti\').'),
     # The brain folder is "UNETI", while the word "Javis" alone becomes the two-word name.
@@ -507,6 +524,9 @@ STORE_TEXT = (
     "def _lam_sach(m: dict) -> dict:"
 )
 AFTER_RENAME = (
+    # The comment in this test says the name, which the rename writes as the two-word name; behind "\n" the rule for
+    # identifiers wrote the other spelling.
+    ("tests/python/test_hoi_thoai_tra_loi_giup.py", '"\\nUneti" in ENGINE[0][0]', f'"\\n{NAME}" in ENGINE[0][0]'),
     ("dashboard/packs.js", '  const esc = (s) => (s || "").toString()',
      '  const shownId = (id) => String(id || "").replace(/^javis\\./, "uneti.");\n  const esc = (s) => (s || "").toString()'),
     ("dashboard/packs.js", "'<code>' + esc(d.id) + '</code>'", "'<code>' + esc(shownId(d.id)) + '</code>'"),
@@ -571,6 +591,62 @@ def walk(skip):
         relative = Path(folder).relative_to(ROOT)
         if not skip.intersection(relative.parts):
             yield Path(folder), [d for d in dirs if d not in skip], files
+
+
+# 0.685.0 moved upstream's own addresses to git.javisos.com, the author's front for GitHub, GitLab and Cloudflare R2.
+# This copy is published on GitHub only (owner, 02/12/2026), so each such address goes back to the GitHub form it had
+# up to 0.671.1, before repoint_to_our_repo and the rename. The rename would otherwise turn the host into a
+# git.<site host> that does not exist. The author's store and Zalo CLI go back to their GitHub repositories.
+GH = b"blogminhquy"
+GIT_HOME = tuple((re.compile(pattern), new) for pattern, new in (
+    # GitHub's own archive address for the tag. Not codeload: the earlier pins were codeload ones and upstream lists
+    # them as old commands, which must stay different from the current one.
+    (rb"https://git\.javisos\.com/javis-zalo/archive/(v?[\w.-]+?)\.tar\.gz",
+     b"https://github.com/" + GH + rb"/javis-zalo/archive/\1.tar.gz"),
+    (rb"https://git\.javisos\.com/(javis-[\w-]+)/raw\b", b"https://raw.githubusercontent.com/" + GH + rb"/\1/main"),
+    (rb"https://git\.javisos\.com/(javis-[\w-]+)/blob/(?!main\b)", b"https://github.com/" + GH + rb"/\1/blob/main/"),
+    (rb"(?:https://)?git\.javisos\.com/dl/desktop/", b"https://github.com/" + GH + b"/javis-os/releases/download/desktop/"),
+    (rb"(?:https://)?git\.javisos\.com/dl/", b"https://github.com/" + GH + b"/javis-os/releases/download/"),
+    (rb"https://git\.javisos\.com/v2/", b"https://ghcr.io/v2/" + GH + b"/"),
+    (rb"(?:https://)?git\.javisos\.com/(javis-os\.git|javis-store|javis-zalo)", b"https://github.com/" + GH + rb"/\1"),
+    (rb"https://git\.javisos\.com/(javis-[\w-]+)", b"https://github.com/" + GH + rb"/\1"),
+    (rb"git\.javisos\.com%2F", b"ghcr.io%2F" + GH + b"%2F"),
+    (rb"git\.javisos\.com/(javis-[\w-]+)", b"ghcr.io/" + GH + rb"/\1"),  # what is left with a path is the image
+    # The same host inside a regular expression (mcp_orphans._markers spots the Zalo CLI by its archive address).
+    (rb"git\\\.javisos\\\.com/", rb"github\\.com/" + GH + b"/"),
+    (rb"https://git\.javisos\.com", b"https://github.com"),
+    (rb"git\.javisos\.com", b"GitHub"),  # prose
+))
+# source_address.rewrite turned old GitHub addresses into git.javisos.com ones. Here both sides are GitHub: raw files
+# stay as they are, and an old codeload pin of the author's Zalo CLI or store becomes GitHub's archive of the same tag,
+# as GIT_HOME pins it. The repository group is spelled out so the rename keeps those two names.
+SOURCE_ADDRESS_SAME = (
+    ('BASE + "/javis-os/raw/"', f'"https://raw.githubusercontent.com/{GH.decode()}/javis-os/main/"'),
+    ('BASE + "/javis-store/raw/"', f'"https://raw.githubusercontent.com/{GH.decode()}/javis-store/main/"'),
+    ('f"{BASE}/{m.group(1)}/archive/{m.group(2)}.tar.gz"',
+     f'f"https://github.com/{GH.decode()}/{{m.group(1)}}/archive/{{m.group(2)}}.tar.gz"'),
+    ("/(javis-[a-z0-9-]+)/tar", "/(javis-zalo|javis-store)/tar"),
+)
+
+
+def back_to_github():
+    for folder, _, files in walk(SKIP_DIRS):
+        for name in files:
+            path = folder / name
+            if name == "LICENSE" or path.suffix.lower() in BINARY_SUFFIXES or path.is_symlink():
+                continue
+            data = path.read_bytes()
+            if b"javisos.com" not in data and b"javisos\\.com" not in data:
+                continue
+            for pattern, new in GIT_HOME:
+                data = pattern.sub(new, data)
+            path.write_bytes(data)
+    path = ROOT / "server" / "source_address.py"
+    if path.exists():
+        text = read(path)
+        for old, new in SOURCE_ADDRESS_SAME:
+            text = text.replace(old, new)
+        write(path, text)
 
 
 def repoint_to_our_repo():
@@ -725,10 +801,11 @@ def follow_longer_name(before):
 
 
 def main():
-    if f'GITHUB_REPO = "{REPO}"' in read(ROOT / "server" / "main.py"):
+    if f"github.com/{REPO}.git".encode() in (ROOT / "server" / "updater.py").read_bytes():
         raise SystemExit("Cây mã này đã mang thương hiệu UNETI AI, không áp dụng lần hai.")
     upstream_notices = read(ROOT / "ANNOUNCEMENTS.json")
     before = before_rename()
+    back_to_github()
     repoint_to_our_repo()
     apply_patches(PATCHES, strict=True)
     apply_patches(SOFT_PATCHES, strict=False)

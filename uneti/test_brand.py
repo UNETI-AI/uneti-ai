@@ -26,10 +26,27 @@ def text(rel):
 
 class Branding(unittest.TestCase):
     def test_updates_and_news_come_from_our_repo(self):
-        self.assertIn(f'GITHUB_REPO = "{REPO}"', text("server/main.py"))
+        self.assertIn(f'RELEASE_RAW = "https://raw.githubusercontent.com/{REPO}/main"', text("server/main.py"))
         self.assertIn(f'"https://github.com/{REPO}.git"', text("server/updater.py"))
         self.assertIn(f'OFFICIAL_IMAGE = "ghcr.io/{REPO}"', text("server/deploy_info.py"))
         self.assertIn(f'"https://github.com/{REPO}.git"', text("packaging/windows/bootstrap.ps1"))
+
+    def test_every_address_is_on_github(self):
+        # Upstream moved to git.javisos.com in 0.685.0; this copy stays on GitHub (owner, 02/12/2026).
+        left = []
+        for folder, dirs, files in os.walk(ROOT):
+            dirs[:] = [d for d in dirs if d not in brand.SKIP_DIRS]
+            for name in files:
+                path = Path(folder) / name
+                if path.suffix.lower() in brand.BINARY_SUFFIXES or path.is_symlink():
+                    continue
+                data = path.read_bytes()
+                if any(host in data for host in (b"git.javisos.com", b"git\\.javisos", b"git." + brand.SITE_HOST.encode(),
+                                                 b"git\\." + brand.SITE_HOST.encode())):
+                    left.append(path.relative_to(ROOT).as_posix())
+        self.assertEqual(left, [])
+        source = text("server/source_address.py") if (ROOT / "server/source_address.py").exists() else ""
+        self.assertNotIn("BASE + ", source)
 
     def test_author_keeps_credit(self):
         self.assertIn("Nguyễn Minh Quý", text("LICENSE"))
