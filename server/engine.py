@@ -2784,7 +2784,9 @@ CAT_KET_QUA_CODING = 60_000
 CAT_RONG = frozenset({"uneti_read_file", "uneti_terminal", "uneti_process", "uneti_search_files",
                       "uneti_edit_file", "uneti_web_fetch", "uneti_web_search", "uneti_run_command",
                       # pages its own answer by whole records and honours `max_chars` (tool_result_tools)
-                      "uneti_query"})
+                      "uneti_query",
+                      # cuts its own answer to `max_chars` and says what it left out (wiki_recall)
+                      "uneti_wiki"})
 # Còn ngần này vòng thì nhắc model chốt việc, để lượt kết thúc bằng một bản tóm tắt chứ không bị
 # cắt ngang giữa chừng.
 NHAC_KHI_CON = 10

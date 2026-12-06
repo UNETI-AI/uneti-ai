@@ -43,6 +43,7 @@ import once_ledger
 import turn_ledger
 import scout
 import agent_recall   # uneti_recall: an assistant's memory searched instead of preloaded (2026-11-27)
+import wiki_recall    # uneti_wiki: the brain's wiki/ and sources/ searched instead of read whole (2026-12-03)
 import code_mode
 import delivery_ledger   # issues #1846, #1851: what a tool delivered is not sent again
 import secret_guard
@@ -446,8 +447,8 @@ def _shape_and_log(text, fn, conn, tool, scope):
 SCOUT_HINT = (" uneti_scout(task): giao model nền ĐỌC dữ liệu nặng (nhiều nguồn, nhiều trang, kỳ dài) rồi chỉ trả "
               "về kết luận; gọi qua {run}.")
 # Same idea for uneti_code (code_mode.py): one line, in English like every new prompt text.
-CODE_MODE_HINT = (" uneti_code(code): run a read-only Python script that chains several tool reads and returns only "
-                  "what it prints; call via {run}.")
+CODE_MODE_HINT = (" uneti_code(code): a Python script that chains tool reads (writes only via a Full-access custom "
+                  "API) and returns only what it prints; call via {run}.")
 
 
 def _shape_view(result, name, scope):
@@ -2428,11 +2429,11 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         q_entry["full_route"] = query_route      # every route behind the tool search too (job_recipes.replay)
         tools_spec.append(q_spec)
         route[q_spec["fn"]] = q_entry
-        # uneti_code: a read-only script that chains several reads and returns only what it prints (code_mode.py).
-        # Same reach as uneti_query (declared reads only, through the guarded routes), but it runs code the model
-        # wrote, so never for a customer bot.
+        # uneti_code: a script that chains several reads and returns only what it prints (code_mode.py). Same reach
+        # as uneti_query (declared reads, through the guarded routes) plus capped writes through a custom API
+        # connection with Full access; it runs code the model wrote, so never for a customer bot.
         if code_mode.enabled() and not for_bot:
-            c_spec, c_entry = code_mode.build(query_route, str(vault_root or ""))
+            c_spec, c_entry = code_mode.build(query_route, str(vault_root or ""), mode)
             tools_spec.append(c_spec)
             route[c_spec["fn"]] = c_entry
     # uneti_scout: a read-only run on the background model that returns only its findings (scout.py). Never for a
@@ -2449,6 +2450,13 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         r_spec, r_entry = agent_recall.build(vault_root, mode)
         tools_spec.append(r_spec)
         route[r_spec["fn"]] = r_entry
+    # uneti_wiki (2026-12-03): searches the brain's wiki/ and sources/ (wiki_recall.py) so a question about the wiki
+    # no longer reads wiki/index.md and whole pages. Read-only; never for a customer bot (it reads the owner's brain).
+    # Not a core tool: the query-wiki skill names it, and the tool search finds it.
+    if vault_root and wiki_recall.tool_available() and not for_bot:
+        w_spec, w_entry = wiki_recall.build(vault_root, STATE_DIR)
+        tools_spec.append(w_spec)
+        route[w_spec["fn"]] = w_entry
 
     # PLUGIN: tool do plugin đăng ký (bundled + vault) → mọi engine, tôn trọng min_mode.
     # Trùng tên tool đã có (MCP/builtin) → BỎ QUA (không cho plugin shadow tool lõi).
@@ -3135,8 +3143,9 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
 
     `vault_root` gắn thêm header X-Uneti-Vault, tức hub cấp CẢ nhóm tool file
     (uneti_read_file/uneti_write_file/uneti_use_skill) và khoá chúng vào đúng brain đó qua
-    `_safe_path`. Mặc định KHÔNG gắn, và đó là chủ ý: engine Claude bình thường đã có Read/
-    Write native nên thêm nhóm này chỉ tạo hai bộ tool trùng chức năng.
+    `_safe_path`. Since 2026-12-02 (issue 2058) `_apply_mcp` always passes the run's brain when it knows it: without
+    the header the hub still offered the file tools, but on the brain guessed from the most recent chat, so a
+    scheduled job could read and write in another brain.
 
     Chỗ cần nó là đường Claude bị CHẶN tool native - bot chuyên trách ở mức Được ghi/Toàn
     quyền. Bot không được chạm Read/Write của Claude Code (nó nhận đường dẫn tuyệt đối, trèo
@@ -3529,6 +3538,19 @@ def chan_doan_loi(err, conn_id=""):
                 " Bấm Đăng nhập lại và tick chọn đầy đủ các quyền. Nếu vừa cập nhật UNETI AI thì"
                 " BẮT BUỘC đăng nhập lại: token cũ chỉ mang những quyền xin ở bản trước, xoá"
                 " kết nối rồi tạo lại cũng không thêm được quyền mới." + REVOKE_HINT)
+    if "api key not valid" in low or "api_key_invalid" in low:
+        # A Google API key (Maps and other key-based Google servers), not an OAuth sign-in: signing in again does nothing.
+        return localefmt.chu(
+            "Google từ chối API key này: key gõ sai, đã bị xoá hoặc thuộc project khác. Copy lại key ở trang"
+            " Credentials của Google Cloud rồi dán vào.",
+            "Google turned this API key down: it is mistyped, deleted, or belongs to another project. Copy the key"
+            " again from the Credentials page in Google Cloud and paste it.")
+    if "api_key_service_blocked" in low or ("requests to this api" in low and "are blocked" in low):
+        return localefmt.chu(
+            "API key này đã bị giới hạn mà chưa cho phép API cần dùng. Vào Credentials, bấm vào key > API"
+            " restrictions, thêm đúng API của dịch vụ này rồi Save.",
+            "This API key is restricted and does not allow the API this service needs. In Credentials open the key >"
+            " API restrictions, add this service's API and Save.")
     if ("missing required authentication credential" in low or "unauthenticated" in low
             or "invalid_grant" in low or "invalid_token" in low):
         return "Phiên đăng nhập hỏng hoặc hết hạn. Bấm Đăng nhập lại để lấy token mới."
@@ -3631,10 +3653,20 @@ async def validate_connection(conn_id):
                          + "). " + goi_y}
     label = ""
     val = (conn.get("connector") or {}).get("validate")
+    listed = {str(t.get("name")) for t in tools or [] if isinstance(t, dict) and t.get("name")}
+    if val and val.get("tool") and listed and val["tool"] not in listed:
+        # The server renamed or dropped the tool the card checks with. Calling it would fail with "tool not found" and
+        # blame the owner's key, and the Connect flow deletes a connection whose check fails: a good key could no
+        # longer be added at all. The tool list answered, so connect, and say so in the log for the catalog fix.
+        print(f"[hub validate] {conn.get('label') or conn_id}: tool {val['tool']} is not listed, check skipped",
+              file=sys.stderr)
+        val = None
     if val and val.get("tool"):
         res = await mcp_client.pool.call_tool(spec, val["tool"], val.get("args") or {})
         if str(res).startswith("ERROR:"):
-            return {"ok": False, "label": "", "tools": len(tools),
+            # `stage`: the server answered and the real call turned the key down, as opposed to not reaching the
+            # server at all. connect_health.note_key_check keeps only this kind of failure on the status light.
+            return {"ok": False, "label": "", "tools": len(tools), "stage": "validate",
                     "error": _friendly_tool_error(str(res)[7:], conn_id)}
         label = _extract_label(str(res), val.get("label_paths"))
     return {"ok": True, "label": label, "tools": len(tools), "error": ""}

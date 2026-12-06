@@ -190,6 +190,8 @@ Chế độ này cũng chạy với nhóm Telegram nếu bạn đã tắt chế 
 
 **Ảnh gửi trong chat riêng** (Zalo cá nhân). Khách gửi ảnh không kèm chữ (đề bài, bài làm) thì bot vẫn được xem ảnh và trả lời; trước đây ảnh trơn ở chat riêng bị bỏ hẳn. Ảnh gần nhất được kèm lại cho các tin chữ trong 10 phút sau (ví dụ gửi ảnh rồi nhắn "check xem đúng chưa", hoặc bot hỏi danh tính rồi mới xem bài), nên bot không còn nói "chưa đọc được ảnh ở tin trước".
 
+**Ảnh không kèm chữ trong nhóm** (Zalo cá nhân). Ở chế độ **Mọi tin**, bot trả lời cả ảnh gửi trơn. Một người gửi liền nhiều ảnh thì bot chờ người đó ngừng gửi 20 giây rồi trả lời một lần, xem ảnh cuối và biết có mấy ảnh. Trong lúc chờ mà người đó nhắn chữ thì bot trả lời tin chữ, kèm ảnh vừa gửi, không trả lời thêm lượt ảnh. Ở các chế độ khác ảnh trơn không gọi bot, chỉ được nhớ cho tin người đó nhắn ngay sau (ví dụ "@bot xem giúp").
+
 **Bạn vừa nhắn tay mà chưa trả lời khách sau 10 phút thì bot trả lời thay** (từ 0.136.0, chat riêng). Bot vẫn nhường 10 phút khi bạn vừa tự nhắn vào cuộc chat, nhưng tin khách tới trong quãng đó không còn bị bỏ. UNETI AI giữ lại; bạn trả lời (gõ trên điện thoại hay gửi từ Hộp thư) thì thôi. Đủ 10 phút tính từ **tin nhắn tay cuối của bạn** mà bạn không nhắn thêm thì bot trả lời một lần cho tất cả (từ 0.172.0; ở 0.136.0 mốc là tin đầu tiên của khách). Bot được báo là khách đã chờ và khách gửi kèm gì (tên file, ảnh), nên tin chỉ có file hay ảnh không chữ cũng được đáp hợp cảnh, ví dụ báo đã nhận và sẽ phản hồi. Bot không mở được nội dung file. Trước 0.136.0 các tin này không bao giờ được trả lời, vì hết 10 phút thì tin đã cũ quá 3 phút. Bot chưa đặt số phút nhường (ô để trống) thì nhóm không áp: trong quãng nhường bot im hẳn ở nhóm, như trước 0.172.0, vì ở nhóm trả lời tin của mười phút trước có thể lạc lõng; xem đoạn dưới cho bot đã đặt số phút. UNETI AI khởi động lại giữa chừng thì tin đang giữ bị quên: tệ nhất là một tin không được trả lời thay, không bao giờ trả lời hai lần.
 
 **Số phút nhường chỉnh được, hoặc tắt hẳn** (từ 0.172.0). Ô **Nhường khi bạn nhắn tay (phút)** trong mục Giờ trực của form bot. **Để trống** (mặc định, cũng là mọi bot tạo trước 0.172.0) thì giữ nguyên như cũ: nhường 10 phút, chat riêng được trả lời thay khi hết 10 phút, còn nhóm im suốt quãng đó, kể cả khi bị tag. **Ghi một số** (kể cả 10) là bạn chọn luật mới cho nhóm: tin **tag thẳng nick** hoặc trả lời tin của nick được trả lời ngay, kể cả trong quãng nhường; tin không gọi ai được giữ lại và trả lời khi hết quãng (xem đoạn dưới). Số khác 10 (vd 5) thì bot nhường đúng chừng ấy phút, và ở chat riêng cũng chờ đúng chừng ấy rồi trả lời thay tin khách bạn chưa đáp. **Đặt 0** thì bạn nhắn tay vào cuộc chat nào bot cũng không im ở cuộc chat đó, kể cả trong nhóm; nghĩa là lúc bạn đang nói chuyện bot vẫn có thể chen vào trả lời. Dù vậy, tin khách ở chat riêng mà bạn đã trả lời tay thì bot không trả lời lại lần nữa.
@@ -492,6 +494,14 @@ Một con bot trả lời người lạ ở mức **Chỉ đọc** mà vẫn ph�
 - Mức của ngoại lệ áp cho cả lượt bot tự trả lời lẫn khi bạn bấm **Trả lời giúp** hay **Gợi ý câu trả lời** ở Hộp thư.
 - **Giây chờ** (0 đến 60, để trống là như mọi người) là thời gian bot đợi người đó nhắn xong rồi mới trả lời một lần, ở mọi kênh (từ khi mọi kênh đều gom tin nhắn riêng, issue #1873). Lưu ý tin gom quá 180 giây (`TUOI_TOI_DA`) thì bị bỏ khỏi lượt, nên với người hay nhắn rải rác lâu, đặt chờ ngắn thì an toàn hơn chờ 60 giây.
 - Chỉ nâng mức cho người bạn tin tuyệt đối: ở mức Toàn quyền, người đó điều khiển được bot như chính bạn. Thẻ bot ghi số ngoại lệ đang có.
+
+**Ngoại lệ cho cả nhóm** (từ 05/12/2026). Ô tìm có hai tab, **Người** và **Nhóm**: chọn tab Nhóm để thêm một nhóm (ví dụ nhóm gia đình, nhóm nội bộ) thay vì một người. Nhóm có icon nhóm trong danh sách, và dòng đã thêm ghi chữ "Nhóm" trước tên tài khoản.
+
+- **Mọi thành viên** trong nhóm, kể cả người vào nhóm sau này, dùng được mức của ngoại lệ. Vì vậy nâng một nhóm lên Được ghi hay Toàn quyền có câu hỏi xác nhận riêng, nói rõ điều đó, tách khỏi câu hỏi cho người.
+- Nhóm được **nâng mức** thì bot trả lời được trong nhóm đó dù nhóm chưa nằm trong danh sách được phép, nhưng vẫn theo cách lên tiếng trong nhóm (mặc định chỉ khi được gọi tên hoặc trả lời vào tin của bot). Nhóm bị **hạ mức** thì không tự thành nhóm được phép.
+- Cũng chỉ đúng nhóm đó, trên đúng tài khoản đó: một cuộc chat riêng trùng mã với nhóm không được tính, và ngược lại.
+- Nhóm **không có giây chờ**: giây chờ là thời gian đợi một người nhắn xong, chỉ có ở cuộc chat riêng.
+- Tắt bot ở một cuộc chat đã nâng mức (công tắc A.I. trong Hộp thư) giờ giữ được: cuộc chat đó vào danh sách chặn, không tự bật lại vì ngoại lệ.
 
 ### Engine nào chạy được mức nâng quyền
 

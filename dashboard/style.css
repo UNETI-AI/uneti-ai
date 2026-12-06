@@ -902,6 +902,13 @@ body.in-console .graph-stats { display: none; }
 
 /* Auth + Settings overlays */
 .auth-modal { max-width: 360px; width: 90%; }
+/* UNETI AI's own sign-in fields sit in <form class="cred-form">, so a password manager keeps them apart from every other
+   box on the page instead of offering the saved password on a search box. display: contents keeps the layout. */
+.cred-form { display: contents; }
+/* Keys and tokens are masked text rather than type="password", so the saved UNETI AI password is never filled into them
+   (2026-12-06). data-secret="shown" is the eye button's reveal. Trade-off: screen readers read the value. */
+input[data-secret]:not([data-secret="shown"]) { -webkit-text-security: disc; }
+input[data-secret]::placeholder { -webkit-text-security: none; }
 .auth-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .auth-body input {
   background: var(--field-bg); border: 1px solid var(--border); color: var(--text);
@@ -3172,6 +3179,8 @@ body.jv-lb-open { overflow: hidden; }        /* khoá cuộn nền để lăn ch
 /* 0.358.0: a gallery of every picture in the chat. Counter "2 / 4" in the bar, round arrows on the sides (a swipe does
    the same on a phone), the first and last picture dim the arrow that leads nowhere. */
 .jv-lb-dem { color: #fff; font-size: 16px; font-variant-numeric: tabular-nums; flex: none; opacity: .9; }
+/* One line under the bar (UnetiLightbox.open opts.note), e.g. why an old avatar opens small. */
+.jv-lb-note { color: #fff; font-size: 15px; line-height: 1.45; text-align: center; padding: 0 16px 10px; flex: none; opacity: .9; }
 .jv-lb-di { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; display: inline-flex; align-items: center;
   justify-content: center; width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(0, 0, 0, 0.45); color: #fff; cursor: pointer; font-size: 20px; }
@@ -3245,6 +3254,37 @@ a.jv-wikilink { color: var(--accent); text-decoration: none; cursor: pointer;
 a.jv-wikilink:hover { border-bottom-style: solid; filter: brightness(1.12); }
 a.jv-wikilink.jv-wl-busy { opacity: .55; cursor: progress; }
 a.jv-wikilink.jv-wl-miss { color: var(--red); border-bottom-color: var(--red); }
+/* The task card under a reminder of "Mine" (chat-render.js mineCard): the same row as on the Tasks page. tasks.css is
+   loaded only with that page, so the look is repeated here. A habit's ring turns into a flame when ticked. */
+.jv-mt { display: flex; align-items: center; gap: 12px; max-width: 460px; margin: 4px 0; padding: 10px 12px;
+  border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface-2); }
+.jv-mt-ck { --s: 22px; position: relative; flex: none; width: 28px; height: 28px; display: inline-grid; place-items: center;
+  padding: 0; border: 0; border-radius: 50%; background: none; color: var(--bg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.jv-mt-ck > * { grid-area: 1 / 1; }
+.jv-mt-ring { width: var(--s); height: var(--s); border-radius: 50%; border: 2px solid var(--text3); box-sizing: border-box;
+  transition: border-color .15s, background .15s, transform .12s; }
+.jv-mt-ck:hover .jv-mt-ring { border-color: var(--accent); background: var(--accent-wash, rgba(255,122,60,.12)); }
+.jv-mt-ck:active .jv-mt-ring { transform: scale(.86); }
+.jv-mt-ck[aria-busy="true"] { opacity: .55; cursor: progress; }
+.jv-mt-ck .ic, .jv-mt-ck .jv-mt-flame { visibility: hidden; }
+.jv-mt-ck .ic { width: 14px; height: 14px; stroke-width: 3; }
+.jv-mt-flame { width: 28px; height: 28px; fill: #f97316; }
+.jv-mt.k-h .jv-mt-ck:hover .jv-mt-ring { border-color: #f97316; background: rgba(249,115,22,.1); }
+.jv-mt.on .jv-mt-ck .ic, .jv-mt.on .jv-mt-flame { visibility: visible; }
+.jv-mt.on.k-t .jv-mt-ring { background: var(--green); border-color: var(--green); }
+.jv-mt.on.k-h .jv-mt-ring { visibility: hidden; }
+.jv-mt-ic { flex: none; width: 28px; display: inline-grid; place-items: center; color: var(--accent); }
+.jv-mt-ic .ic { width: 20px; height: 20px; }
+.jv-mt a.jv-mt-ti { flex: 1; min-width: 0; color: var(--text); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jv-mt a.jv-mt-ti:hover { color: var(--accent); text-decoration: none; }
+.jv-mt.on.k-t a.jv-mt-ti, .jv-mt.on.k-t a.jv-mt-ti:hover { color: var(--text3); text-decoration: line-through; }
+a.jv-mt-open { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--text3); }
+a.jv-mt-open:hover { background: var(--surface-3); color: var(--accent); }
+a.jv-mt-open .ic { width: 17px; height: 17px; }
+@media (prefers-reduced-motion: no-preference) {
+  .jv-mt.on .jv-mt-flame { animation: jvMtPop .3s cubic-bezier(.3,1.6,.5,1) both; }
+}
+@keyframes jvMtPop { from { transform: scale(.4); } to { transform: scale(1); } }
 a.jv-fcode { text-decoration: none; }
 a.jv-flocal:not(.jv-fcode) { cursor: pointer; }
 a.jv-fcode code { cursor: pointer; transition: color .12s; }
@@ -4220,13 +4260,39 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .cb-wizard .cb-form-acts { justify-content: space-between; }
 /* Tóm tắt lựa chọn của bước 1, đặt ở đầu bước 2. Không có nó thì sang bước sau là mất dấu
    thứ vừa chọn, và người dùng phải lùi lại chỉ để nhìn cho chắc. */
-.cb-tom { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px;
-  padding: 9px 11px; border-radius: 10px; background: var(--surface-3);
-  border: 1px solid var(--border); }
-.cb-tom-l { color: var(--text3); }
-.cb-tom-kenh { color: var(--text3); font-weight: 400; }
-.cb-doi-tk { margin-left: auto; background: none; border: 0; cursor: pointer; padding: 0 2px;
-  font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline; }
+/* 2026-12-04: a section like the others. Header: icon, "Answers on", the count when there are several, and Change at
+   the right edge. Below: one chip per account (logo, name, channel), wrapping as whole chips on a common left edge. */
+.cb-tom .cb-sec-h { margin-bottom: 8px; }
+.cb-tom-n { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--surface-3);
+  color: var(--text2); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center;
+  justify-content: center; box-sizing: border-box; }
+.cb-form .cb-doi-tk { margin-left: auto; min-height: 44px; padding: 0 16px; font-size: 15px; font-weight: 600; }
+.cb-tom-ds { display: flex; flex-wrap: wrap; gap: 8px; }
+.cb-tom-chip { gap: 6px; max-width: 100%; min-height: 36px; box-sizing: border-box; padding: 4px 12px 4px 8px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface-1); font-size: 15px;
+  color: var(--text); }
+.cb-tom-chip > svg, .cb-tom-chip > img, .cb-tom-chip > span:first-child { flex: none; }
+.cb-tom-ten { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-tom-kenh { color: var(--text3); font-size: 14px; white-space: nowrap; }
+/* Partner (2026-12-04): the chosen partner is a card (face, name, role, Change); with none chosen, "+ Choose a
+   partner" opens the same search-and-tap list as the per-chat exceptions. */
+.cb-ag-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--surface-1); margin-bottom: 8px; }
+.cb-ag-card .cb-nl-name { font-size: 17px; }
+.cb-ag-card .cb-nl-who small { font-size: 14px; }
+.cb-ag-face { flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.cb-form .cb-ag-doi { flex: none; min-height: 44px; padding: 0 16px; font-size: 15px; font-weight: 600; }
+.cb-ag-find { margin-bottom: 8px; }
+.cb-ag-hit .cb-nl-who small, .cb-ag-card .cb-nl-who small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cb-ag-new .cb-nl-name { color: var(--accent); }
+.cb-ag-need { margin: 0 0 8px; color: var(--red); font-size: 15px; font-weight: 600; }
+.cb-ag-need[hidden] { display: none; }
+/* Create without a partner: dimmed but still pressable, so the press can say why (never a silent dead button). */
+.cb-form-acts button.is-wait { opacity: .55; }
+/* Random reply time (2026-12-04): "[3] to [10] seconds" on one line under its label. */
+.cb-delay-row { flex-direction: column; gap: 0; }
+.cb-delay { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--text2); }
+.cb-form .cb-delay input { width: 6em; flex: none; min-height: 44px; font-size: 16px; }
 .cb-trong-tk { font-size: 13.5px; color: var(--text2); padding: 12px; border-radius: 10px;
   border: 1px dashed var(--border); background: var(--surface-1); margin-top: 4px; }
 .cb-noi-kenh { margin-top: 10px; width: 100%; display: inline-flex; align-items: center;
@@ -4257,6 +4323,15 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
   justify-content: center; gap: 6px; font-size: 16px; }
 .cb-nl-find { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); overflow: hidden; }
 .cb-form .cb-nl-find[hidden], .cb-form .cb-nl-list[hidden], .cb-form button.cb-nl-open[hidden] { display: none; }
+/* Person / Group tabs on top of the search (2026-12-05): one row, each half a 44px target with 16px text. */
+.cb-nl-tabs { display: flex; gap: 4px; padding: 6px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.cb-form button.cb-nl-tab { flex: 1 1 0; min-width: 0; min-height: 44px; display: inline-flex; align-items: center;
+  justify-content: center; gap: 6px; border: 1px solid transparent; border-radius: 8px; background: none;
+  color: var(--text2); font: 500 16px var(--font); cursor: pointer; }
+.cb-form button.cb-nl-tab:hover { color: var(--text); }
+.cb-form button.cb-nl-tab.on { background: var(--bg2); color: var(--accent); border-color: var(--border);
+  font-weight: 600; }
+.cb-nl-row.is-group .cb-nl-who small { color: var(--text2); }
 .cb-nl-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--surface-3);
   border-bottom: 1px solid var(--border); }
 .cb-nl-bar > svg { flex: none; color: var(--text3); }
@@ -4905,6 +4980,15 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
 .lv-test { flex-basis: 100%; font-size: 16px; color: var(--text3); overflow-wrap: anywhere; }
 .lv-form { display: flex; flex-direction: column; gap: 10px; }
 .lv-slot .lv-form { padding-top: 10px; border-top: 1px dashed var(--hairline); }
+/* Add form, first way in: sign in on the Browser page. The paste way follows under an "or" rule. */
+.lv-via { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px; border-radius: 12px;
+  border: 1px solid var(--hairline); background: var(--surface-1); }
+.lv-via > .ic { flex: none; width: 22px; height: 22px; color: var(--accent2); }
+.lv-via-t { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 16px; line-height: 1.45; }
+.lv-via-t span { color: var(--text2); }
+.lv-via .s-btn { font-size: 16px; min-height: 40px; }
+.lv-or { display: flex; align-items: center; gap: 10px; font-size: 16px; color: var(--text3); }
+.lv-or::before, .lv-or::after { content: ""; flex: 1; border-top: 1px solid var(--hairline); }
 .lv-form label { font-size: 16px; }
 .lv-form input, .lv-form textarea { font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--hairline);
   background: var(--surface-1); color: var(--text); width: 100%; box-sizing: border-box; font-family: inherit; }
@@ -4944,13 +5028,46 @@ div.cb-quyen > svg { flex: none; margin-top: 2px; }
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 .viec-head .viec-mo {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
-  background: none; border: 1px solid var(--hairline); border-radius: 8px;
-  padding: 6px 10px; min-height: 36px; cursor: pointer;
+  margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: none; border: 1px solid var(--hairline); border-radius: 10px;
+  width: 40px; height: 40px; padding: 0; min-height: 36px; cursor: pointer;   /* an icon button, its name as tooltip */
   color: var(--text2); font: inherit; font-size: 16px;
 }
 .viec-head .viec-mo:hover { color: var(--text); border-color: var(--text3); }
-.viec-head .viec-mo svg { width: 16px; height: 16px; }
+.viec-head .viec-mo svg { width: 18px; height: 18px; }
+/* 2026-12-02 (owner): a reminder or loop that ran fine folds to a one-line strip like the background-job strip of the
+   top bar (.status-line .bg-pill): its icon, the schedule's name, the run time, a caret. Icons rather than words. A tap
+   on the strip opens the result under it, with the page as a round icon button beside the strip. */
+.msg-viec .viec-strip { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; margin: -4px 0 12px; padding: 0;
+  border: 0; }
+.viec-pill {
+  display: flex; align-items: center; gap: 10px; flex: 1 1 0; min-width: 0; height: 44px;
+  padding: 0 14px 0 14px; border-radius: 999px; border: 1px solid transparent; background: var(--bg3);
+  color: var(--text); font: inherit; font-size: 16px; text-align: left; cursor: pointer; transition: border-color .15s;
+}
+.viec-pill:hover, .viec-pill[aria-expanded="true"] { border-color: var(--border); }
+.viec-pill:focus-visible, .viec-strip .viec-mo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.viec-kico { flex: none; display: inline-flex; color: var(--green); }
+.msg-viec.viec-k-reminder .viec-kico { color: var(--link-ink); }
+.viec-kico svg { width: 18px; height: 18px; }
+.viec-pill-txt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.viec-pill-meta { flex: none; font-size: 15px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.viec-caret {
+  flex: none; width: 7px; height: 7px; margin: 0 2px 0 1px; border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); opacity: .55;
+  transition: transform .15s;
+}
+.viec-pill[aria-expanded="true"] .viec-caret { transform: rotate(-135deg) translate(-1px, -1px); }
+@media (prefers-reduced-motion: reduce) { .viec-caret { transition: none; } }
+.viec-strip .viec-mo {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0;
+  padding: 0; border-radius: 50%; border: 1px solid transparent; background: var(--bg3); color: var(--text2); cursor: pointer;
+}
+.viec-strip .viec-mo:hover { border-color: var(--border); color: var(--text); }
+.viec-strip .viec-mo svg { width: 18px; height: 18px; }
+.msg-viec.viec-gon .bubble { background: none; border: 0; box-shadow: none; padding: 0; }
+.msg-viec.viec-gon .viec-strip { margin: 0; }
+.msg-viec.viec-gon .viec-than, .msg-viec.viec-gon .bubble > :not(.viec-head), .msg-viec.viec-gon .viec-strip .viec-mo { display: none; }
 /* Dòng "Đang làm nền: ..." dưới câu xác nhận của giọng nói. */
 .msg-uneti .viec-giao {
   display: flex; align-items: center; gap: 8px; margin: 6px 0 0 4px; max-width: 100ch;

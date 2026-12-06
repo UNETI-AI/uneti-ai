@@ -14,6 +14,8 @@ from _paths import ROOT  # noqa: E402,F401
 import io
 import json
 import os
+import tempfile
+import re
 import subprocess
 import sys
 import threading
@@ -50,9 +52,23 @@ check("asks GitHub first and builds only when the version is missing",
 build = steps["Build and publish to GitHub"]
 check("builds with the same script as the cloud machine, publishing with an OIDC token (no stored secret)",
       "tools/image/build.sh" in build["run"] and build["env"] == {"UNETI_PUSH_OIDC": "1"} and "secrets." not in str(build))
-check("copies that exact image to the ghcr.io name old installs ask for, version and latest",
-      'docker buildx imagetools create' in runs and '"ghcr.io/uneti-ai/uneti-ai:$V"' in runs
-      and '"ghcr.io/uneti-ai/uneti-ai:latest"' in runs and '"ghcr.io/uneti-ai/uneti-ai:$V"' in runs)
+check("copies that image to the ghcr.io name old installs ask for, version and latest",
+      "FROM ghcr.io/uneti-ai/uneti-ai:%s" in runs and '"ghcr.io/uneti-ai/uneti-ai:$V"' in runs
+      and 'docker push -q "ghcr.io/uneti-ai/uneti-ai:latest"' in runs)
+check("the ghcr.io copy says where it comes from, and is checked before it is pushed (2026-12-02)",
+      "ENV UNETI_IMAGE_SOURCE=ghcr.io/uneti-ai/uneti-ai" in runs
+      and runs.index("ghcr.io/uneti-ai/uneti-ai\"") < runs.index('docker push -q "ghcr.io/uneti-ai/uneti-ai:$V"'))
+# 0.686.16 (2026-12-02): the check compared "cat VERSION; echo source" with one line, but VERSION ends in a newline, so
+# it never matched and the ghcr.io copy was not pushed. Run the very script the workflow gives the container.
+m = re.search(r"-c '([^']*\$UNETI_IMAGE_SOURCE[^']*)'", runs)
+check("the ghcr.io check script is there", bool(m))
+if m:
+    tmp_v = Path(tempfile.mkdtemp()) / "VERSION"
+    tmp_v.write_text("0.686.16\n", encoding="utf-8")
+    out = subprocess.run(["sh", "-c", m.group(1).replace("/app/VERSION", str(tmp_v))], capture_output=True, text=True,
+                         env=dict(os.environ, UNETI_IMAGE_SOURCE="ghcr.io/uneti-ai/uneti-ai")).stdout
+    check("it reads version and source on one line, as the comparison expects",
+          out.strip("\n") == "0.686.16 ghcr.io/uneti-ai/uneti-ai")
 check("the old copy-only workflow is gone", not (ROOT / ".github/workflows/mirror-ghcr.yml").exists())
 check("no em dash / en dash", "—" not in text and "–" not in text)
 

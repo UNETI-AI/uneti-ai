@@ -79,6 +79,7 @@ _EN = {
 def _hien(rec: dict) -> dict:
     """Bản ghi cho MÀN HÌNH: `message` theo ngôn ngữ giao diện, bỏ trường phụ `message_en`."""
     d = dict(rec)
+    d.pop("key_failed", None)          # internal: which key a failed key check was made with
     en = d.pop("message_en", "")
     vi = d.get("message") or ""
     if vi:
@@ -223,6 +224,12 @@ async def check_one(conn, pool=None) -> dict:
             rec.update(ok=False, kind="empty",
                        message="Nối được nhưng máy chủ không đưa ra công cụ nào - phiên có "
                                "thể vừa bị máy chủ xoá. Bấm Kiểm tra để nối lại.")
+        # A real call already turned this key down (see `note_key_check`): listing tools proves nothing about the key on
+        # a server that lists them to anyone (Google Maps), so the sweep keeps the red until the key changes or a person
+        # runs Test again and it passes.
+        prev = _state.get(conn["id"]) or {}
+        if rec.get("ok") and prev.get("key_failed") and prev["key_failed"] == _key_sig(conn):
+            rec = dict(prev, checked_at=rec["checked_at"])
     except Exception as e:
         # Quá hạn TRONG LÚC phiên đang chạy dở một tool call thật (lên đơn POS, gửi tin): ping
         # chỉ đang xếp hàng chờ khoá chứ nguồn không hề hỏng. Báo đỏ ở đây là trang Kết nối nói
@@ -284,6 +291,39 @@ def forget(conn_id) -> None:
     _state.pop(conn_id, None)
 
 
+def _key_sig(conn) -> str:
+    """What a key check vouches for: the connection's own address and credentials. Not an OAuth bearer, which is renewed
+    every hour; a changed key or address gives a new signature, so an old failure never sticks to a new key."""
+    import hashlib
+    raw = json.dumps([conn.get("url") or "", conn.get("command") or "", list(conn.get("args") or []),
+                      sorted((conn.get("headers") or {}).items()), sorted((conn.get("env") or {}).items()),
+                      sorted((conn.get("secrets") or {}).items())], default=str, ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+async def note_key_check(conn_id, res) -> dict | None:
+    """Record what a real call of the connector's `validate` tool said (`mcp_hub.validate_connection`, run by Test and
+    by a manual check). Some servers list their tools to anyone (Google Maps answers tools/list with no key), so the
+    ping alone stays green on a wrong key. A failure of that call is kept as the connection's state, flagged with the
+    key it was made with, and returned for display. A pass clears an earlier failure. Any other outcome (the server
+    could not be reached at all) is left to `check_one`, which tells a network fault from a sign-in one."""
+    conn_id = (conn_id or "").strip()
+    conn = next((c for c in await asyncio.to_thread(mcp_store.resolved, False) if c["id"] == conn_id), None)
+    if not conn:
+        return None
+    if (res or {}).get("ok"):
+        if (_state.get(conn_id) or {}).get("key_failed"):
+            _state.pop(conn_id, None)
+        return None
+    if (res or {}).get("stage") != "validate":
+        return None
+    msg = str(res.get("error") or "")
+    rec = {"ok": False, "kind": "auth", "message": msg, "message_en": msg, "checked_at": time.time(),
+           "tools": int(res.get("tools") or 0), "key_failed": _key_sig(conn)}
+    _state[conn_id] = rec
+    return _hien(rec)
+
+
 # ─────────────── Đèn báo não (engine health) ───────────────
 # Não chết thì chính não KHÔNG tự báo được (mọi thông báo thông minh đều đi qua engine),
 # nên tín hiệu phải do server tự thắp: (1) probe hạn token định kỳ trong sweep,
@@ -297,6 +337,12 @@ on_claude_token_soon = None
 TOKEN_REMIND_DAYS = 7
 # main.py sets it: fn() run on every probe, for checks of their own (the tokens of extra Claude accounts). Never raises.
 on_probe = None
+# main.py sets it (2026-12-03): fn() -> the provider id a chat turn runs on right now (MAIN, or the first card of the
+# usage order that can run when MAIN cannot). The light that counts is that card's, see engines_in_use.
+chat_route = None
+# main.py sets it (2026-12-03): fn() run on a worker thread before every round's probe, for checks slow enough to spawn
+# a CLI. on_probe also runs from request handlers (engine_reconnected), so it must stay quick. Never raises.
+on_round = None
 
 # Mẫu lỗi đăng nhập trong OUTPUT một lượt chạy engine (vụ 2026-07-27: Claude CLI hết phiên,
 # mọi task trả "Failed to authenticate: OAuth session expired and could not be refreshed").
@@ -536,13 +582,23 @@ def engines_in_use() -> set:
     Codex chỉ vì cấu hình việc nền còn trỏ một model Claude (bản đầu lọc mỗi ca
     'anthropic-cli + model rỗng' của nút Về mặc định - vẫn sót ca chọn hẳn haiku theo
     gợi ý 'model rẻ đỡ hạn mức' của chính UI). Sức khoẻ việc nền có chỗ riêng của nó:
-    thẻ Model việc nền ở trang Models."""
+    thẻ Model việc nền ở trang Models.
+
+    2026-12-03: the card a chat turn RUNS on, not the card saved as MAIN (`chat_route`). A machine with OpenRouter
+    connected and Claude Code installed but never signed in had Claude Code as MAIN (the app's default): the bar said
+    "No AI model connected" and the owner was told UNETI AI was not usable, while every turn ran on OpenRouter. The light
+    now means what the bar says: no card can take a chat turn."""
     try:
         import config as _cfg
         m = (_cfg.read_settings().get("model") or {})
     except Exception:
         return {"claude"}
     prov = (m.get("main") or {}).get("provider") or "anthropic-cli"
+    if chat_route:
+        try:
+            prov = chat_route() or prov
+        except Exception as e:  # noqa: BLE001 - MAIN then decides, as before
+            print(f"[engine health] chat route: {type(e).__name__}: {e}", file=sys.stderr)
     return {_PROVIDER_ENGINE[prov]} if prov in _PROVIDER_ENGINE else set()
 
 
@@ -645,6 +701,11 @@ async def _loop():
             # connection store, the token store and the smoke state. All of it ran on the event loop, and the
             # first round starts 25 s after a restart, when the disk is busiest: GET /health/loop on the owner's
             # VPS named this module among the five that froze the server. Now on worker threads.
+            if on_round:
+                try:
+                    await asyncio.to_thread(on_round)
+                except Exception as e:  # noqa: BLE001 - the probe and the sweep still run
+                    print(f"[engine health] round hook: {type(e).__name__}: {e}", file=sys.stderr)
             await asyncio.to_thread(probe_engines)
             # The first round after a restart or an update is the smoke test (it pings every
             # source like a sweep, then retries and reports); the next ones are plain sweeps.
