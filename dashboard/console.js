@@ -47,6 +47,8 @@
     // 0.422.0: the Tasks page (tasks.js) replaces Kanban and Scheduled under Work.
     tasks: "list-checks",
     terminal: "terminal",
+    // The Browser page (browser-panel.js): a real Chromium on the UNETI AI machine, shown here.
+    browser: "globe",
     // </> chứ không phải "một file mã": trang này là chỗ SAI VIỆC cho engine trên một thư
     // mục, không phải chỗ mở một file. Ký hiệu </> ai nhìn cũng hiểu ngay là lập trình.
     coding: "code-xml",
@@ -110,7 +112,7 @@
   // tiếng Việt khi thiếu key, nên một bản dịch làm dở không bao giờ để lại key trần trên rail.
   const RAIL_ITEMS = [
     "home", "chat", "settings", "workspace", "teams", "skills", "chatbots", "conversations", "files",
-    "terminal", "coding", "tasks", "webhooks", "learn", "models", "channels", "mcp", "plugins",
+    "terminal", "coding", "browser", "tasks", "webhooks", "learn", "models", "channels", "mcp", "plugins",
     "packs", "logs", "account", "usage", "logins", "pet", "share",
   ].map(id => ({ id, icon: ICON[id], get label() { return t(`page.${id}.label`); } }));
 
@@ -130,7 +132,7 @@
     // 0.347.0: the "Code" group is gone (owner, 27/10/2026): every chat now works in a folder and
     // can code, so a separate Coding area is redundant. Terminal lives here; Coding stays a real
     // page (old links, voice commands) but is hidden from the rail, see RAIL_AN.
-    { id: "nang_luc", get label() { return t("nav.group.nang_luc"); },    icon: GICON.nang_luc,    ids: ["workspace", "teams", "conversations", "skills", "plugins", "terminal"] },
+    { id: "nang_luc", get label() { return t("nav.group.nang_luc"); },    icon: GICON.nang_luc,    ids: ["workspace", "teams", "conversations", "skills", "plugins", "terminal", "browser"] },
     { id: "viec", get label() { return t("nav.group.viec"); },        icon: GICON.viec,        ids: ["tasks", "webhooks"] },
     { id: "ket_noi", get label() { return t("nav.group.ket_noi"); },     icon: GICON.ket_noi,     ids: ["mcp", "packs", "channels", "logins"] },
     { id: "he_thong", get label() { return t("nav.group.he_thong"); },    icon: GICON.he_thong,    ids: ["models", "settings", "share", "account"], foot: true },
@@ -196,7 +198,7 @@
   //
   // `page.<id>.title` cho phép tiêu đề trang KHÁC nhãn trên rail khi cần (rail chật nên
   // "Việc", trang rộng nên "Việc (Kanban)"); thiếu key đó thì tự rơi về `page.<id>.label`.
-  const VIEW_META = Object.fromEntries(["home", "chat", "settings", "workspace", "teams", "skills", "files", "terminal", "coding", "tasks", "webhooks", "chatbots", "conversations", "learn", "models", "channels", "mcp", "plugins", "packs", "logs", "account", "usage", "pet", "share", "logins"].map(id => [id, {
+  const VIEW_META = Object.fromEntries(["home", "chat", "settings", "workspace", "teams", "skills", "files", "terminal", "coding", "browser", "tasks", "webhooks", "chatbots", "conversations", "learn", "models", "channels", "mcp", "plugins", "packs", "logs", "account", "usage", "pet", "share", "logins"].map(id => [id, {
     icon: VIEW_ICON[id],
     get label() {
       const rieng = t(`page.${id}.title`);
@@ -223,6 +225,7 @@
   // yên thì cũng không tốn gì, nên điện thoại chạy như máy tính; chỉ công tắc Đồ thị trong Cài đặt tắt được nó.
   const liteMode = () => !graphEnabled;
 
+  const SECRET_ATTRS = 'type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false"';
   const esc = (s) => (s || "").toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   // After an automatic rollback the updater keeps the failed start's error line (updater.record_startup_failure), so the
   // screen says why instead of only "the new version failed" (Python 3.15, 27/11/2026).
@@ -557,6 +560,7 @@
   }
   if (typeof window !== "undefined") window.UnetiOpenCongSu = moCongSu;
   if (typeof window !== "undefined") window.UnetiOpenConv = openConvLink;
+  if (typeof window !== "undefined") window.UnetiOpenTask = openTaskLink;
   // Mở note trong editor cây từ đường dẫn TƯƠNG ĐỐI GỐC BRAIN (như openNodePopup). Người gọi: click node
   // đồ thị (app.js onGraphNodeClick) VÀ wikilink [[..]] trong chat-render.js - đều truyền MỘT chuỗi path.
   // ĐỪNG gán đè hàm này bằng openNote thô: mất bước suy tên/đuôi file → note .md rơi nhánh "hãy tải về"
@@ -635,6 +639,7 @@
     tasks: ["nhiemvu"],
     // 2026-11-23: studio.js and workspace.js load with "congviec", so every page in STUDIO_PAGES waits for it too.
     skills: ["congviec"],
+    browser: ["browser"],
   };
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
   // time the click lands it is usually there. Costs nothing on a group that is already loaded.
@@ -701,6 +706,9 @@
     // 2026-11-09 (owner): the Account page's own Account | Security tabs sit at the very top, no page header above them.
     // The Webhook page does the same with its Webhook | Token API tabs.
     if (cv) cv.classList.toggle("cview-tk", id === "account" || id === "webhooks");
+    // 2026-12-05 (owner): the Browser page gives the page header's height to the web page; the rail already says
+    // Trình duyệt, and a blank tab shows its own address box in the middle.
+    if (cv) cv.classList.toggle("cview-brw", id === "browser");
     _renderGen++;   // đổi trang → vô hiệu mọi render async đang dở (guard bổ sung cho renderer đã có)
     // 0.417.0: code của trang này có thể chưa nạp (nap-cham.js). Chờ ĐỦ nhóm rồi mới vẽ; trong lúc chờ mà người dùng đã
     // sang trang khác thì dừng hẳn, đừng vẽ (renderWorkspace mượn khung chat: vẽ vào trang đã tháo là mất khung chat).
@@ -779,6 +787,20 @@
       return window.UnetiTeams.render(el);
     }
     if (id === "conversations") return renderConversations(el);
+    if (id === "browser") {
+      // The Browser page (browser-panel.js, lazy group "browser") fills the frame like the Code page: the page picture
+      // needs the real height, so .cview-flush; leaving closes its WebSocket and observers.
+      if (!window.UnetiBrowser) {
+        el.innerHTML = placeholder("browser", window.t("cs.mod_not_ready", { ten: "browser-panel.js" }));
+        return;
+      }
+      el.classList.add("cview-flush");
+      _pageLeave = () => {
+        el.classList.remove("cview-flush");
+        try { window.UnetiBrowser.leave(); } catch (e) {}
+      };
+      return window.UnetiBrowser.render(el);
+    }
     if (id === "learn")    return renderLearn(el);
     if (id === "logs")     return renderLogs(el);
     if (id === "usage")    return renderUsage(el);
@@ -2704,7 +2726,7 @@
         <div class="si-grid" id="bkManual" hidden>
           <div class="si-field"><label for="bkRepo">${esc(window.t("cs.bk_repo_label"))}</label><input id="bkRepo" placeholder="${esc(window.t("cs.bk_repo_ph"))}">
             <div class="dim" id="bkWarn" style="font-size:16px;margin-top:6px;color:var(--warn-ink)">${WARN_ICON} ${esc(window.t("cs.bk_warn"))}</div></div>
-          <div class="si-field"><label>${esc(window.t("cs.bk_token_label"))}</label><input id="bkToken" type="password" placeholder="${esc(window.t("cs.bk_token_ph"))}"></div>
+          <div class="si-field"><label>${esc(window.t("cs.bk_token_label"))}</label><input id="bkToken" ${SECRET_ATTRS} placeholder="${esc(window.t("cs.bk_token_ph"))}"></div>
           <div class="si-field"><label>${esc(window.t("cs.bk_branch"))}</label><input id="bkBranch" value="main" style="max-width:120px"></div>
           <div class="si-actions">
             <button class="s-btn" id="bkSave">${SAVE_ICON} ${esc(window.t("cs.ln_save_cfg"))}</button>
@@ -3109,6 +3131,16 @@
       } else {
         meta.innerHTML = "v" + esc(j.current) + " · " + esc(ml) + (j.error ? " · " + esc(window.t("cs.upd_nocompare")) : "");
         upd.style.display = "none";
+      }
+      // 2026-12-02: still pulling the ghcr.io copy, which lives on GitHub: the one-time move to the official image.
+      if (j.image_move && j.image_move.to) {
+        const mv = j.image_move;
+        meta.innerHTML += '<div class="ov-ghcr-move" style="margin-top:10px;line-height:1.55">' + WARN_ICON + " " +
+          esc(window.t("cs.ov_ghcr_move", { to: mv.to })) +
+          (window.UnetiInfo ? window.UnetiInfo.pair(esc(window.t("cs.ov_ghcr_move_info", { from: mv.from || "", to: mv.to })), window.t("info.more")) : "") +
+          '<div style="margin-top:6px">' + esc(window.t("cs.ov_ghcr_move_vps")) + "</div>" +
+          '<div style="margin-top:4px"><code>sed -i "s#' + esc(mv.from || "") + "#" + esc(mv.to) + '#" docker-compose.yml && docker compose up -d</code></div>' +
+          '<div style="margin-top:6px">' + esc(window.t("cs.ov_ghcr_move_hpanel", { to: mv.to })) + "</div></div>";
       }
     }
     async function ovLoadChangelogSnippet(current) {
@@ -3942,6 +3974,11 @@
     // Muse (owner 26/11/2026): accounts are pasted cookies kept by Muse Gateway (server/muse.py); no Effort. Extra
     // model names go in the gateway sheet. Not connected: name, cookie, Connect, help and gateway folded.
     const MUSE_IC = { ready: "circle-check", rest: "circle-alert", off: "pause" };
+    // The Muse guide (docs/37-muse.md, issue #1960): both routes, where the gateway is looked for, a busy port 8080.
+    // Vietnamese UI opens the Vietnamese page, every other language the English one.
+    const museGuide = () => `<a class="prov-doc" href="https://github.com/uneti-ai/uneti-ai/blob/main/docs/${
+      (window.UnetiI18n && window.UnetiI18n.lang() === "vi") ? "" : "en/"}37-muse.md" target="_blank" rel="noopener">${
+      ic("book-open")}${esc(t("models.muse_guide"))} ↗</a>`;
     const museRows = (list) => list.map(a => {
       const cls = !a.enabled ? "off" : (a.error && !a.online) ? "rest" : "ready";
       const st = cls === "off" ? t("models.acct_off") : cls === "rest" ? t("models.muse_acct_err") : t("models.acct_ready");
@@ -3967,9 +4004,10 @@
         <details class="prov-help"${mu.ok === false ? " open" : ""}><summary>${esc(t("models.muse_gw_q"))}</summary>
           <div class="muse-gw">
             <input class="js-input" data-muse-f="base" inputmode="url" autocomplete="off" spellcheck="false" placeholder="${esc(t("models.muse_base_ph"))}" value="${esc(p.muse_base || "")}">
-            <input class="js-input" data-muse-f="key" type="password" autocomplete="off" placeholder="${esc(t(mu.key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"))}">
+            <input class="js-input" data-muse-f="key" ${SECRET_ATTRS} placeholder="${esc(t(mu.key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"))}">
             <div class="gcard-meta">${esc(t("models.muse_gw_note"))}</div>
-          </div></details>`;
+          </div></details>
+        ${museGuide()}`;
     const museCard = (p, ord) => {
       const mu = p.muse || {};
       const on = !!p.configured;
@@ -3979,8 +4017,8 @@
         : t("models.st_not_connected");
       return `${cardOpen(p, ord)}
           ${provHead(p, on, "", st, true, ord)}
-          ${infoBody(esc(t("models.muse_note")))}
-          ${mu.ok === false ? `<div class="prov-note warn"><div>${WARN_ICON} <b>${esc(t("models.muse_gw_down"))}</b></div><div>${esc(mu.error || "")}</div></div>` : ""}
+          ${infoBody(esc(t("models.muse_note")) + " " + museGuide())}
+          ${mu.ok === false ? `<div class="prov-note warn"><div>${WARN_ICON} <b>${esc(t("models.muse_gw_down"))}</b></div><div>${esc(mu.error || "")}</div><div>${museGuide()}</div></div>` : ""}
           ${on && ord && list.length ? `<ol class="ord-accts" data-p="muse">${museRows(list)}</ol>` : ""}
           ${ordActs(p, ord, { add: on && ord ? "muse" : "" })}
           ${on && ord ? "" : museForm(p, mu)}
@@ -4172,7 +4210,7 @@
             <input class="js-input" id="ocLabel" spellcheck="false" style="flex:1 1 100%" placeholder="${esc(t("models.adv_label_ph"))}">
             <input class="js-input" id="ocBase" inputmode="url" spellcheck="false" style="flex:1 1 100%" value="${esc(m.openai_compat_base || "")}" placeholder="${esc(t("models.oc_base_ph"))}">
             <input class="js-input" id="ocModels" spellcheck="false" autocomplete="off" style="flex:1 1 100%;display:none" placeholder="${esc(t("models.adv_models_ph"))}">
-            <input class="js-input" id="ocKey" type="password" style="flex:1" placeholder="${on && masked ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.oc_key_ph"))}">
+            <input class="js-input" id="ocKey" ${SECRET_ATTRS} style="flex:1" placeholder="${on && masked ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.oc_key_ph"))}">
             <button class="gcard-btn" id="ocSave">${on ? esc(t("common.save")) : esc(t("models.connect"))}</button>
             ${on ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}
             <span id="ocMsg" class="gcard-meta" style="flex:1 1 100%"></span>
@@ -4191,7 +4229,7 @@
             <input class="js-input" id="acBase" inputmode="url" spellcheck="false" style="flex:1 1 100%" value="${esc(m.anthropic_compat_base || "")}" placeholder="${esc(t("models.ac_base_ph"))}">
             <input class="js-input" id="acModels" list="acModelSug" spellcheck="false" autocomplete="off" style="flex:1 1 100%${typed ? "" : ";display:none"}" value="${esc(typed)}" placeholder="${esc(t("models.ac_models_ph"))}">
             <datalist id="acModelSug"></datalist>
-            <input class="js-input" id="acKey" type="password" style="flex:1" placeholder="${on && masked ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.ac_key_ph"))}">
+            <input class="js-input" id="acKey" ${SECRET_ATTRS} style="flex:1" placeholder="${on && masked ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.ac_key_ph"))}">
             <button class="gcard-btn" id="acSave">${on ? esc(t("common.save")) : esc(t("models.connect"))}</button>
             ${on ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}
             <span id="acMsg" class="gcard-meta" style="flex:1 1 100%"></span>
@@ -4201,7 +4239,7 @@
       return `${cardOpen(p, ord)}
         ${provHead(p, on, p.kind === "cli" ? "MCP/skill" : "MCP UNETI AI", (on ? t("models.st_connected") : t("models.st_not_connected")) + " · " + p.models.length + " model", false, ord)}
         ${ord && multiKey.indexOf(p.id) >= 0 ? acctList(p) : p.needs_key
-          ? `<div class="prov-action">${!on && multiKey.indexOf(p.id) >= 0 ? acctNameField(p.id) : ""}<input class="js-input" id="pk-${p.id}" type="password" placeholder="${on ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.key_ph"))}"><button class="gcard-btn" data-pk="${p.id}">${on ? esc(t("models.key_change")) : esc(t("models.connect"))}</button>${on && !ord ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}</div>`
+          ? `<div class="prov-action">${!on && multiKey.indexOf(p.id) >= 0 ? acctNameField(p.id) : ""}<input class="js-input" id="pk-${p.id}" ${SECRET_ATTRS} placeholder="${on ? esc(t("models.key_change_ph", { duoi: masked })) : esc(t("models.key_ph"))}"><button class="gcard-btn" data-pk="${p.id}">${on ? esc(t("models.key_change")) : esc(t("models.connect"))}</button>${on && !ord ? `<button class="gcard-btn ghost" data-disc="${p.id}">${esc(t("models.disconnect"))}</button>` : ""}</div>`
           : `<div class="prov-note">${esc(t("models.no_key_note"))}</div>`}
         ${ordActs(p, ord, { add: ord && multiKey.indexOf(p.id) >= 0 ? "key" : "" })}
       </div>`;
@@ -4753,14 +4791,14 @@
       };
       opened(btn, sh);
     };
-    // A small form in a sheet. `fields`: [{ f, ph, type, mode, value }]. `onSave(val)` returns nothing when done (the
+    // A small form in a sheet. `fields`: [{ f, ph, secret, mode, value }]. `onSave(val)` returns nothing when done (the
     // sheet closes), an error text to show, or true to stay open quietly (it focused the box that needs filling).
     const formSheet = (btn, title, sub, fields, okLabel, onSave, note) => {
       closePop();
       const sh = shell(null, "ord-msheet", title, sub);
       sh.pop.setAttribute("role", "dialog");
       sh.pop.setAttribute("aria-label", title);
-      sh.body.innerHTML = `<div class="ord-sform">${fields.map(x => `<input class="js-input" data-f="${x.f}"${x.type ? ` type="${x.type}" autocomplete="off"` : ""}${x.mode ? ` inputmode="${x.mode}" spellcheck="false"` : ""} placeholder="${esc(x.ph)}" value="${esc(x.value || "")}">`).join("")}
+      sh.body.innerHTML = `<div class="ord-sform">${fields.map(x => `<input class="js-input" data-f="${x.f}"${x.secret ? " " + SECRET_ATTRS : ""}${x.mode ? ` inputmode="${x.mode}" spellcheck="false"` : ""} placeholder="${esc(x.ph)}" value="${esc(x.value || "")}">`).join("")}
         ${note ? `<div class="ord-offnote">${ic("info")}<span>${esc(note)}</span></div>` : ""}
         <div class="ord-sfmsg gcard-meta"></div>
         <div class="ord-btns"><button type="button" class="ord-btn" data-sf="cancel">${esc(t("common.cancel"))}</button>
@@ -4789,7 +4827,7 @@
     // ---- the keys of an API card ----
     const addKeySheet = (btn, pid) => formSheet(btn, t("models.acct_add"), cardOf(pid).label, [
       { f: "label", ph: t("models.acct_label_ph") },
-      { f: "key", ph: t("models.acct_key_ph"), type: "password" },
+      { f: "key", ph: t("models.acct_key_ph"), secret: 1 },
     ], t("common.save"), (v, box) => {
       if (!v("key")) return need(box, "key");
       const l = items(pid);
@@ -4804,7 +4842,7 @@
     const musePost = (url, body) => postJson(url, body, 180000);
     const museAddSheet = (btn) => formSheet(btn, t("models.pacct_add"), "Muse", [
       { f: "label", ph: t("models.acname_ph") },
-      { f: "cookie", ph: t("models.muse_cookie_ph"), type: "password" },
+      { f: "cookie", ph: t("models.muse_cookie_ph"), secret: 1 },
     ], t("models.muse_connect_short"), async (v, box) => {
       if (!v("cookie")) return need(box, "cookie");
       const r = await musePost("/provider/muse/account", { op: "add", label: v("label"), cookie: v("cookie") });
@@ -4814,7 +4852,7 @@
     }, t("models.muse_add_note"));
     const museGwSheet = (btn) => formSheet(btn, t("models.muse_gw_t"), museInfo().base || "", [
       { f: "base", ph: t("models.muse_base_ph"), mode: "url", value: cardOf("muse").muse_base || "" },
-      { f: "key", ph: t(museInfo().key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"), type: "password" },
+      { f: "key", ph: t(museInfo().key_from === "page" ? "models.muse_key_keep" : "models.muse_key_ph"), secret: 1 },
       { f: "models", ph: t("models.muse_models_ph"), value: (cardOf("muse").muse_models || []).join(", ") },
     ], t("common.save"), async (v) => {
       const r = await musePost("/provider/muse/gateway", { base: v("base"), key: v("key"), models: v("models") });
@@ -4824,7 +4862,7 @@
       setTimeout(c.again, 0);
     }, t("models.muse_gw_note"));
     const museCookieSheet = (btn, a) => formSheet(btn, t("models.muse_recookie"), a.label || "Muse", [
-      { f: "cookie", ph: t("models.muse_cookie_ph"), type: "password" },
+      { f: "cookie", ph: t("models.muse_cookie_ph"), secret: 1 },
     ], t("common.save"), async (v, box) => {
       if (!v("cookie")) return need(box, "cookie");
       const r = await musePost("/provider/muse/account", { op: "cookie", id: a.id, cookie: v("cookie") });
@@ -4859,7 +4897,7 @@
     const advSheet = (btn, g, ADV) => formSheet(btn, t(g ? "models.adv_edit" : "models.acct_add"), g ? g.label : cardOf(ADV).label, [
       { f: "label", ph: t("models.adv_label_ph"), value: g ? g.label : "" },
       { f: "base", ph: t(GW_TEXT[ADV].base), mode: "url", value: g ? g.base : "" },
-      { f: "key", ph: g && g.key ? t("models.key_change_ph", { duoi: g.key.slice(-4) }) : t(GW_TEXT[ADV].key), type: "password" },
+      { f: "key", ph: g && g.key ? t("models.key_change_ph", { duoi: g.key.slice(-4) }) : t(GW_TEXT[ADV].key), secret: 1 },
       { f: "models", ph: t("models.adv_models_ph"), value: g ? (g.models || []).join(", ") : "" },
     ], t(g ? "common.save" : "models.connect"), async (v, box) => {
       if (!/^https?:\/\//i.test(v("base"))) { box("base").focus(); return t("models.oc_need_base"); }
@@ -4923,7 +4961,7 @@
               saveAcc(pid, l);
             }) },
           { ic: "key-round", label: t("models.acct_rekey"), sub: t("models.acct_rekey_d"), run: () => formSheet(btn,
-            t("models.acct_rekey"), name, [{ f: "key", ph: t("models.acct_key_ph"), type: "password" }], t("common.save"), (v, box) => {
+            t("models.acct_rekey"), name, [{ f: "key", ph: t("models.acct_key_ph"), secret: 1 }], t("common.save"), (v, box) => {
               if (!v("key")) return need(box, "key");
               const l = items(pid);
               l[idx()].key = v("key");
@@ -5442,7 +5480,11 @@
     }
     if (d.auth_mode === "token" && d.auth_token && d.auth_token.set) {
       st.className = "prov-status" + (d.auth_token.expired ? "" : " on");
-      st.textContent = d.auth_token.expired ? t("models.tok_expired") : t("models.st_connected") + acctNameTag("anthropic-cli");
+      // 2026-12-02 (customer report): while the claude.ai sign-in runs (token as backup) the line names its e-mail and
+      // plan, as the plain sign-in does. It used to show nothing, so a sign-in on another account than the token's
+      // went unseen.
+      st.textContent = d.auth_token.expired ? t("models.tok_expired") : t("models.st_connected")
+        + acctLine("anthropic-cli", d.auth_runs_on === "login" ? [d.email, d.plan] : []);
       box("saved");
       return;
     }
@@ -5561,7 +5603,7 @@
       <div class="prov-cmd"><code>claude setup-token</code></div>
       <div>${esc(t("models.tok_info_plan"))}</div>`);
     const paste = `<div class="prov-action prov-code" id="cliTokPaste" hidden>
-        <input class="js-input" id="cliTokIn" type="password" placeholder="${esc(t("models.tok_ph"))}"
+        <input class="js-input" id="cliTokIn" ${SECRET_ATTRS} placeholder="${esc(t("models.tok_ph"))}"
           autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
         <button class="gcard-btn ghost" type="button" data-tok-save="1">${esc(t("models.tok_save"))}</button>
       </div>`;
@@ -5579,12 +5621,18 @@
       const conn = d.auth_connectors === true;
       const connRow = d.auth_connectors === undefined ? "" : `<div class="prov-tok-row${conn ? "" : " warn"}">${ic(conn ? "plug" : "unplug")}
           <span>${esc(t(conn ? "models.conn_on" : "models.conn_off"))}</span></div>`;
+      // Which claude.ai account the turns run on, and a way to change it: a new token only replaces the backup, the
+      // sign-in keeps running (customer report 2026-12-02, Pro sign-in in front of a Max token).
+      const who = conn ? [d.email, d.plan].filter(Boolean).join(" · ") : "";
+      const whoRow = who ? `<div class="prov-tok-row">${ic("user")}<span>${esc(t("models.conn_who", { who }))}</span></div>` : "";
       return `<div class="prov-tok-row${warn ? " warn" : ""}">${ic(warn ? "triangle-alert" : "key-round")}
           <span>${esc(t("models.tok_saved", { tail: tk.tail || "" }))}${when ? " · " + esc(when) : ""}</span>${infoBtn()}</div>
         ${connRow}
+        ${whoRow}
         ${help}
         <div class="prov-action">
           ${conn || d.auth_connectors === undefined ? "" : `<button class="gcard-btn" type="button" data-conn-login="1">${esc(t("models.conn_btn"))}</button>`}
+          ${conn ? `<button class="gcard-btn ghost" type="button" data-conn-switch="1">${esc(t("models.conn_switch"))}</button>` : ""}
           ${auto ? `<button class="gcard-btn${warn ? "" : " ghost"}" type="button" data-tok-get="1">${esc(t("models.tok_new"))}</button>` : ""}
           ${pasteBtn}${disc}
         </div>
@@ -5666,6 +5714,8 @@
     };
     const connBtn = box.querySelector("[data-conn-login]");
     if (connBtn) connBtn.onclick = () => startClaudeToken(el, box, "login");
+    const swBtn = box.querySelector("[data-conn-switch]");
+    if (swBtn) swBtn.onclick = () => startClaudeToken(el, box, "relogin");
   }
 
   // `flow`: "token" runs `claude setup-token` (one-year token); "login" `claude auth login` (claude.ai connectors).
@@ -5680,6 +5730,8 @@
   CLAUDE_FLOWS.backup = { ...CLAUDE_FLOWS.token, s1: "models.tok_s1_backup", step: "models.tok_step2", later: true };
   // 2026-11-30: no pseudo-terminal (Windows): Connect Claude is the full sign-in alone
   CLAUDE_FLOWS.signin = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_first" };
+  // 2026-12-02: a new claude.ai sign-in on another account replaces the one the turns run on
+  CLAUDE_FLOWS.relogin = { ...CLAUDE_FLOWS.login, s1: "models.conn_s1_switch" };
 
   // `oldVer`: the installed Claude Code is too old to sign in; the server updates it before the link (1-2 minutes).
   async function startClaudeToken(el, box, flow, oldVer) {
@@ -5707,7 +5759,20 @@
       await new Promise((res) => setTimeout(res, 4000));
     }
     if (!r || !r.ok) {
-      if (m0) { m0.innerHTML = Icons.warn((r && r.error) || t("models.cant_start")); skipTo(m0); }
+      const err = (r && r.error) || t("models.cant_start");
+      if (m0 && F.later) {
+        // Step 2 (the backup token) after a full sign-in that DID go through: say step 1 is done, offer a retry and
+        // Later, which draws the card connected. It used to show only the error under step 1's own form, with the card
+        // still reading "Not signed in", and the owner took the whole sign-in for failed (customer report 2026-12-02).
+        m0.innerHTML = Icons.warn(t("models.tok_backup_fail", { err }))
+          + `<div class="prov-action"><button class="gcard-btn" type="button" data-tok-retry="1">${esc(t("models.tok_again"))}</button>`
+          + `<button class="gcard-btn ghost" type="button" data-tok-done="1">${esc(t("models.tok_later"))}</button></div>`;
+        const again = m0.querySelector("[data-tok-retry]"), done = m0.querySelector("[data-tok-done]");
+        if (again) again.onclick = () => startClaudeToken(el, box, flow);
+        if (done) done.onclick = () => renderModelsCloudTab(el);
+        return;
+      }
+      if (m0) { m0.innerHTML = Icons.warn(err); skipTo(m0); }
       return;
     }
     box.innerHTML = `
@@ -6080,15 +6145,40 @@
     el.querySelectorAll(".conn-fix").forEach(b => b.remove());
     (conns || []).forEach(c => {
       const rec = h[c.id];
-      if (!rec || !c.enabled || !((!rec.ok && rec.kind === "auth") || rec.expires_soon)) return;
+      // A link connection the owner added and that answers 401 gets Sign in, also while it is off: chat leaves it off
+      // until the first sign-in (uneti_add_mcp), and an expired chat link must not strand it there.
+      const own = (c.connector_id || "custom") === "custom" && !!c.url && rec && !rec.ok && rec.kind === "auth";
+      if (!rec || !(c.enabled || own) || !((!rec.ok && rec.kind === "auth") || rec.expires_soon)) return;
       const chip = el.querySelector('.conn-chip[data-conn="' + c.id + '"]');
       if (!chip) return;
       const fix = document.createElement("button");
       fix.className = "conn-chip conn-fix";
-      fix.innerHTML = ic("repeat") + " " + esc(window.t("cs.cn_reconnect")) + " " + esc(c.label || "");
-      fix.onclick = () => reconnectAccount(el, c, byId[c.connector_id]);
+      fix.innerHTML = own ? ic("log-in") + " " + esc(window.t("cs.cn_sign_in")) + " " + esc(c.label || "")
+        : ic("repeat") + " " + esc(window.t("cs.cn_reconnect")) + " " + esc(c.label || "");
+      fix.onclick = () => own ? signInOwn(el, c) : reconnectAccount(el, c, byId[c.connector_id]);
       chip.after(fix);
     });
+  }
+
+  // Sign in on a link connection the owner added (card button): browser sign-in when the server offers MCP OAuth, its
+  // edit form (where an API key goes) when it does not. The tab opens inside the click, before any await.
+  async function signInOwn(el, c) {
+    const w = window.open("", "_blank");
+    let r = null;
+    try {
+      if (c.auth !== "oauth") {
+        const u = await postJson("/mcp/update", { id: c.id, auth: "oauth" });
+        if (!u || u.ok === false) throw new Error((u && u.error) || window.t("cs.cn_error_low"));
+      }
+      r = await postJson("/connect/oauth/start", { id: c.id, enable: true });
+    } catch (e) { r = null; }
+    if (r && r.ok && r.url) {
+      if (w) w.location = r.url; else window.open(r.url, "_blank");
+      window.addEventListener("focus", () => renderConnect(el), { once: true });
+      return;
+    }
+    if (w) w.close();
+    openMcpForm(el, Object.assign({}, c, { auth: (r && r.auth) || "header" }));
   }
 
   // Kết nối lại GIỮ NGUYÊN connection (id, label, quyền, deny) - không xoá tạo lại.
@@ -6120,7 +6210,7 @@
     const rows = flds.map(f =>
       '<label class="mcp-lb">' + esc(f.label || f.key)
       + '<input class="js-input" data-rk="' + esc(f.key) + '" placeholder="' + esc(window.t("cs.cn_keep_old_ph")) + '"'
-      + ((/secret|password|token|key/i.test(f.key)) ? ' type="password"' : "") + '></label>').join("");
+      + ((/secret|password|token|key/i.test(f.key)) ? " " + SECRET_ATTRS : "") + '></label>').join("");
     const m = connModal(mHead(esc(window.t("cs.cn_rekey_head")) + " " + esc(c.label || ""))
       + '<div class="conn-form">' + (con ? reuseHtml(reuseDonors(con, otherAccounts(ctx, c)), con) : "")
       + '<div class="mp-note">' + esc(window.t("cs.cn_rekey_note")) + '</div>'
@@ -6150,7 +6240,7 @@
     const rows = flds.map(f =>
       '<label class="mcp-lb">' + esc(f.label || f.key)
       + '<input class="js-input" data-f="' + esc(f.key) + '" placeholder="' + esc(window.t("cs.cn_keep_old_ph")) + '"'
-      + (f.key === "client_secret" ? ' type="password"' : "") + '></label>').join("");
+      + (f.key === "client_secret" ? " " + SECRET_ATTRS : "") + '></label>').join("");
     const m = connModal(mHead(esc(window.t("cs.cn_rekey_head")) + " " + esc(c.label || ""))
       + '<div class="conn-form">' + reuseHtml(reuseDonors(con, otherAccounts(ctx, c)), con)
       + '<div class="mp-note">' + esc(window.t("cs.cn_rekey_note")) + '</div>'
@@ -6673,8 +6763,11 @@
   }
 
   function openAccountMenu(el, c, con, ctx) {
+    // A custom API connection (catalog `internal` http_api) shows its API map first: api-map-menu.js, loaded with
+    // this page's lazy group "packs".
+    const apiMap = window.UnetiApiMap ? window.UnetiApiMap.html(con) : "";
     const m = connModal(mHead(esc(c.label || window.t("cs.cn_account_fallback")))
-      + '<div class="conn-menu">'
+      + '<div class="conn-menu">' + apiMap
       + ((c.connector_id || "custom") === "custom"
           ? '<button class="conn-menu-btn" data-m="edit">' + ic("settings") + ' ' + esc(window.t("cs.mf_menu_edit")) + '</button>' : "")
       + '<button class="conn-menu-btn" data-m="test">' + ic("rotate-cw") + ' ' + esc(window.t("cs.cn_menu_test")) + '</button>'
@@ -6728,6 +6821,8 @@
         closeConnModal(); openPurgeModal(el, c, con);
       }
     });
+    // After the loop above, so the refresh button gets its own handler instead of the generic one.
+    if (apiMap) window.UnetiApiMap.wire(m, c, { postJson, esc, ic, WARN_ICON });
   }
 
   function _dungLuong(b) {
@@ -7257,33 +7352,40 @@
     // Kết nối đã chuyển sang OAuth thì Lưu phải GIỮ chế độ đó: gửi auth=header là token thôi
     // được gắn, máy chủ trả 401 và người dùng bị đẩy đi đăng nhập lại vô cớ.
     let dangOauth = !!(server && server.auth === "oauth");
+    let do_ = null;   // add mode: what /mcp/probe said about the pasted link
     const eyeBtn = '<button type="button" class="mcpf-eye" data-eye title="' + esc(window.t("cs.mf_show")) + '">' + ic("eye") + '</button>';
     const dongKey = (ten, daLuu) => {
       const phV = daLuu ? window.t("cs.mf_saved_ph") : window.t("cs.mf_key_val_ph");
       return '<div class="mcpf-dong">'
       + '<input class="js-input mcpf-k" list="mcpfGoiY" autocomplete="off" spellcheck="false" value="' + esc(ten || "") + '" placeholder="' + esc(window.t("cs.mf_key_name_ph")) + '">'
-      + '<span class="mcpf-gt"><input class="js-input mcpf-v" type="password" autocomplete="new-password" spellcheck="false" data-daluu="' + (daLuu ? "1" : "") + '" placeholder="' + esc(phV) + '">' + eyeBtn + '</span>'
+      + '<span class="mcpf-gt"><input class="js-input mcpf-v" ' + SECRET_ATTRS + ' data-daluu="' + (daLuu ? "1" : "") + '" placeholder="' + esc(phV) + '">' + eyeBtn + '</span>'
       + '<button type="button" class="mcpf-xoa" data-xoa title="' + esc(window.t("cs.mf_remove_row")) + '">' + ic("x") + '</button>'
       + '<div class="mcpf-nhac" hidden></div></div>';
     };
+    // Add mode (plan 03/12/2026): one paste box, a Connect button, the rest folded under one "Advanced". UNETI AI probes
+    // the URL first (/mcp/probe, the same probe uneti_add_mcp uses) and asks only for what that server needs: nothing,
+    // a browser sign-in, or one API key. Edit mode keeps every field open, the owner came to change one of them.
+    const proto = '<label class="mcpf-nhan" for="mfGiao">' + esc(window.t("cs.mf_proto")) + '</label>'
+      + '<select class="js-input" id="mfGiao"><option value="http">' + esc(window.t("cs.mf_proto_http")) + '</option><option value="sse">SSE</option></select>';
     const m = connModal(pgDau(esc(window.t(server ? "cs.mf_edit_head" : "cs.mf_add_head")),
         server ? pgPhu(server.label || server.name, "") : esc(window.t("cs.mf_sub")), { icon: "plug" })
       + '<div class="pkm-than mcpf">'
       + (server ? "" :
         '<div class="mcpf-dan"><label class="mcpf-nhan" for="mfDan">' + ic("clipboard-paste") + esc(window.t("cs.mf_paste_lbl")) + '</label>'
         + '<textarea class="js-input" id="mfDan" rows="3" spellcheck="false" placeholder="' + esc(window.t("cs.mf_paste_ph")) + '"></textarea>'
-        + '<div class="mcpf-dan-kq" id="mfDanKq">' + esc(window.t("cs.mf_paste_hint")) + '</div></div>')
+        + '<div class="mcpf-dan-kq" id="mfDanKq">' + esc(window.t("cs.mf_paste_hint")) + '</div></div>'
+        + '<div id="mfKeyKhoi" hidden><label class="mcpf-nhan" for="mfApiKey">' + esc(window.t("cs.mf_api_key")) + '</label>'
+        + '<span class="mcpf-gt"><input class="js-input mcpf-v" id="mfApiKey" ' + SECRET_ATTRS + ' placeholder="' + esc(window.t("cs.mf_key_val_ph")) + '">' + eyeBtn + '</span></div>')
       + '<label class="mcpf-nhan" for="mfTen">' + esc(window.t("cs.mf_name")) + '</label>'
       + '<input class="js-input" id="mfTen" placeholder="' + esc(window.t("cs.mf_name_ph")) + '">'
+      + (server ? "" : '<details class="mcpf-nc mcpf-nc-all" id="mfNangCao"><summary>' + esc(window.t("cs.mf_adv")) + '</summary>')
       + '<div class="mcpf-nhan">' + esc(window.t("cs.mf_kind")) + '</div>'
       + '<div class="mcpf-kieu" role="tablist">'
       + '<button type="button" data-kieu="url">' + ic("link") + '<span><b>' + esc(window.t("cs.mf_kind_url")) + '</b><small>' + esc(window.t("cs.mf_kind_url_d")) + '</small></span></button>'
       + '<button type="button" data-kieu="stdio">' + ic("terminal") + '<span><b>' + esc(window.t("cs.mf_kind_cmd")) + '</b><small>' + esc(window.t("cs.mf_kind_cmd_d")) + '</small></span></button></div>'
       + '<div id="mfUrlKhoi"><label class="mcpf-nhan" for="mfUrl">' + esc(window.t("cs.mf_url")) + '</label>'
       + '<input class="js-input" id="mfUrl" inputmode="url" spellcheck="false" placeholder="' + esc(window.t("cs.mf_url_ph")) + '">'
-      + '<details class="mcpf-nc"><summary>' + esc(window.t("cs.mf_adv")) + '</summary>'
-      + '<label class="mcpf-nhan" for="mfGiao">' + esc(window.t("cs.mf_proto")) + '</label>'
-      + '<select class="js-input" id="mfGiao"><option value="http">' + esc(window.t("cs.mf_proto_http")) + '</option><option value="sse">SSE</option></select></details></div>'
+      + (server ? '<details class="mcpf-nc"><summary>' + esc(window.t("cs.mf_adv")) + '</summary>' + proto + '</details>' : proto) + '</div>'
       + '<div id="mfCmdKhoi" hidden><label class="mcpf-nhan" for="mfCmd">' + esc(window.t("cs.mf_cmd")) + '</label>'
       + '<input class="js-input" id="mfCmd" spellcheck="false" placeholder="' + esc(window.t("cs.mf_cmd_ph")) + '"></div>'
       + '<div class="mcpf-nhan" id="mfKeyNhan"></div>'
@@ -7291,6 +7393,7 @@
       + '<div id="mfDongUrl" class="mcpf-ds"></div><div id="mfDongCmd" class="mcpf-ds" hidden></div>'
       + '<button type="button" class="mp-btn mcpf-them" id="mfThemDong">' + ic("plus") + esc(window.t("cs.mf_add_row")) + '</button>'
       + '<datalist id="mcpfGoiY">' + (P ? P.HEADER_GOI_Y : []).map(h => '<option value="' + esc(h) + '">').join("") + '</datalist>'
+      + (server ? "" : '</details>')
       + '<div id="mfKq"></div>'
       + '</div>', 0, true);
     m.onclick = null;   // form có ô đang gõ key: bấm trượt ra nền KHÔNG được đóng mất chữ
@@ -7298,7 +7401,8 @@
     const $ = (s) => m.querySelector(s);
     const chan = pgChan(hop, '<span class="mp-note" id="mfErr"></span>'
       + '<button class="mp-btn" data-act="close">' + esc(window.t("common.cancel")) + '</button>'
-      + '<button class="mp-btn primary" id="mfLuu">' + esc(window.t("cs.mf_save_test")) + '</button>');
+      + '<button class="mp-btn primary" id="mfLuu">' + esc(window.t(server ? "cs.mf_save_test" : "cs.mf_connect")) + '</button>');
+    const saveLabelKey = server ? "cs.mf_save_test" : "cs.mf_connect";
     let kieu = "url";
     // Mỗi kiểu một khung dòng riêng, chỉ ẩn/hiện: đổi qua lại giữa URL và Lệnh không mất chữ đã gõ.
     const box = () => $(kieu === "url" ? "#mfDongUrl" : "#mfDongCmd");
@@ -7307,7 +7411,7 @@
       box.querySelectorAll(".mcpf-dong").forEach(d => {
         d.querySelector("[data-xoa]").onclick = () => { d.remove(); capNhatGoiY(); };
         d.querySelector("[data-eye]").onclick = () => {
-          const v = d.querySelector(".mcpf-v"); v.type = v.type === "password" ? "text" : "password";
+          const v = d.querySelector(".mcpf-v"); v.dataset.secret = v.dataset.secret === "shown" ? "" : "shown";
         };
         const k = d.querySelector(".mcpf-k"), v = d.querySelector(".mcpf-v"), n = d.querySelector(".mcpf-nhac");
         const soat = () => {
@@ -7393,11 +7497,32 @@
         $("#mfTen").value = "";
         napNhap(d);
         const n = Object.keys(d.transport === "stdio" ? d.env : d.headers).length;
+        do_ = null; $("#mfKeyKhoi").hidden = true;
+        // A bare link with no key in it: ask the server what it needs instead of showing header rows.
+        if (d.transport !== "stdio" && !n && d.url) { doThu(d.url); return; }
         kq.className = "mcpf-dan-kq ok";
         kq.textContent = window.t(d.transport === "stdio" ? "cs.mf_paste_ok_cmd" : "cs.mf_paste_ok_url", { so: n });
-        // Còn ô key trống thì đưa con trỏ tới đó: bước duy nhất người dùng còn phải làm.
+        // Còn ô key trống thì mở Nâng cao và đưa con trỏ tới đó: bước duy nhất người dùng còn phải làm.
         const trong = Array.from(box().querySelectorAll(".mcpf-v")).find(i => !i.value);
-        if (trong) trong.focus();
+        if (trong) { $("#mfNangCao").open = true; trong.focus(); }
+      };
+      // Probe verdict of the pasted link: {kind: open|oauth|key|unknown, name, url}. A new paste drops the old one.
+      const doThu = async (url) => {
+        const probeTurn = (doThu.n = (doThu.n || 0) + 1);
+        kq.className = "mcpf-dan-kq"; kq.textContent = window.t("cs.mf_probing");
+        let r;
+        try { r = await postJson("/mcp/probe", { url: url }); } catch (e) { r = null; }
+        if (probeTurn !== doThu.n) return;
+        do_ = Object.assign({ kind: "unknown", name: "" }, r || {}, { url: url });
+        if (do_.name && !$("#mfTen").value.trim()) $("#mfTen").value = do_.name;
+        const KQ = { open: "cs.mf_probe_open", oauth: "cs.mf_probe_oauth", key: "cs.mf_probe_key", unknown: "cs.mf_probe_unknown" };
+        kq.className = "mcpf-dan-kq" + (do_.kind === "unknown" ? "" : " ok");
+        kq.textContent = window.t(KQ[do_.kind] || KQ.unknown);
+        $("#mfKeyKhoi").hidden = do_.kind !== "key";
+        if (do_.kind === "key") $("#mfApiKey").focus();
+      };
+      m.querySelector("#mfKeyKhoi [data-eye]").onclick = () => {
+        const v = $("#mfApiKey"); v.dataset.secret = v.dataset.secret === "shown" ? "" : "shown";
       };
       dan.oninput = () => { clearTimeout(dan._t); dan._t = setTimeout(thuDoc, 250); };
     }
@@ -7409,9 +7534,63 @@
       $("#mfKq").scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
 
+    // Browser sign-in (MCP OAuth) for the connection being saved; `w` is the tab opened inside the click, or null.
+    async function startOAuthSignIn(w) {
+      const syncAuth = async () => {
+        try {
+          const data = await (await fetch("/mcp/list")).json();
+          const current = (data.servers || []).find(c => c.id === editId);
+          if (current) dangOauth = current.auth === "oauth";
+        } catch (e) { /* keep the last known state until the connection can be read */ }
+      };
+      try {
+        const updated = await postJson("/mcp/update", { id: editId, auth: "oauth" });
+        if (!updated || updated.ok === false) {
+          throw new Error((updated && updated.error) || window.t("cs.cn_error_low"));
+        }
+        dangOauth = true;
+        const r = await postJson("/connect/oauth/start", { id: editId });
+        if (!r || r.ok === false) {
+          // A failed start may restore header auth, or retain OAuth when a token already
+          // exists. Follow the server's resulting state before the user saves again.
+          if (r && r.auth) dangOauth = r.auth === "oauth";
+          else await syncAuth();
+          if (w) w.close();
+          baoKq("do", window.t("cs.cn_signin_fail"), (r && r.error) || window.t("cs.cn_error_low"));
+          return;
+        }
+        if (w) w.location = r.url; else window.open(r.url, "_blank");
+        baoKq("tin", window.t("cs.cn_oauth_after"), "");
+        // Quay lại tab này sau khi đăng nhập xong thì tự kiểm tra lại, khỏi bắt bấm Lưu lần nữa.
+        window.addEventListener("focus", async () => {
+          let t2;
+          try { t2 = await postJson("/connect/test", { id: editId }); } catch (e) { t2 = null; }
+          if (t2 && t2.ok) {
+            baoKq("tin", window.t("cs.mf_ok", { so: t2.tools || 0 }), "");
+            chan.querySelector("#mfLuu").textContent = window.t("common.close");
+            chan.querySelector("#mfLuu").onclick = () => { closeConnModal(); renderConnect(el); };
+          }
+        }, { once: true });
+      } catch (e) {
+        await syncAuth();
+        if (w) w.close();
+        baoKq("do", window.t("cs.cn_signin_fail"), String(e));
+      }
+    }
+
     const luu = $("#mfLuu"), err = $("#mfErr");
+    // The probe verdict drives the Connect button only while the owner left Advanced alone and the link is unchanged.
+    const followProbe = () => !server && do_ && !($("#mfNangCao") && $("#mfNangCao").open)
+      && kieu === "url" && $("#mfUrl").value.trim() === do_.url;
     luu.onclick = async () => {
       err.textContent = ""; $("#mfKq").innerHTML = "";
+      if (!editId && !$("#mfTen").value.trim()) {
+        let autoName = (do_ && do_.name) || "";
+        if (!autoName && kieu === "url") {
+          try { autoName = new URL($("#mfUrl").value.trim()).hostname.replace(/^(www|mcp|api)\./, ""); } catch (_) { /* typed link is checked below */ }
+        }
+        if (autoName) $("#mfTen").value = autoName;
+      }
       const name = $("#mfTen").value.trim();
       if (!name) { err.textContent = window.t("cs.cn_mcp_need_name"); $("#mfTen").focus(); return; }
       if (dangOauth && kieu !== "url") {
@@ -7423,6 +7602,11 @@
       for (const x of dong) {
         if (!x.v && !x.daLuu) { err.textContent = window.t("cs.mf_need_val", { k: x.k }); return; }
         bang[x.k] = x.v;   // rỗng + đã lưu = giữ giá trị cũ (server bỏ qua giá trị rỗng)
+      }
+      if (followProbe() && do_.kind === "key") {
+        const apiKey = $("#mfApiKey").value.trim().replace(/^bearer\s+/i, "");
+        if (!apiKey) { err.textContent = window.t("cs.mf_need_key"); $("#mfApiKey").focus(); return; }
+        bang.Authorization = "Bearer " + apiKey;
       }
       if (kieu === "url") {
         body.url = $("#mfUrl").value.trim();
@@ -7450,6 +7634,9 @@
         body.url = "";
         if (editId) body.headers = {};
       }
+      // Sign-in server: open the tab NOW, still inside the click with no await before it (a tab opened after an
+      // await is blocked as a popup). Every check above has passed, so the tab is never left blank by a typo.
+      const signInTab = followProbe() && do_.kind === "oauth" ? (window.open("", "_blank") || "blocked") : null;
       luu.disabled = true; luu.textContent = window.t("settings.saving");
       let r;
       if (editId) { body.id = editId; body.prune = true; r = await postJson("/mcp/update", body); }
@@ -7463,15 +7650,22 @@
         }
       }
       if (!r || !r.ok) {
-        luu.disabled = false; luu.textContent = window.t("cs.mf_save_test");
+        if (signInTab && signInTab !== "blocked") signInTab.close();
+        luu.disabled = false; luu.textContent = window.t(saveLabelKey);
         err.textContent = (r && r.error) || window.t("app.err_cap"); return;
       }
       savedEndpointUrl = body.url || "";
+      if (signInTab) {
+        // The probe already saw the 401 and the sign-in metadata: no test, no red "could not connect", straight in.
+        luu.disabled = false; luu.textContent = window.t(saveLabelKey);
+        await startOAuthSignIn(signInTab === "blocked" ? null : signInTab);
+        return;
+      }
       luu.textContent = window.t("cs.cn_testing");
       let t;
       try { t = await postJson("/connect/test", { id: editId }); } catch (e) { t = { ok: false, error: String(e) }; }
       try { await postJson("/connect/health/check", { id: editId }); } catch (e) { /* chỉ để đèn đổi màu */ }
-      luu.disabled = false; luu.textContent = window.t("cs.mf_save_test");
+      luu.disabled = false; luu.textContent = window.t(saveLabelKey);
       if (t && t.ok) {
         baoKq("tin", window.t("cs.mf_ok", { so: t.tools || 0 }), "");
         chan.querySelector("#mfLuu").textContent = window.t("common.close");
@@ -7491,48 +7685,7 @@
           // Mở tab NGAY trong cú bấm: mở sau await là trình duyệt chặn popup.
           const w = window.open("", "_blank");
           ob.disabled = true;
-          const syncAuth = async () => {
-            try {
-              const data = await (await fetch("/mcp/list")).json();
-              const current = (data.servers || []).find(c => c.id === editId);
-              if (current) dangOauth = current.auth === "oauth";
-            } catch (e) { /* keep the last known state until the connection can be read */ }
-          };
-          try {
-            const updated = await postJson("/mcp/update", { id: editId, auth: "oauth" });
-            if (!updated || updated.ok === false) {
-              throw new Error((updated && updated.error) || window.t("cs.cn_error_low"));
-            }
-            dangOauth = true;
-            const r = await postJson("/connect/oauth/start", { id: editId });
-            if (!r || r.ok === false) {
-              // A failed start may restore header auth, or retain OAuth when a token already
-              // exists. Follow the server's resulting state before the user saves again.
-              if (r && r.auth) dangOauth = r.auth === "oauth";
-              else await syncAuth();
-              if (w) w.close();
-              baoKq("do", window.t("cs.cn_signin_fail"), (r && r.error) || window.t("cs.cn_error_low"));
-              return;
-            }
-            if (w) w.location = r.url; else window.open(r.url, "_blank");
-            baoKq("tin", window.t("cs.cn_oauth_after"), "");
-            // Quay lại tab này sau khi đăng nhập xong thì tự kiểm tra lại, khỏi bắt bấm Lưu lần nữa.
-            window.addEventListener("focus", async () => {
-              let t2;
-              try { t2 = await postJson("/connect/test", { id: editId }); } catch (e) { t2 = null; }
-              if (t2 && t2.ok) {
-                baoKq("tin", window.t("cs.mf_ok", { so: t2.tools || 0 }), "");
-                chan.querySelector("#mfLuu").textContent = window.t("common.close");
-                chan.querySelector("#mfLuu").onclick = () => { closeConnModal(); renderConnect(el); };
-              }
-            }, { once: true });
-          } catch (e) {
-            await syncAuth();
-            if (w) w.close();
-            baoKq("do", window.t("cs.cn_signin_fail"), String(e));
-          } finally {
-            ob.disabled = false;
-          }
+          try { await startOAuthSignIn(w); } finally { ob.disabled = false; }
         };
         $("#mfKq .pkm-canh").appendChild(ob);
       }
@@ -7709,7 +7862,7 @@
       const val = secret ? "" : esc(c[f] || "");
       const pholder = esc(isSet ? window.t("ach.secret_keep") : ph);
       return `<label class="js-lbl" for="${id(f)}">${esc(lbl(f))}${isSet ? ' <span class="ach-saved">' + ic("check") + " " + tr("ach.saved_badge") + "</span>" : ""}</label>
-        <input class="js-input" id="${id(f)}" type="${secret ? "password" : "text"}" value="${val}" placeholder="${pholder}" autocomplete="off" spellcheck="false">`;
+        <input class="js-input" id="${id(f)}" ${secret ? SECRET_ATTRS : 'type="text" autocomplete="off" spellcheck="false"'} value="${val}" placeholder="${pholder}">`;
     }).join("");
     const guideLink = DOC_GUIDE[def.guide]
       ? ` <a href="${docGuideUrl(def.guide)}" target="_blank" rel="noopener">${tr("cs.oc_guide_link")} ↗</a>` : "";
@@ -7956,10 +8109,12 @@
         <h3>${esc(window.t("cs.ac_login_head"))}</h3>
         <div class="gcard" style="max-width:560px">
           <div class="gcard-meta" id="acAuthMeta">${auth.has_password ? ic("lock") + " " + esc(window.t("cs.ac_pw_set")) + " <b>" + esc(auth.username || "admin") + "</b>" : esc(window.t("cs.ac_pw_none"))}</div>
-          <label class="js-lbl">${esc(window.t("common.account"))}</label><input class="js-input" id="acUser" value="${esc(auth.username || "")}" placeholder="${esc(window.t("cs.ac_user_ph"))}">
+          <form class="cred-form" onsubmit="return false">
+          <label class="js-lbl">${esc(window.t("common.account"))}</label><input class="js-input" id="acUser" value="${esc(auth.username || "")}" placeholder="${esc(window.t("cs.ac_user_ph"))}" autocomplete="username">
           ${auth.has_password ? '<label class="js-lbl">' + esc(window.t("cs.ac_cur_pw")) + '</label><input class="js-input" id="acCur" type="password" placeholder="' + esc(window.t("cs.ac_cur_pw_ph")) + '" autocomplete="current-password">' : ""}
           <label class="js-lbl">${esc(window.t(auth.has_password ? "cs.ac_new_pw" : "cs.ac_pw"))}</label><input class="js-input" id="acPass" type="password" autocomplete="new-password" placeholder="${esc(window.t(auth.has_password ? "cs.ac_new_pw_ph" : "cs.ac_pw_ph"))}">
           <label class="js-lbl">${esc(window.t(auth.has_password ? "cs.ac_new_pw2" : "cs.ac_pw2"))}</label><input class="js-input" id="acPass2" type="password" autocomplete="new-password" placeholder="${esc(window.t("cs.ac_pw2_ph"))}">
+          </form>
           <div class="js-actions">
             <button class="gcard-btn" id="acSave">${esc(window.t(auth.has_password ? "cs.ac_change_pw" : "cs.ac_set_pw"))}</button>
             ${auth.has_password ? '<button class="gcard-btn ghost" id="acLogout">' + esc(window.t("cs.ac_logout")) + '</button><button class="gcard-btn ghost" id="acDisable">' + esc(window.t("cs.ac_disable")) + '</button>' : ""}
@@ -8262,9 +8417,11 @@
         + (con <= 2 ? ' <span class="tfa-warn">' + esc(window.t("cs.tfa_rec_low")) + '</span>' : "");
       body.innerHTML = `
         <label class="js-lbl">${esc(window.t("cs.tfa_pw_lbl"))}</label>
+        <form class="cred-form" onsubmit="return false">
         <input class="js-input" id="tfaPw" type="password" placeholder="${esc(window.t("cs.ac_cur_pw_ph"))}">
         <label class="js-lbl">${esc(window.t("cs.tfa_code_lbl"))}</label>
         <input class="js-input" id="tfaCode" inputmode="numeric" placeholder="${esc(window.t("cs.tfa_code_ph"))}">
+        </form>
         <div class="js-actions">
           <button class="gcard-btn" id="tfaRegen">${esc(window.t("cs.tfa_regen"))}</button>
           <button class="gcard-btn ghost" id="tfaOff">${esc(window.t("cs.tfa_off"))}</button>

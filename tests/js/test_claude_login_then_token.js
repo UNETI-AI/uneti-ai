@@ -83,6 +83,7 @@ function load(answers) {
   const ctx = {
     t: (k, v) => k + (v ? JSON.stringify(v) : ""),
     esc: (s) => String(s == null ? "" : s),
+    SECRET_ATTRS: (SRC.match(/const SECRET_ATTRS = '([^']+)'/) || [])[1],   // key boxes are masked text (2026-12-06)
     safeHref: (u) => u,
     Icons: { warn: (s) => "WARN:" + s },
     CHECK_ICON: "",
@@ -175,7 +176,10 @@ async function press(btn) { await btn.onclick(); for (let i = 0; i < 5; i++) awa
     await press(byAttr["data-tok-get"]);
     byId.cliTokCode.value = "code-1";
     await press(byId.cliTokCodeBtn);
-    check("a step 2 that cannot start says why, on the card", /WARN:no-pty/.test(byId.cliTokMsg2.innerHTML || ""));
+    // 2026-12-02 (customer report): it also says step 1 signed in, with a retry and Later (which draws the card).
+    const msg2 = byId.cliTokMsg2.innerHTML || "";
+    check("a step 2 that cannot start says why, on the card, and that step 1 is done",
+      /WARN:models\.tok_backup_fail.*no-pty/.test(msg2) && /data-tok-retry/.test(msg2) && /data-tok-done/.test(msg2));
   }
 
   // ---- 4. A Mac or Windows (auth_login_first false): the token stays the one way in, as before ----

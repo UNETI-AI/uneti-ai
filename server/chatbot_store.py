@@ -413,10 +413,26 @@ def clean_bell_gap(v: Any) -> Optional[int]:
 # personal Zalo nick on 2026-10-14: the bot that answers ~90 parents at "read only" must also help the owner's mother edit
 # her Word/Excel files. Raising the whole bot would hand those tools to every stranger who messages the nick; the risk
 # text for "full" itself says to give it only to people you fully trust. An exception names exactly that chat.
-# Private chats only: in a group "the person writing" is anyone in the group.
+# Groups too since 2026-12-05 (`chat_type: "group"` on the entry, absent = private): a family or team group the owner
+# picks gets its own level the same way. In a group "the person writing" is anyone in it, so raising a group hands the
+# level to every member, and the form says exactly that before it saves. A group has no wait of its own (the quiet wait
+# is a private-chat setting), so `cho_giay` is dropped there.
 NGOAI_LE_TOI_DA = 20
 CHO_GIAY_TOI_DA = 60
 _HANG_MUC = {m: i for i, m in enumerate(MUC_QUYEN)}     # suggest < read_docs < auto < full
+# The raw chat types a channel puts in a group turn's meta (Telegram sends "supergroup" and "channel" as they are).
+GROUP_CHAT_TYPES = frozenset({"group", "supergroup", "channel"})
+
+
+def exception_kind(e: Any) -> str:
+    """What a saved exception names: "group" or "private" (an entry without `chat_type` is a private chat)."""
+    return "group" if isinstance(e, dict) and e.get("chat_type") == "group" else "private"
+
+
+def turn_kind(meta: Optional[dict]) -> str:
+    """What a turn's chat is: "private", "group", or "" when its meta does not say (then no exception applies)."""
+    ct = str((meta or {}).get("chat_type") or "").strip().lower()
+    return "private" if ct == "private" else "group" if ct in GROUP_CHAT_TYPES else ""
 
 
 def _clean_ma(v: Any) -> str:
@@ -428,9 +444,10 @@ def _clean_ma(v: Any) -> str:
 def parse_ngoai_le(v: Any) -> tuple[Optional[list], str]:
     """Validate the exception list (JSON text or list). Returns (list, "") or (None, reason).
 
-    Each entry: {"account_id": the channel account the chat lives on, "chat_id": private chat id on that account,
+    Each entry: {"account_id": the channel account the chat lives on, "chat_id": the chat id on that account,
     "ten": label for the owner, "muc_quyen": a level, "cho_giay": seconds the bot waits for that chat to finish
-    typing (personal Zalo only), or None for the channel default}.
+    typing, or None for the channel default}. A group entry also carries `"chat_type": "group"` and never a wait;
+    a private one carries no `chat_type`, so records saved before groups read the same.
 
     An entry is scoped to ONE channel account (review of #653): one bot can hold many accounts across channels,
     and a raw id saved for a personal-Zalo chat must never raise a chat that happens to carry the same string on the
@@ -458,14 +475,15 @@ def parse_ngoai_le(v: Any) -> tuple[Optional[list], str]:
         if not aid:
             return None, localefmt.chu(f"Ngoại lệ {cid} thiếu tài khoản kênh: chọn cuộc chat từ danh sách.",
                                        f"Exception {cid} has no channel account: pick the chat from the list.")
-        if (aid, cid) in seen:
+        kind = exception_kind(x)
+        if (aid, kind, cid) in seen:
             return None, localefmt.chu(f"Cuộc chat {cid} có hai ngoại lệ.", f"Chat {cid} has two exceptions.")
         muc = _clean_muc(x.get("muc_quyen"))
         if not muc:
             return None, localefmt.chu(f"Mức quyền của ngoại lệ {cid} không hợp lệ.",
                                        f"The permission level of exception {cid} is not valid.")
         cho = x.get("cho_giay")
-        if cho in (None, ""):
+        if cho in (None, "") or kind == "group":
             cho = None
         else:
             try:
@@ -475,9 +493,12 @@ def parse_ngoai_le(v: Any) -> tuple[Optional[list], str]:
             if not 0 <= cho <= CHO_GIAY_TOI_DA:
                 return None, localefmt.chu(f"Thời gian chờ của ngoại lệ {cid} phải từ 0 đến {CHO_GIAY_TOI_DA} giây.",
                                            f"The wait of exception {cid} must be 0 to {CHO_GIAY_TOI_DA} seconds.")
-        seen.add((aid, cid))
-        out.append({"account_id": aid, "chat_id": cid, "ten": " ".join(str(x.get("ten") or "").split())[:60],
-                    "muc_quyen": muc, "cho_giay": cho})
+        seen.add((aid, kind, cid))
+        e = {"account_id": aid, "chat_id": cid, "ten": " ".join(str(x.get("ten") or "").split())[:60],
+             "muc_quyen": muc, "cho_giay": cho}
+        if kind == "group":
+            e["chat_type"] = "group"
+        out.append(e)
     return out, ""
 
 
@@ -490,26 +511,43 @@ def can_xac_nhan_ngoai_le(moi: list, cu: Any, xac_nhan: Any) -> bool:
     asks."""
     if xac_nhan:
         return False
-    truoc = {(e.get("account_id"), e.get("chat_id")): e.get("muc_quyen") for e in (cu or []) if isinstance(e, dict)}
+    truoc = {(e.get("account_id"), exception_kind(e), e.get("chat_id")): e.get("muc_quyen")
+             for e in (cu or []) if isinstance(e, dict)}
     return any(e["muc_quyen"] in MUC_NANG
-               and _HANG_MUC[e["muc_quyen"]] > _HANG_MUC.get(truoc.get((e["account_id"], e["chat_id"])), -1)
+               and _HANG_MUC[e["muc_quyen"]] > _HANG_MUC.get(
+                   truoc.get((e["account_id"], exception_kind(e), e["chat_id"])), -1)
                for e in moi or [])
 
 
 def ngoai_le_cua(cfg: dict, meta: Optional[dict]) -> Optional[dict]:
-    """The exception that applies to this turn, or None. Private chats only, and only on the channel account the
-    exception names: both `chat_id` and `account_id` of the turn must match exactly."""
+    """The exception that applies to this turn, or None. Only on the channel account the exception names, and only
+    for the kind of chat it names: `chat_id`, `account_id` and private-or-group of the turn must all match, so a group
+    exception never raises a private chat that happens to carry the same id, nor the reverse. A turn whose meta does
+    not say what kind of chat it is gets none."""
     m = meta or {}
-    if str(m.get("chat_type") or "") != "private":
+    kind = turn_kind(m)
+    if not kind:
         return None
     cid = str(m.get("chat_id") or "").strip()
     aid = str(m.get("account_id") or "").strip()
     if not cid or not aid:
         return None
     for e in (cfg or {}).get("ngoai_le") or []:
-        if isinstance(e, dict) and e.get("chat_id") == cid and e.get("account_id") == aid:
+        if (isinstance(e, dict) and e.get("chat_id") == cid and e.get("account_id") == aid
+                and exception_kind(e) == kind):
             return e
     return None
+
+
+def raised_somewhere(cfg: dict, chat_type: str, chat_id: str) -> bool:
+    """Some exception of the bot RAISES this chat (on any of its accounts). For switching a chat off where the
+    account is not known: a raised exception lets the bot in by itself, so only `blocked` keeps it out."""
+    kind = "group" if str(chat_type or "") in GROUP_CHAT_TYPES else "private"
+    cid = str(chat_id or "").strip()
+    own = _HANG_MUC.get((cfg or {}).get("muc_quyen"), len(MUC_QUYEN))
+    return any(isinstance(e, dict) and e.get("chat_id") == cid and exception_kind(e) == kind
+               and _HANG_MUC.get(e.get("muc_quyen"), -1) > own
+               for e in (cfg or {}).get("ngoai_le") or [])
 
 
 def ngoai_le_nang(cfg: dict) -> bool:
@@ -585,12 +623,79 @@ def quiet_wait_of(cfg: dict, meta: Optional[dict], default: float = DEFAULT_QUIE
     return float(own) if own is not None else float(default)
 
 
+# Random reply time (2026-12-04): a customer bot that answers every message after the same few seconds reads as a
+# machine, to the customer and to the platform's spam checks. The bot waits a random number of seconds in this range
+# before it sends, counted from the moment it starts answering (after the quiet wait above), so the time it spends
+# composing counts too: a slow reply is sent as soon as it is ready, never held longer. Unset = 3 to 10 seconds; 0 to 0
+# = answer at once.
+DEFAULT_REPLY_DELAY_S = (3, 10)
+REPLY_DELAY_MAX_S = 60
+# Channels where nobody chats on a platform: the internal API answers a caller's HTTP request, which only gets slower.
+NO_REPLY_DELAY_CHANNELS = ("api",)
+
+
+def clean_reply_delay(v: Any) -> Optional[List[int]]:
+    """[min, max] whole seconds (0 to REPLY_DELAY_MAX_S, min <= max), or None when unset or unreadable.
+
+    Accepts what the form sends ("3-10"), a list ([3, 10]) or its JSON text, and one number ("5": always 5 seconds)."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, str):
+        t = v.strip()
+        if not t:
+            return None
+        if t.startswith("["):
+            try:
+                v = json.loads(t)
+            except ValueError:
+                return None
+        else:
+            m = re.fullmatch(r"(\d+(?:\.\d+)?)(?:\s*[-,;]\s*(\d+(?:\.\d+)?))?", t)
+            if not m:
+                return None
+            v = [x for x in m.groups() if x is not None]
+    elif isinstance(v, (int, float)):
+        v = [v]
+    if not isinstance(v, (list, tuple)) or not 1 <= len(v) <= 2:
+        return None
+    out = []
+    for x in v:
+        if isinstance(x, bool):
+            return None
+        try:
+            n = float(str(x).strip())
+        except ValueError:
+            return None
+        # Range first: NaN and infinity fail it, so int() never sees them (it raises on both).
+        if not 0 <= n <= REPLY_DELAY_MAX_S or n != int(n):
+            return None
+        out.append(int(n))
+    lo, hi = out[0], out[-1]
+    return [lo, hi] if lo <= hi else None
+
+
+def reply_delay_of(cfg: dict, channel: str = "") -> tuple:
+    """(min, max) seconds this bot waits before it sends a reply on `channel`: its own setting, else the default.
+    (0, 0) on a channel without a chat platform (`NO_REPLY_DELAY_CHANNELS`)."""
+    if str(channel or "") in NO_REPLY_DELAY_CHANNELS:
+        return (0, 0)
+    own = clean_reply_delay((cfg or {}).get("reply_delay_s"))
+    return tuple(own) if own else DEFAULT_REPLY_DELAY_S
+
+
 def clean_escalate_private(v: Any):
     """"Hard question in a private chat: stay quiet and tell me" (issue #1864). None = the owner never set it, so the
     bot keeps the old rule (on only in "Tự đánh giá", `reply_when == "auto"`); otherwise True/False from the form."""
     if v is None or str(v).strip() == "":
         return None
     return clean_bat(v)
+
+
+def quota_fallback_on(bot: dict) -> bool:
+    """Issue #1996: when the bot's model is out of quota, answer on the next model of the Models page's order. Off unless
+    the owner switched it on for this bot: another model may cost more or answer in another tone. The bot keeps its
+    Agent and its access level; a turn that already ran a tool is never answered a second time."""
+    return bool((bot or {}).get("quota_fallback"))
 
 
 def group_typing_on(cfg: dict) -> bool:
@@ -762,27 +867,31 @@ def chat_allowed(bot: dict, chat_type: str, chat_id: str, account_id: str = "") 
     """May the bot answer in this chat at all (Chatbot v5)? The same rule the live turn applies before mentions and
     active hours (`chatbot_runtime._ly_do_im_co_ban`): a blocked chat never; a private chat when the audience is not
     "chon", the person is chosen, or the owner RAISED the chat with its own exception on that channel account
-    (`account_id`, the raw id); a group when the audience is "all" or the group is chosen."""
+    (`account_id`, the raw id); a group when the audience is "all", the group is chosen, or the owner raised it with
+    its own exception on that account (2026-12-05)."""
     if not bot or _in_list(bot.get("blocked"), chat_id):
         return False
     aud = bot.get("audience") if bot.get("audience") in AUDIENCE else (AUDIENCE_DEFAULT if "audience" not in bot
                                                                           else AUDIENCE_HEP_NHAT)
-    if str(chat_type or "private") != "group":
-        if aud != "chon" or _in_list(bot.get("people"), chat_id):
-            return True
-        if account_id:
-            cfg = ap_ngoai_le(bot, {"chat_type": "private", "chat_id": str(chat_id), "account_id": str(account_id)})
-            return ngoai_le_nang(cfg)
-        return False
-    return aud == "all" or _in_list(bot.get("groups"), chat_id)
+    grp = str(chat_type or "private") in GROUP_CHAT_TYPES
+    if not grp and (aud != "chon" or _in_list(bot.get("people"), chat_id)):
+        return True
+    if grp and (aud == "all" or _in_list(bot.get("groups"), chat_id)):
+        return True
+    if account_id:
+        cfg = ap_ngoai_le(bot, {"chat_type": "group" if grp else "private", "chat_id": str(chat_id),
+                                "account_id": str(account_id)})
+        return ngoai_le_nang(cfg)
+    return False
 
 
 def allow_patch(bot: dict, chat_type: str, chat_id: str, on: bool) -> dict:
     """The patch that switches the bot on (`on`) or off in ONE chat, keeping the audience as it is: a chat the audience
     already covers is only taken off `blocked`; one it does not cover goes onto `groups` / `people`. Switching off takes
-    the chat off those lists and, when the audience would still cover it, puts it on `blocked`."""
+    the chat off those lists and, when the audience or a raised per-chat exception would still let the bot in, puts it
+    on `blocked`."""
     cid = str(chat_id or "").strip()
-    grp = str(chat_type or "private") == "group"
+    grp = str(chat_type or "private") in GROUP_CHAT_TYPES
     key = "groups" if grp else "people"
     blocked = [x for x in (bot.get("blocked") or []) if str(x) != cid]
     listed = [str(x) for x in (bot.get(key) or [])]
@@ -793,7 +902,7 @@ def allow_patch(bot: dict, chat_type: str, chat_id: str, on: bool) -> dict:
             listed.append(cid)
         return {"blocked": blocked, key: listed}
     listed = [x for x in listed if x != cid]
-    if covered:
+    if covered or raised_somewhere(bot, "group" if grp else "private", cid):
         blocked.append(cid)
     return {"blocked": blocked, key: listed}
 
@@ -1123,8 +1232,12 @@ def create_bot(data: dict) -> tuple[Optional[str], str]:
             "group_typing": group_typing_on(data),
             # Hard question in a private chat: stay quiet and ring the owner (issue #1864). None = old rule.
             "escalate_private": clean_escalate_private(data.get("escalate_private")),
+            # Out of quota: answer on the next model of the Models order (issue #1996). Default off.
+            "quota_fallback": clean_bat(data.get("quota_fallback")),
             # Seconds to wait for a customer to finish typing in a private chat, every channel (issue #1873).
             "quiet_wait_s": clean_quiet_wait(data.get("quiet_wait_s")),
+            # Random reply time in seconds, [min, max] (2026-12-04). None = not set: 3 to 10 (`reply_delay_of`).
+            "reply_delay_s": clean_reply_delay(data.get("reply_delay_s")),
             # Zalo chat labels the bot stays out of (0.281.0, personal Zalo only), e.g. family and friends.
             "skip_labels": clean_skip_labels(data.get("skip_labels")),
             "handoff_to": str(data.get("handoff_to") or "").strip(),
@@ -1171,7 +1284,8 @@ _PATCHABLE = ("name", "icon", "groups", "people", "audience", "reply_when", "han
               "agent_slug", "agent_brain", "brain", "bot_username", "token", "enabled",
               "nguon_tra_loi", "muc_quyen", "ngon_ngu", "account_ids", "reply_policy", "gio_truc",
               "nhuong_tay_phut", "ngoai_le", "nhan_ket_ban", "skip_labels", "blocked",
-              "group_typing", "bell_gap_min", "escalate_private", "quiet_wait_s")
+              "group_typing", "bell_gap_min", "escalate_private", "quiet_wait_s", "quota_fallback",
+              "reply_delay_s")
 # `channel` CỐ Ý đứng ngoài danh sách trắng. Đổi kênh của một bot đã tạo là đổi sang một CON
 # BOT KHÁC: token khác, danh tính khác, khách khác, và cả đống id nhóm đang lưu lập tức vô
 # nghĩa. Cho sửa tại chỗ thì bản ghi còn nguyên tên và lịch sử của con cũ trong khi nó đã là
@@ -1230,6 +1344,17 @@ def update_bot(bot_id: str, patch: dict) -> tuple[bool, str]:
                 v = patch[k]
                 if k == "name":
                     nv = _clean_name(v)
+                    old_name = str(b.get("name") or "").strip()
+                    # The bot form moves a bot to another partner with that partner's name (2026-12-04). The old name
+                    # stays a call name: Zalo group tags and the reply judge's name calls match names, and "@<old
+                    # name>" must keep reaching the bot. Added here from the stored record, never from the form's copy
+                    # of the call names, so the form cannot overwrite what was set elsewhere since it opened.
+                    if (nv and old_name and nv.casefold() != old_name.casefold()
+                            and str(patch.get("old_name_as_alias") or "").strip() in ("1", "true", "on")):
+                        rp_mod = __import__("chatbot_reply_policy")
+                        had = list(rp_mod.normalize_config(b.get("reply_policy")).get("aliases") or [])
+                        if not any(str(a).casefold() == old_name.casefold() for a in had):
+                            b["reply_policy"] = rp_mod.merge_config(b.get("reply_policy"), {"aliases": had + [old_name]})
                     if nv:
                         b["name"] = nv
                 elif k == "icon":
@@ -1290,6 +1415,8 @@ def update_bot(bot_id: str, patch: dict) -> tuple[bool, str]:
                     b["group_typing"] = group_typing_on({"group_typing": v})
                 elif k == "escalate_private":
                     b["escalate_private"] = clean_escalate_private(v)
+                elif k == "quota_fallback":
+                    b["quota_fallback"] = clean_bat(v)
                 elif k == "quiet_wait_s":
                     # Blank clears it (the default); an unreadable value keeps the old one, like bell_gap_min.
                     if str(v if v is not None else "").strip() == "":
@@ -1298,6 +1425,14 @@ def update_bot(bot_id: str, patch: dict) -> tuple[bool, str]:
                         n = clean_quiet_wait(v)
                         if n is not None:
                             b["quiet_wait_s"] = n
+                elif k == "reply_delay_s":
+                    # Blank clears it (the default 3 to 10); an unreadable range keeps the old one, like quiet_wait_s.
+                    if v is None or (isinstance(v, str) and not v.strip()):
+                        b["reply_delay_s"] = None
+                    else:
+                        r = clean_reply_delay(v)
+                        if r is not None:
+                            b["reply_delay_s"] = r
                 elif k == "skip_labels":
                     b["skip_labels"] = clean_skip_labels(v)
                 elif k == "handoff_to":

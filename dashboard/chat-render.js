@@ -57,6 +57,8 @@
   // icons.js đã nạp trước (index.html bảo đảm thứ tự, có test canh) nên lấy
   // được hàm thật.
   var ic = (typeof window !== "undefined" && window.ic) ? window.ic : function () { return ""; };
+  // The flame of a ticked habit, the same drawing as the Tasks page (tasks.js FLAME).
+  var MT_FLAME = '<svg class="jv-mt-flame" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 3.4 5.5 6 5.5 11.2A5.6 5.6 0 0 1 12 19.5a5.6 5.6 0 0 1-5.5-5.8c0-2.6 1.4-4.2 2.6-5.4.2 1.8 1 2.9 2.2 3.4C11 9 11 5.6 12 2.5z"/></svg>';
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -940,6 +942,16 @@
     // Chu cua link co the boc dam/nghieng: AI hay viet [**Tai file**](...). Link da cat vao
     // placeholder nen buoc dam/nghieng sau nay khong cham toi, va nguoi doc thay nguyen "**" (video
     // iPad 05/11/2026). Chi dam va nghieng, sau khi da escape.
+    function mineCard(k, id, day, brain, t) {
+      var task = "m:" + id, name = chuLink(t);
+      var box = k === "a" ? '<span class="jv-mt-ic">' + ic("calendar") + "</span>"
+        : '<button type="button" class="jv-mt-ck" role="checkbox" aria-checked="false" title="' + esc(tw("crender.mine_check")) + '" aria-label="'
+          + esc(tw("crender.mine_check")) + '"><i class="jv-mt-ring"></i>' + (k === "h" ? MT_FLAME : ic("check")) + "</button>";
+      return '<span class="jv-mt k-' + k + '" data-id="' + esc(id) + '" data-date="' + day + '" data-brain="' + esc(brain) + '">' + box
+        + '<a class="jv-task jv-mt-ti" href="#task=' + esc(task) + '" data-task="' + esc(task) + '">' + name + "</a>"
+        + '<a class="jv-task jv-mt-open" href="#task=' + esc(task) + '" data-task="' + esc(task) + '" title="' + esc(tw("crender.mine_open"))
+        + '" aria-label="' + esc(tw("crender.mine_open")) + '">' + ic("external-link") + "</a></span>";
+    }
     function chuLink(t) {
       return esc(t).replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+?)__/g, "<strong>$1</strong>")
         .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, "$1<em>$2</em>");
@@ -971,6 +983,14 @@
       // Link to one Inbox conversation: "#ht=<id>". A report about a customer carries it so the owner opens that chat in one tap.
       var ht = /^#ht=([1-9][0-9]{0,11})$/.exec(href);
       if (ht) return put('<a class="jv-ht" href="#ht=' + ht[1] + '" data-ht="' + ht[1] + '">' + chuLink(t) + "</a>");
+      // Link to one item of the Tasks page: "#task=<k|m|r>:<id>" (console.js openTaskLink). A reminder of "Mine" carries it.
+      var tk = /^#task=([kmr]:[\w.-]{1,80})$/.exec(href);
+      if (tk) return put('<a class="jv-task" href="#task=' + esc(tk[1]) + '" data-task="' + esc(tk[1]) + '">' + chuLink(t) + "</a>");
+      // "#mt=<h|t|a>:<id>@<YYYY-MM-DD>@<brain, URL-encoded>": the card of one of the owner's own tasks under its reminder
+      // (server/my_tasks.py chat_card), drawn like its row on the Tasks page: tick box (a habit's ring turns into a
+      // flame), name, open button. The tick is the same call as the Tasks page's; the owner's click is what does it.
+      var mt = /^#mt=([hta]):([\w.-]{1,80})@(\d{4}-\d{2}-\d{2})@([\w%.~-]{1,400})$/.exec(href);
+      if (mt) return put(mineCard(mt[1], mt[2], mt[3], mt[4], t));
       if (/^(https?:|mailto:)/i.test(href)) return put('<a href="' + esc(href) + '" title="' + esc(href) + '" target="_blank" rel="noopener">' + chuLink(t) + "</a>");
       // URL that thi GIU nguyen ma hoa (do la duong dan mang); chi duong dan trong vault moi go
       // ra, vi no se di thang toi ten file tren dia. Xem decodeVaultPath.
@@ -1595,8 +1615,8 @@
   }
 
   // `ds` (optional): every picture of the chat as [{url, ten}], `viTri` the index of this one. Without it the lightbox
-  // shows the one picture, as before (a file opened from the vault tree).
-  function moLightbox(url, ten, ds, viTri) {
+  // shows the one picture, as before (a file opened from the vault tree). `opts.note`: a plain text line under the bar.
+  function moLightbox(url, ten, ds, viTri, opts) {
     _goLopPhu();
     _lbUrl = url; _lbTen = ten || "";
     _lbDs = Array.isArray(ds) && ds.length ? ds : [{ url: url, ten: ten || "" }];
@@ -1614,6 +1634,7 @@
           '<button type="button" data-lb="dong" title="' + esc(tw("crender.close_esc")) + '">' + ic("x") + "</button>" +
         "</span>" +
       "</div>" +
+      (opts && opts.note ? '<div class="jv-lb-note" role="note"></div>' : "") +
       '<div class="jv-lb-khung"><img class="jv-lb-img" alt="" draggable="false"></div>' +
       (nhieu ? '<button type="button" class="jv-lb-di jv-lb-truoc" data-lb="truoc" aria-label="' + esc(tw("crender.lb_prev")) +
         '" title="' + esc(tw("crender.lb_prev")) + '">' + ic("chevron-left") + "</button>" +
@@ -1621,6 +1642,8 @@
         '" title="' + esc(tw("crender.lb_next")) + '">' + ic("chevron-right") + "</button>" : "");
     var img = _lb.querySelector(".jv-lb-img");
     var khung = _lb.querySelector(".jv-lb-khung");
+    var note = _lb.querySelector(".jv-lb-note");
+    if (note) note.textContent = String(opts.note);
     var zoom = { scale: 1, x: 0, y: 0 };
     var lanTruoc = null, keoTruoc = null, vuaKeoLuc = 0, vuot = null;
 
@@ -1790,7 +1813,7 @@
         return dongLightbox();
       }
       if (Date.now() - vuaKeoLuc < 400 && ev.target.closest(".jv-lb-khung")) return;
-      if (!ev.target.closest(".jv-lb-bar")) dongLightbox();   // bam nen den -> dong
+      if (!ev.target.closest(".jv-lb-bar, .jv-lb-note")) dongLightbox();   // bam nen den -> dong
     });
     document.body.appendChild(_lb);
     document.body.classList.add("jv-lb-open");
@@ -1892,6 +1915,13 @@
       var li = cb.closest("li"); if (li) li.classList.toggle("task-done", cb.checked);
       try { wys.dispatchEvent(new CustomEvent("jv-task-toggle", { bubbles: true })); } catch (err) {}
     });
+    // What a card's tick box does, and its real state, live in mine-cards.js (lazy group "theviec").
+    function mineDo(f, x) { if (window.UnetiNapCham) window.UnetiNapCham.goi("theviec", function () { window.UnetiMineCards[f](x); }); }
+    // A card drawn again (another page and back, a reload) must show the tick the store holds, not an empty box.
+    var mtWait = 0;
+    if (typeof MutationObserver !== "undefined") new MutationObserver(function () {
+      if (!mtWait && document.querySelector(".jv-mt:not([data-st])")) mtWait = setTimeout(function () { mtWait = 0; mineDo("hydrate"); }, 120);
+    }).observe(document.documentElement, { childList: true, subtree: true });
     document.addEventListener("click", function (e) {
       // Link toi mot cong su (#cs=...): mo trang Cong su dung tro ly / quy trinh, va dung cuoc
       // hoi thoai da chay viec do. Bat TRUOC cac nhanh khac vi no khong phai link vault.
@@ -1909,6 +1939,21 @@
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button > 0) return;
         e.preventDefault();
         if (typeof window.UnetiOpenConv === "function") window.UnetiOpenConv(parseInt(hl.getAttribute("data-ht"), 10));
+        return;
+      }
+      // Link to one item of the Tasks page (#task=...): open it there, also when the same link is pressed again.
+      var tl = e.target.closest ? e.target.closest("a.jv-task") : null;
+      if (tl && tl.getAttribute("data-task")) {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button > 0) return;
+        e.preventDefault();
+        if (typeof window.UnetiOpenTask === "function") window.UnetiOpenTask(tl.getAttribute("data-task"));
+        return;
+      }
+      // The tick box of a task card under a reminder of "Mine" (#mt=...): tick it without leaving the chat.
+      var mk = e.target.closest ? e.target.closest(".jv-mt-ck") : null;
+      if (mk) {
+        e.preventDefault();
+        mineDo("toggle", mk);
         return;
       }
       // Wikilink [[..]]: bam la DI CHUYEN toi note dich - chay CA trong ban render dang sua (ne-wys/.jvfe-modal),

@@ -8,6 +8,10 @@ The vault is optional. With no sign-ins in it, UNETI AI works exactly as before.
 
 ## Add a sign-in
 
+**The easiest way:** press **Add cookies**, then **Open the Browser**. The [Browser](38-browser.md) page opens a Chromium that runs on the UNETI AI machine itself: sign in as you would in Chrome, press the **Save sign-in** chip and the session lands on the Cookies page. No extension needed, and when UNETI AI runs on a VPS the site sees the IP UNETI AI will use.
+
+Pasting cookies from your own browser still works:
+
 1. Install the **Cookie-Editor** extension for Chrome or Edge.
 2. Open the site while signed in, click the Cookie-Editor icon, choose **Export** then **JSON**. The cookies are copied to the clipboard.
 3. In UNETI AI open the sidebar, group **Connections**, item **Cookies** (the cookie icon). Press **Add cookies**.
@@ -29,7 +33,7 @@ UNETI AI also reads a `cookies.txt` file and a `name=value; ...` string (then al
 | **Let UNETI AI click and fill forms** | On means UNETI AI may act for real with this sign-in in the browser. Off keeps UNETI AI to reading |
 | **In UNETI AI's browser now** | This session currently sits in the browser UNETI AI drives |
 
-**Check** opens the **test page** with that sign-in. It defaults to the domain's home page; set it in the three-dot menu to a page you can only see when signed in (an orders page, say) for a more accurate answer. **Update** is where you paste fresh cookies when the session expires.
+**Check** opens the **test page** with that sign-in. It defaults to the domain's home page; set it in the three-dot menu to a page you can only see when signed in (an orders page, say) for a more accurate answer. **Update** is where you paste fresh cookies when the session expires. **Sign in again in the Browser** opens the test page on the Browser page with the old cookies removed: sign in again, press the chip, and this sign-in is updated.
 
 ## Where UNETI AI uses a sign-in
 
@@ -72,7 +76,7 @@ What UNETI AI takes care of:
 - While UNETI AI drives the signed-in browser, the AI sees everything in that session, like a person sitting at the screen.
 - A service may ask for verification or lock the account when it sees a session driven automatically, and many services forbid this in their terms.
 - Facebook and Google often ask to verify when a session is used from a different IP than the one you signed in from (for example UNETI AI on a VPS). Smaller sites are usually more relaxed.
-- Every session expires at some point. Then sign in again in your browser, export the cookies and press **Update**.
+- Every session expires at some point. Then press **Sign in again in the Browser** on the card, or sign in again in your own browser, export the cookies and press **Update**.
 - If a site has an official API or MCP (Facebook Ads, Gmail, Calendar), prefer that: it is sturdier and safer than cookies.
 
 ## Technical details
