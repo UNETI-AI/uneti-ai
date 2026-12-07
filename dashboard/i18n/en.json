@@ -1,5 +1,4 @@
 {
-  "star.support_go": "See how to contribute",
   "bpick.title": "Choose a brain",
   "bpick.reorder_title": "Reorder brains",
   "bpick.reorder": "Reorder",
@@ -6981,9 +6980,9 @@
   "star.reopen": "Open GitHub again",
   "star.thanks_title": "Thank you so much!",
   "star.thanks_body": "Your star just brought UNETI AI closer to many more people. UNETI AI will work hard to deserve it.",
-  "star.rail": "Support",
+  "star.rail": "Give a star",
   "star.support_title": "Support UNETI AI",
-  "star.support_body": "UNETI AI is free and open source. Contributions are voluntary and never affect your right to use it.",
+  "star.support_body": "Like UNETI AI? Give it a star on GitHub so more people can find it.",
   "improve.procedure_title": "Assistant procedure",
   "improve.procedure_hint": "Add a working procedure (planning, source checks, output checks, handoff format) to one assistant's prompt, only where you tick. The assistant file, memory, your rules, model and permissions are not changed. UNETI AI refuses text that sets model, permissions or skills, contains UNETI_ markers, or says to ignore your rules. A private chat already in progress keeps the old prompt; new chats use the procedure. If you edit your rules or the assistant file, the procedure pauses until you apply it again.",
   "improve.procedure_text": "Procedure text (20 to 2000 characters)",

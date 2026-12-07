@@ -128,14 +128,15 @@ class Branding(unittest.TestCase):
         self.assertNotIn(f"GitHub App called {NAME}", english)
         self.assertNotIn(f'"{NAME}" GitHub App', text("server/github_oauth.py"))
 
-    def test_support_card_opens_the_contribution_page(self):
-        self.assertIn(BRAND["site_url"], text("dashboard/console.js"))
-        self.assertIn('t("star.support_go")', text("dashboard/star-nudge.js"))
-        self.assertIn(BRAND["site_url"], text("dashboard/star-nudge.js"))
-        self.assertEqual(json.loads(text("dashboard/i18n/vi.json"))["star.rail"], "Ủng hộ")
-        for path in (ROOT / "dashboard" / "i18n").glob("*.json"):
-            self.assertIn("star.support_go", json.loads(path.read_text(encoding="utf-8")), path.name)
-        self.assertEqual(json.loads(text("dashboard/i18n/vi.json"))["star.support_go"], "Xem cách đóng góp")
+    def test_nothing_asks_for_money(self):
+        self.assertNotIn("theUngHo()", text("dashboard/console.js"))
+        self.assertNotIn("ganNutGoc();", text("dashboard/star-nudge.js"))
+        self.assertFalse((ROOT / ".github" / "FUNDING.yml").exists())
+        readmes = [ROOT / "README.md", *(ROOT / "docs" / "i18n").glob("*/README.md")]
+        for path in readmes:
+            page = path.read_text(encoding="utf-8").lower()
+            for word in ("paypal", "momo", "mb bank", "đóng góp kinh phí"):
+                self.assertNotIn(word, page, path)
 
     def test_bell_notices_kept_from_upstream(self):
         ids = [row["id"] for row in json.loads(text("ANNOUNCEMENTS.json"))["announcements"]]

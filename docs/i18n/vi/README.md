@@ -471,20 +471,6 @@ Mã nguồn mở theo giấy phép **MIT** - dùng, sửa, phân phối tự do,
 
 ---
 
-## ☕ Ủng hộ UNETI AI
-
-UNETI AI mã nguồn mở, dùng miễn phí, và mình vẫn đang một mình vừa code vừa gánh chi phí server chạy thử mỗi ngày. Nếu UNETI AI đang giúp được gì cho công việc hay cuộc sống của bạn, một chút ủng hộ sẽ giúp mình có thêm thời gian ngồi sửa bug, viết tính năng mới, thay vì lo tiền server.
-
-Không bắt buộc, không đổi lấy quyền lợi gì cả - đơn giản là một lời cảm ơn gửi bằng tiền cho người đang âm thầm code buổi tối.
-
-- 🏦 **MB Bank**: `6636966369`
-- 📱 **Ví MoMo**: `0372752740`
-- 🌍 **PayPal**: [paypal.me/quy01](https://paypal.me/quy01)
-
-Không tiện donate cũng không sao - dùng UNETI AI, góp ý, hay gửi một Pull Request cũng đã là ủng hộ rồi.
-
----
-
 <div align="center">
 
 <a href="https://nguyenminhquy.com"><img src="../../assets/author.webp" width="96" height="96" alt="Minh Quý"></a><br>

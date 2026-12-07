@@ -39,7 +39,7 @@ O UNETI AI transforma **Claude, ChatGPT, Gemini, Grok** e os modelos que você e
 
 [🇬🇧 English](../../../README.md) · [🇻🇳 Tiếng Việt](../vi/README.md) · [🇨🇳 简体中文](../zh/README.md) · [🇪🇸 Español](../es/README.md) · [🇯🇵 日本語](../ja/README.md) · [🇮🇳 हिन्दी](../hi/README.md) · 🇧🇷 **Português** · [🇰🇷 한국어](../ko/README.md) · [🇷🇺 Русский](../ru/README.md) · [🇩🇪 Deutsch](../de/README.md) · [🇫🇷 Français](../fr/README.md) · [🇮🇩 Bahasa Indonesia](../id/README.md) · [🇹🇷 Türkçe](../tr/README.md) · [🌍 Ajude a traduzir](../../../CONTRIBUTING.md#translations)
 
-[Início rápido](#-início-rápido) · [Por que o UNETI AI](#-por-que-o-uneti) · [Cérebros](#-12-cérebros-um-só-kit-de-ferramentas) · [Recursos](#-recursos) · [Instalação](#-instalação) · [Documentação](../../../docs/en/README.md) · [Apoio](#-apoie-o-uneti-ai)
+[Início rápido](#-início-rápido) · [Por que o UNETI AI](#-por-que-o-uneti) · [Cérebros](#-12-cérebros-um-só-kit-de-ferramentas) · [Recursos](#-recursos) · [Instalação](#-instalação) · [Documentação](../../../docs/en/README.md)
 
 <br>
 
@@ -497,16 +497,6 @@ Se o UNETI AI for útil para você, uma ⭐ no repositório ajuda outras pessoas
 Código aberto sob a **MIT License**: use, modifique e distribua à vontade, só mantenha o aviso de copyright. Veja [LICENSE](../../../LICENSE).
 
 ---
-
-## ☕ Apoie o UNETI AI
-
-O UNETI AI é gratuito e de código aberto, e ainda é uma única pessoa escrevendo o código e pagando os servidores de teste. Se o UNETI AI ajuda no seu trabalho ou na sua vida, uma pequena doação compra mais tempo para correções de bugs e novos recursos.
-
-- 🌍 **PayPal**: [paypal.me/quy01](https://paypal.me/quy01)
-- 🏦 **MB Bank** (Vietnã): `6636966369`
-- 📱 **Carteira MoMo** (Vietnã): `0372752740`
-
-Não pode doar? Usar o UNETI AI, mandar feedback ou abrir um pull request também conta como apoio.
 
 <div align="center">
 <br>

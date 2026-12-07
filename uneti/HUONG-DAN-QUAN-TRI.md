@@ -30,16 +30,6 @@ Nếu lượt chạy báo lỗi "Không thấy đoạn cần sửa", nghĩa là 
 
 Nếu **Checks** hiện dấu đỏ, không bấm Merge và nhờ người kỹ thuật xem. Thường là bản gốc vừa thêm một tên gắn với dịch vụ bên ngoài hoặc một bài kiểm thử mới, khi đó cần cập nhật `uneti/apply_brand.py`.
 
-## Đóng góp kinh phí
-
-Trang đóng góp nằm ở `uneti/site/index.html`, đang nhận qua tài khoản MB 221268686868 của HOI SINH VIEN UNETI.
-
-Khi đổi tài khoản nhận:
-
-1. Thay ảnh `uneti/site/qr-ung-ho.png` bằng mã QR mới, giữ nguyên tên tệp.
-2. Sửa tên người nhận, số tài khoản và ngân hàng trong `uneti/site/index.html`.
-3. Dùng điện thoại quét thử mã trên trang thật và kiểm tra đúng tên người nhận, nhưng chưa chuyển tiền.
-
 ## Không dùng chung với bản cá nhân
 
 Không cài UNETI AI trên máy đang chạy Javis OS mà chưa kiểm tra cổng 7777. Không dùng lại bot, token hay kết nối của một bản Javis khác.

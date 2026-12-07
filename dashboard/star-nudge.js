@@ -249,16 +249,15 @@
     b.type = "button";
     b.className = "rf-star";
     veNutGoc(b);
-    b.onclick = function () { window.open("https://uneti-ai.github.io/uneti-ai/", "_blank", "noopener"); };
+    b.onclick = function () { moment("manual"); };
     chan.appendChild(b);
   }
   function veNutGoc(b) {
     b.innerHTML = ic("star") + '<span class="rf-star-chu">' + esc(t("star.rail")) + "</span>";
-    b.title = t("star.support_go");
-    b.setAttribute("aria-label", t("star.support_go"));
+    b.title = t("star.go");
+    b.setAttribute("aria-label", t("star.go"));
   }
   function batDau() {
-    ganNutGoc();
     moment("load");
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", batDau);
@@ -272,7 +271,7 @@
   function theUngHo() {
     return '<div class="sn-ho"><div class="sn-lv">' + linhVat("vui") + "</div>"
       + '<div class="sn-ho-chu"><b>' + esc(t("star.support_title")) + "</b><span>" + esc(t("star.support_body")) + "</span></div>"
-      + '<button type="button" class="sn-go">' + ic("star") + " " + esc(t("star.support_go")) + "</button></div>";
+      + '<button type="button" class="sn-go">' + ic("star") + " " + esc(t("star.go")) + "</button></div>";
   }
 
   window.UnetiStar = { moment: moment, open: function () { moment("manual"); }, theUngHo: theUngHo };

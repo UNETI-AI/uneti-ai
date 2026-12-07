@@ -39,7 +39,7 @@ UNETI AI mengubah **Claude, ChatGPT, Gemini, Grok** dan model pilihan Anda menja
 
 [🇬🇧 English](../../../README.md) · [🇻🇳 Tiếng Việt](../vi/README.md) · [🇨🇳 简体中文](../zh/README.md) · [🇪🇸 Español](../es/README.md) · [🇯🇵 日本語](../ja/README.md) · [🇮🇳 हिन्दी](../hi/README.md) · [🇧🇷 Português](../pt-BR/README.md) · [🇰🇷 한국어](../ko/README.md) · [🇷🇺 Русский](../ru/README.md) · [🇩🇪 Deutsch](../de/README.md) · [🇫🇷 Français](../fr/README.md) · 🇮🇩 **Bahasa Indonesia** · [🇹🇷 Türkçe](../tr/README.md) · [🌍 Bantu menerjemahkan](../../../CONTRIBUTING.md#translations)
 
-[Mulai cepat](#-mulai-cepat) · [Mengapa UNETI AI](#-mengapa-uneti) · [Otak](#-12-otak-satu-toolkit) · [Fitur](#-fitur) · [Instalasi](#-instalasi) · [Dokumentasi](../../../docs/en/README.md) · [Dukungan](#-dukung-uneti-ai)
+[Mulai cepat](#-mulai-cepat) · [Mengapa UNETI AI](#-mengapa-uneti) · [Otak](#-12-otak-satu-toolkit) · [Fitur](#-fitur) · [Instalasi](#-instalasi) · [Dokumentasi](../../../docs/en/README.md)
 
 <br>
 
@@ -497,16 +497,6 @@ Jika UNETI AI bermanfaat bagi Anda, satu ⭐ di repo ini membantu orang lain men
 Open source di bawah **MIT License**: bebas digunakan, dimodifikasi, dan didistribusikan, cukup pertahankan pemberitahuan hak cipta. Lihat [LICENSE](../../../LICENSE).
 
 ---
-
-## ☕ Dukung UNETI AI
-
-UNETI AI gratis dan open source, dan masih satu orang yang menulis kodenya sekaligus membayar server uji coba. Jika UNETI AI membantu pekerjaan atau hidup Anda, donasi kecil memberi lebih banyak waktu untuk perbaikan bug dan fitur baru.
-
-- 🌍 **PayPal**: [paypal.me/quy01](https://paypal.me/quy01)
-- 🏦 **MB Bank** (Vietnam): `6636966369`
-- 📱 **Dompet MoMo** (Vietnam): `0372752740`
-
-Tidak bisa berdonasi? Menggunakan UNETI AI, mengirim masukan, atau membuka pull request juga termasuk dukungan.
 
 <div align="center">
 <br>

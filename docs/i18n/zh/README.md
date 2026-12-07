@@ -39,7 +39,7 @@ UNETI AI 把 **Claude、ChatGPT、Gemini、Grok** 以及你选择的模型，变
 
 [🇬🇧 English](../../../README.md) · [🇻🇳 Tiếng Việt](../vi/README.md) · 🇨🇳 **简体中文** · [🇪🇸 Español](../es/README.md) · [🇯🇵 日本語](../ja/README.md) · [🇮🇳 हिन्दी](../hi/README.md) · [🇧🇷 Português](../pt-BR/README.md) · [🇰🇷 한국어](../ko/README.md) · [🇷🇺 Русский](../ru/README.md) · [🇩🇪 Deutsch](../de/README.md) · [🇫🇷 Français](../fr/README.md) · [🇮🇩 Bahasa Indonesia](../id/README.md) · [🇹🇷 Türkçe](../tr/README.md) · [🌍 帮助翻译](../../../CONTRIBUTING.md#translations)
 
-[快速开始](#-快速开始) · [为什么选择 UNETI AI](#-为什么选择-uneti) · [大脑](#-12-种大脑一套工具) · [功能](#-功能特性) · [安装](#-安装) · [文档](../../../docs/en/README.md) · [支持](#-支持-uneti-ai)
+[快速开始](#-快速开始) · [为什么选择 UNETI AI](#-为什么选择-uneti) · [大脑](#-12-种大脑一套工具) · [功能](#-功能特性) · [安装](#-安装) · [文档](../../../docs/en/README.md)
 
 <br>
 
@@ -497,16 +497,6 @@ uneti-ai/
 基于 **MIT License** 开源：可自由使用、修改和分发，只需保留版权声明。参见 [LICENSE](../../../LICENSE)。
 
 ---
-
-## ☕ 支持 UNETI AI
-
-UNETI AI 免费且开源，目前仍是一个人在写代码、支付测试服务器的费用。如果 UNETI AI 对你的工作或生活有帮助，一笔小小的捐助就能换来更多修复 bug 和开发新功能的时间。
-
-- 🌍 **PayPal**：[paypal.me/quy01](https://paypal.me/quy01)
-- 🏦 **MB Bank**（越南）：`6636966369`
-- 📱 **MoMo 钱包**（越南）：`0372752740`
-
-无法捐助？使用 UNETI AI、发送反馈或提交 pull request，同样是对它的支持。
 
 <div align="center">
 <br>

@@ -39,7 +39,7 @@ UNETI AI は **Claude、ChatGPT、Gemini、Grok** やあなたが選んだモデ
 
 [🇬🇧 English](../../../README.md) · [🇻🇳 Tiếng Việt](../vi/README.md) · [🇨🇳 简体中文](../zh/README.md) · [🇪🇸 Español](../es/README.md) · 🇯🇵 **日本語** · [🇮🇳 हिन्दी](../hi/README.md) · [🇧🇷 Português](../pt-BR/README.md) · [🇰🇷 한국어](../ko/README.md) · [🇷🇺 Русский](../ru/README.md) · [🇩🇪 Deutsch](../de/README.md) · [🇫🇷 Français](../fr/README.md) · [🇮🇩 Bahasa Indonesia](../id/README.md) · [🇹🇷 Türkçe](../tr/README.md) · [🌍 翻訳に協力する](../../../CONTRIBUTING.md#translations)
 
-[クイックスタート](#-クイックスタート) · [UNETI AI を選ぶ理由](#-uneti-を選ぶ理由) · [頭脳](#-12-の頭脳ひとつのツールキット) · [機能](#-機能) · [インストール](#-インストール) · [ドキュメント](../../../docs/en/README.md) · [支援](#-uneti-ai-を支援する)
+[クイックスタート](#-クイックスタート) · [UNETI AI を選ぶ理由](#-uneti-を選ぶ理由) · [頭脳](#-12-の頭脳ひとつのツールキット) · [機能](#-機能) · [インストール](#-インストール) · [ドキュメント](../../../docs/en/README.md)
 
 <br>
 
@@ -497,16 +497,6 @@ UNETI AI が役に立ったら、リポジトリに ⭐ を付けていただけ
 **MIT License** のオープンソースです。著作権表示を残すだけで、自由に使用、改変、再配布できます。[LICENSE](../../../LICENSE) を参照してください。
 
 ---
-
-## ☕ UNETI AI を支援する
-
-UNETI AI は無料のオープンソースですが、いまもコードを書き、テストサーバーの費用を払っているのは一人の開発者です。UNETI AI があなたの仕事や生活の役に立っているなら、少額の寄付がバグ修正や新機能のための時間につながります。
-
-- 🌍 **PayPal**：[paypal.me/quy01](https://paypal.me/quy01)
-- 🏦 **MB Bank**（ベトナム）：`6636966369`
-- 📱 **MoMo ウォレット**（ベトナム）：`0372752740`
-
-寄付が難しくても、UNETI AI を使うこと、フィードバックを送ること、プルリクエストを送ることも立派な支援です。
 
 <div align="center">
 <br>

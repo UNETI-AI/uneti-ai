@@ -68,9 +68,7 @@ RULES = tuple((re.compile(pattern), new) for pattern, new in (
 OLD_NAME = re.compile(rb"javis", re.IGNORECASE)
 
 I18N_TEXT = {
-    "vi": {"noti.kind_community": "Nhà trường", "star.rail": "Ủng hộ",
-           "star.support_body": f"{NAME} là phần mềm mã nguồn mở, miễn phí. Đóng góp là tự nguyện và không "
-                                "ảnh hưởng đến quyền sử dụng.",
+    "vi": {"noti.kind_community": "Nhà trường",
            # This copy signs in through the author's GitHub App, so GitHub's own pages show that app's name.
            "gh.signin_how": f"{NAME} dùng chung GitHub App của tác giả bản gốc (github.com/apps/javis-os), nên trang "
                             f"GitHub sẽ hiện tên của app đó, không phải {NAME}. Bấm nút, {NAME} hiện một mã ngắn. Mở "
@@ -79,9 +77,7 @@ I18N_TEXT = {
                             "xin các quyền: Contents, Pull requests, Workflows (đọc và ghi), Checks, Commit statuses, "
                             "Actions (chỉ đọc). Chạy được cả trên VPS không có trình duyệt. Muốn thu hồi thì vào GitHub, "
                             "Settings, Applications."},
-    "en": {"noti.kind_community": "University", "star.rail": "Support",
-           "star.support_body": f"{NAME} is free and open source. Contributions are voluntary and never "
-                                "affect your right to use it.",
+    "en": {"noti.kind_community": "University",
            "gh.signin_how": f"{NAME} shares the GitHub App of the original author (github.com/apps/javis-os), so GitHub's "
                             f"pages show that app's name, not {NAME}. Press the button and {NAME} shows a short code. Open "
                             "the GitHub page, paste the code and press Authorize; there is no token to make or copy. Then "
@@ -90,9 +86,6 @@ I18N_TEXT = {
                             "Checks, Commit statuses, Actions (read only). It works on a VPS with no browser too. To "
                             "revoke it, go to GitHub, Settings, Applications."},
 }
-
-# Keys upstream does not have, added to every language; only Vietnamese differs from English.
-I18N_NEW = {"star.support_go": ("Xem cách đóng góp", "See how to contribute")}
 
 # Screen text upstream left wrong or untranslated (found while writing the 0.645.1 handbook). Skipped quietly when a
 # key is gone, so a later upstream change never stops the weekly sync.
@@ -380,16 +373,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0stop-javis.ps1"
     ("packaging/windows/javis-setup.iss", "8F3C2A51-5D7E-4C0B-9E61-6A2D4B7C9E10", BRAND["app_guid"]),
     ("packaging/make_icons.py", "ACCENT = (253, 97, 0)", "ACCENT = (46, 81, 168)"),
     ("dashboard/star-nudge.js", "blogminhquy / <b>javis-os</b>", f"{BRAND['org']} / <b>{REPO.split('/')[1]}</b>"),
-    ("dashboard/star-nudge.js",
-     """'<button type="button" class="sn-go">' + ic("star") + " " + esc(t("star.go")) + "</button></div>";""",
-     """'<button type="button" class="sn-go">' + ic("star") + " " + esc(t("star.support_go")) + "</button></div>";"""),
-    ("dashboard/star-nudge.js", 'b.onclick = function () { moment("manual"); };',
-     f'b.onclick = function () {{ window.open("{SITE}", "_blank", "noopener"); }};'),
-    ("dashboard/star-nudge.js", 'b.title = t("star.go");', 'b.title = t("star.support_go");'),
-    ("dashboard/star-nudge.js", 'b.setAttribute("aria-label", t("star.go"));', 'b.setAttribute("aria-label", t("star.support_go"));'),
+    # No "support us" button in the rail and no such card on the Update page (owner, 07/12/2026).
+    ("dashboard/star-nudge.js", "  function batDau() {\n    ganNutGoc();\n", "  function batDau() {\n"),
+    ("dashboard/console.js", '        ${window.JavisStar ? window.JavisStar.theUngHo() : ""}\n', ""),
     ("dashboard/index.html", 'class="rail-brand-text">JAVIS <i>OS</i></span>', f'class="rail-brand-text">{NAME}</span>'),
-    ("dashboard/console.js", "if (_snGo) _snGo.onclick = () => window.JavisStar.open();",
-     f'if (_snGo) _snGo.onclick = () => window.open("{SITE}", "_blank", "noopener");'),
     ("dashboard/index.html",
      'href="https://javisos.com" target="_blank" rel="noopener">by Javis Foundation</a>',
      f'href="https://github.com/{REPO}" target="_blank" rel="noopener">by javis.vhthanh</a>'),
@@ -407,6 +394,43 @@ SOFT_PATCHES = (
     ("server/phien_am.py", '"javis": "gia vít", "jarvis": "gia vít"', '"uneti": "u nê ti", "jarvis": "gia vít"'),
     ("server/voice_brain.py", "tên bạn (Javis) thành 'David', 'Jarvis', 'Gia \"\n    \"vít';",
      f"tên bạn ({NAME}) thành 'u nê ti', 'Uni tea'\"\n    \";"),
+    ("tests/js/test_star_nudge_ui.js", r"/JavisStar\.theUngHo\(\)/.test(CON) && ", r"!/JavisStar\.theUngHo\(\)/.test(CON) && "),
+    # claude-agent-sdk 0.2.190 sends `--flag=value` as one argument, not two. Only these two tests read the old form; this
+    # is upstream's own fix (in by 0.704.1), and the patches find nothing to change once that version is the base.
+    ("tests/python/test_raw_system_prompt_file.py",
+     'check("command uses --system-prompt-file", "--system-prompt-file" in cmd)\n'
+     'check("command does not inline the prompt", big not in cmd)\n',
+     'def _value_of(flag):\n'
+     '    for i, a in enumerate(cmd):\n'
+     '        if a == flag and i + 1 < len(cmd):\n'
+     '            return cmd[i + 1]\n'
+     '        if str(a).startswith(flag + "="):\n'
+     '            return str(a)[len(flag) + 1:]\n'
+     '    return None\n\n\n'
+     'check("command uses --system-prompt-file", _value_of("--system-prompt-file") == path, _value_of("--system-prompt-file"))\n'
+     'check("command does not inline the prompt", not any(big in str(a) for a in cmd))\n'),
+    ("tests/python/test_improvement_query_dispatch.py",
+     '"prompt_hash": sha(prompt), "cwd": CWD, "tools": list(TOOLS)}\n\n\ndef replace_flag(',
+     '"prompt_hash": sha(prompt), "cwd": CWD, "tools": list(TOOLS)}\n\n\n'
+     'SDK116_VALUE_FLAGS = ("--system-prompt", "--tools", "--allowedTools", "--model", "--permission-prompt-tool",\n'
+     '                      "--permission-mode", "--settings", "--mcp-config", "--effort")\n\n\n'
+     'def sdk116_shape(argv):\n'
+     '    """The SDK\'s argv in the two-argument layout the validator reads (the native path runs only on SDK 0.2.116)."""\n'
+     '    shaped, values = [], iter(argv)\n'
+     '    for arg in values:\n'
+     '        flag, eq, value = arg.partition("=")\n'
+     '        if arg in SDK116_VALUE_FLAGS:\n'
+     '            shaped += [arg, next(values)]\n'
+     '        elif eq and flag in SDK116_VALUE_FLAGS:\n'
+     '            shaped += [flag, value]\n'
+     '        else:\n'
+     '            shaped.append(arg)\n'
+     '    return shaped\n\n\n'
+     'def replace_flag('),
+    ("tests/python/test_improvement_query_dispatch.py", "args = transport._build_command()",
+     "args = sdk116_shape(transport._build_command())"),
+    ("tests/python/test_improvement_query_dispatch.py", "argv = transport._build_command()",
+     "argv = sdk116_shape(transport._build_command())"),
     # The wizard's Claude hint: the current sign-in is a long-lived token (the text around it is set in I18N_SOFT).
     ("dashboard/app.js", '"<code>claude auth login --claudeai</code>"', '"<code>claude setup-token</code>"'),
     # The "no AI connected" strip is drawn once at load, often before the Vietnamese text has loaded, and then only
@@ -705,12 +729,14 @@ def set_i18n():
             encoded = json.dumps(value, ensure_ascii=False)
             text = pattern.sub(lambda m, e=encoded: m.group(1) + e, text, count=1)
         write(path, text)
-    for path in (ROOT / "dashboard" / "i18n").glob("*.json"):
-        text = read(path)
-        newline = "\r\n" if "\r\n" in text else "\n"
-        lines = "".join(f'  {json.dumps(key)}: {json.dumps(values[0 if path.stem == "vi" else 1], ensure_ascii=False)},{newline}'
-                        for key, values in I18N_NEW.items())
-        write(path, text.replace("{" + newline, "{" + newline + lines, 1))
+
+
+def drop_support_sections():
+    """The translated READMEs ask for money under this copy's name, into the original author's accounts."""
+    for path in (ROOT / "docs" / "i18n").glob("*/README.md"):
+        page = re.sub(r'## ☕ .*?(?=<div align="center">)', "", read(path), count=1, flags=re.S)  # up to the author credit
+        # The link to that section, last in the list at the top.
+        write(path, re.sub(r"(docs/en/README\.md\)) · \[[^\]]+\]\(#[^)]+\)", r"\1", page, count=1))
 
 
 def merged_notices(ours, upstream):
@@ -813,8 +839,10 @@ def main():
     rename_paths()
     set_i18n()
     apply_patches(AFTER_RENAME, strict=False)
+    drop_support_sections()
     repin_audited_sources()
-    (ROOT / ".github" / "CODEOWNERS").unlink(missing_ok=True)
+    for name in ("CODEOWNERS", "FUNDING.yml"):
+        (ROOT / ".github" / name).unlink(missing_ok=True)
     shutil.copytree(ROOT / "uneti" / "overlay", ROOT, dirs_exist_ok=True)
     write(ROOT / "ANNOUNCEMENTS.json", merged_notices(read(ROOT / "ANNOUNCEMENTS.json"), upstream_notices))
     follow_longer_name(before)

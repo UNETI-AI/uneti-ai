@@ -39,7 +39,7 @@ UNETI AI; **Claude, ChatGPT, Gemini, Grok** ve seçtiğiniz modelleri kendi maki
 
 [🇬🇧 English](../../../README.md) · [🇻🇳 Tiếng Việt](../vi/README.md) · [🇨🇳 简体中文](../zh/README.md) · [🇪🇸 Español](../es/README.md) · [🇯🇵 日本語](../ja/README.md) · [🇮🇳 हिन्दी](../hi/README.md) · [🇧🇷 Português](../pt-BR/README.md) · [🇰🇷 한국어](../ko/README.md) · [🇷🇺 Русский](../ru/README.md) · [🇩🇪 Deutsch](../de/README.md) · [🇫🇷 Français](../fr/README.md) · [🇮🇩 Bahasa Indonesia](../id/README.md) · 🇹🇷 **Türkçe** · [🌍 Çeviriye yardım edin](../../../CONTRIBUTING.md#translations)
 
-[Web Sitesi](https://uneti-ai.github.io/uneti-ai/) · [Hızlı Başlangıç](#-hızlı-başlangıç) · [Neden UNETI AI?](#-neden-uneti) · [Beyinler](#-15-beyin-tek-araç-kutusu) · [Özellikler](#-özellikler) · [Kurulum](#-kurulum) · [Belgeler](../../../docs/en/README.md) · [Destek](#-uneti-aiu-destekleyin)
+[Web Sitesi](https://uneti-ai.github.io/uneti-ai/) · [Hızlı Başlangıç](#-hızlı-başlangıç) · [Neden UNETI AI?](#-neden-uneti) · [Beyinler](#-15-beyin-tek-araç-kutusu) · [Özellikler](#-özellikler) · [Kurulum](#-kurulum) · [Belgeler](../../../docs/en/README.md)
 
 <br>
 
@@ -512,16 +512,6 @@ UNETI AI işinize yarıyorsa depoya verilen bir ⭐ başkalarının da onu bulma
 ---
 
 <div align="center">
-
-## ☕ UNETI AI'u Destekleyin
-
-UNETI AI ücretsiz ve açık kaynaklıdır ve kodu yazan ile test sunucularının ücretini ödeyen hâlâ tek bir kişidir. UNETI AI işinize veya hayatınıza yardımcı oluyorsa, küçük bir bağış hata düzeltmeleri ve yeni özellikler için daha fazla zaman kazandırır.
-
-- 🌍 **PayPal**: [paypal.me/quy01](https://paypal.me/quy01)
-- 🏦 **MB Bank** (Vietnam): `6636966369`
-- 📱 **MoMo wallet** (Vietnam): `0372752740`
-
-Bağış yapamıyor musunuz? UNETI AI'i kullanmak, geri bildirim göndermek veya bir pull request açmak da destek sayılır.
 
 <div align="center">
 <br>

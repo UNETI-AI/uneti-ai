@@ -1,5 +1,4 @@
 {
-  "star.support_go": "Xem cách đóng góp",
   "bpick.title": "Chọn bộ não",
   "bpick.reorder_title": "Sắp xếp bộ não",
   "bpick.reorder": "Sắp xếp",
@@ -6981,9 +6980,9 @@
   "star.reopen": "Mở lại GitHub",
   "star.thanks_title": "Cảm ơn bạn rất nhiều!",
   "star.thanks_body": "Ngôi sao của bạn vừa giúp UNETI AI đến gần hơn với nhiều người. UNETI AI sẽ cố gắng thật nhiều để xứng đáng với nó.",
-  "star.rail": "Ủng hộ",
+  "star.rail": "Tặng sao",
   "star.support_title": "Ủng hộ UNETI AI",
-  "star.support_body": "UNETI AI là phần mềm mã nguồn mở, miễn phí. Đóng góp là tự nguyện và không ảnh hưởng đến quyền sử dụng.",
+  "star.support_body": "Thích UNETI AI? Tặng UNETI AI 1 ngôi sao trên GitHub để thêm nhiều người tìm thấy UNETI AI.",
   "improve.procedure_title": "Quy trình cho trợ lý",
   "improve.procedure_hint": "Thêm một đoạn cách làm (lập kế hoạch, kiểm nguồn, kiểm kết quả, cách bàn giao) vào lời nhắc của một trợ lý, chỉ ở những nơi bạn tick. File trợ lý, bộ nhớ, luật bạn dặn, model và quyền không bị sửa. UNETI AI từ chối đoạn có dòng đặt model, quyền, skill, có dấu hiệu UNETI_ hay bảo bỏ qua luật của bạn. Cuộc chat riêng đang dở giữ nguyên cách cũ, cuộc chat mới mới dùng quy trình này. Bạn sửa luật hay file trợ lý thì quy trình tạm ngừng tới khi bạn áp dụng lại.",
   "improve.procedure_text": "Đoạn quy trình (20 tới 2000 ký tự)",
