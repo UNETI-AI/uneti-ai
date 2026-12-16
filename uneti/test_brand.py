@@ -31,6 +31,18 @@ class Branding(unittest.TestCase):
         self.assertIn(f'OFFICIAL_IMAGE = "ghcr.io/{REPO}"', text("server/deploy_info.py"))
         self.assertIn(f'"https://github.com/{REPO}.git"', text("packaging/windows/bootstrap.ps1"))
 
+    def test_docker_installs_are_not_told_to_leave_github(self):
+        code = ("import os, sys; sys.path.insert(0, 'server'); import deploy_info as d; d.deploy_mode = lambda: 'docker'; "
+                "os.environ['UNETI_IMAGE_SOURCE'] = d.OFFICIAL_IMAGE; print(d.image_source(), d.pulls_from_github())")
+        run = subprocess.run([sys.executable, "-B", "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
+        self.assertEqual(run.stdout.split(), [f"ghcr.io/{REPO}", "False"])
+
+    def test_muse_guide_offers_no_download(self):
+        for rel in ("docs/37-muse.md", "docs/en/37-muse.md"):
+            guide = text(rel)
+            self.assertNotIn("/dl/muse", guide)
+            self.assertNotIn("muse-gateway:latest", guide)
+
     def test_every_address_is_on_github(self):
         # Upstream moved to git.javisos.com in 0.685.0; this copy stays on GitHub (owner, 02/12/2026).
         left = []
@@ -100,6 +112,16 @@ class Branding(unittest.TestCase):
         self.assertIn(f'OPENING = "Bạn là {NAME}, trợ lý cá nhân,"', persona)
         self.assertIn(f"Bạn là {NAME}, trợ lý cá nhân,", text("server/voice_brain.py"))
 
+    def test_name_after_a_line_break_is_the_one_people_read(self):
+        for rel in ("system/mcp-catalog.json", "system/mcp-catalog.en.json", "dashboard/i18n/vi.json", "dashboard/i18n/en.json"):
+            self.assertNotRegex(text(rel), r"\\nUneti\b", rel)
+
+    def test_setup_page_names_the_line_the_server_prints(self):
+        label = 'LOG_LABEL = "UNETI ACTIVATION CODE"'
+        self.assertIn(label, text("server/admin_setup.py"))
+        for lang in ("vi", "en"):
+            self.assertIn("UNETI ACTIVATION CODE", json.loads(text(f"dashboard/i18n/{lang}.json"))["setup.way_logs_how"])
+
     def test_interface_text_is_valid_and_renamed(self):
         for path in (ROOT / "dashboard" / "i18n").glob("*.json"):
             json.loads(path.read_text(encoding="utf-8"))
@@ -129,7 +151,9 @@ class Branding(unittest.TestCase):
         self.assertNotIn(f'"{NAME}" GitHub App', text("server/github_oauth.py"))
 
     def test_nothing_asks_for_money(self):
-        self.assertNotIn("theUngHo()", text("dashboard/console.js"))
+        for path in (ROOT / "dashboard").glob("*.js"):
+            if path.name != "star-nudge.js":
+                self.assertNotIn("theUngHo()", path.read_text(encoding="utf-8"), path.name)
         self.assertNotIn("ganNutGoc();", text("dashboard/star-nudge.js"))
         self.assertFalse((ROOT / ".github" / "FUNDING.yml").exists())
         readmes = [ROOT / "README.md", *(ROOT / "docs" / "i18n").glob("*/README.md")]

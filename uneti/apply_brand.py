@@ -58,6 +58,9 @@ RULES = tuple((re.compile(pattern), new) for pattern, new in (
     (rb"""(join\([^)\n]*, *)(["'])Javis\2""", rb"\1\2" + FOLDER + rb"\2"),
     (rb"(?<![\w.-])Javis(?=/|\\\\|\\(?:agents|workflows|loops|plugins|scripts|learned)\b)", FOLDER),
     (rb"(?<=[/\\])Javis(?![\w -])", FOLDER),
+    # The same two right after a written "\\n", whose n would otherwise read as part of the word.
+    (rb"(?<=\\n)Javis(?=/)", FOLDER),
+    (rb"(?<=\\n)Javis(?![\w\-])(?!\.[A-Za-z_])", NAME.encode()),
     # The word people read. Followed by a dot and a letter it is a host name or a property, not a word.
     (rb"(?<![\w.\-])Javis(?![\w\-])(?!\.[A-Za-z_])", NAME.encode()),
     # Everything left is part of an identifier or a file name.
@@ -375,7 +378,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0stop-javis.ps1"
     ("dashboard/star-nudge.js", "blogminhquy / <b>javis-os</b>", f"{BRAND['org']} / <b>{REPO.split('/')[1]}</b>"),
     # No "support us" button in the rail and no such card on the Update page (owner, 07/12/2026).
     ("dashboard/star-nudge.js", "  function batDau() {\n    ganNutGoc();\n", "  function batDau() {\n"),
-    ("dashboard/console.js", '        ${window.JavisStar ? window.JavisStar.theUngHo() : ""}\n', ""),
+    ("dashboard/console-settings.js", '        ${window.JavisStar ? window.JavisStar.theUngHo() : ""}\n', ""),
+    # Upstream asks Docker installs to move off ghcr.io. ghcr.io is this copy's official home, so there is nothing to move.
+    ("server/deploy_info.py", 'return deploy_mode() == "docker" and image_source().startswith("ghcr.io/")',
+     'return deploy_mode() == "docker" and image_source().startswith("ghcr.io/") and image_source() != OFFICIAL_IMAGE'),
     ("dashboard/index.html", 'class="rail-brand-text">JAVIS <i>OS</i></span>', f'class="rail-brand-text">{NAME}</span>'),
     ("dashboard/index.html",
      'href="https://javisos.com" target="_blank" rel="noopener">by Javis Foundation</a>',
@@ -395,49 +401,6 @@ SOFT_PATCHES = (
     ("server/voice_brain.py", "tên bạn (Javis) thành 'David', 'Jarvis', 'Gia \"\n    \"vít';",
      f"tên bạn ({NAME}) thành 'u nê ti', 'Uni tea'\"\n    \";"),
     ("tests/js/test_star_nudge_ui.js", r"/JavisStar\.theUngHo\(\)/.test(CON) && ", r"!/JavisStar\.theUngHo\(\)/.test(CON) && "),
-    # claude-agent-sdk 0.2.190 sends `--flag=value` as one argument, not two. Only these two tests read the old form; this
-    # is upstream's own fix (in by 0.704.1), and the patches find nothing to change once that version is the base.
-    ("tests/python/test_raw_system_prompt_file.py",
-     'check("command uses --system-prompt-file", "--system-prompt-file" in cmd)\n'
-     'check("command does not inline the prompt", big not in cmd)\n',
-     'def _value_of(flag):\n'
-     '    for i, a in enumerate(cmd):\n'
-     '        if a == flag and i + 1 < len(cmd):\n'
-     '            return cmd[i + 1]\n'
-     '        if str(a).startswith(flag + "="):\n'
-     '            return str(a)[len(flag) + 1:]\n'
-     '    return None\n\n\n'
-     'check("command uses --system-prompt-file", _value_of("--system-prompt-file") == path, _value_of("--system-prompt-file"))\n'
-     'check("command does not inline the prompt", not any(big in str(a) for a in cmd))\n'),
-    ("tests/python/test_improvement_query_dispatch.py",
-     '"prompt_hash": sha(prompt), "cwd": CWD, "tools": list(TOOLS)}\n\n\ndef replace_flag(',
-     '"prompt_hash": sha(prompt), "cwd": CWD, "tools": list(TOOLS)}\n\n\n'
-     'SDK116_VALUE_FLAGS = ("--system-prompt", "--tools", "--allowedTools", "--model", "--permission-prompt-tool",\n'
-     '                      "--permission-mode", "--settings", "--mcp-config", "--effort")\n\n\n'
-     'def sdk116_shape(argv):\n'
-     '    """The SDK\'s argv in the two-argument layout the validator reads (the native path runs only on SDK 0.2.116)."""\n'
-     '    shaped, values = [], iter(argv)\n'
-     '    for arg in values:\n'
-     '        flag, eq, value = arg.partition("=")\n'
-     '        if arg in SDK116_VALUE_FLAGS:\n'
-     '            shaped += [arg, next(values)]\n'
-     '        elif eq and flag in SDK116_VALUE_FLAGS:\n'
-     '            shaped += [flag, value]\n'
-     '        else:\n'
-     '            shaped.append(arg)\n'
-     '    return shaped\n\n\n'
-     'def replace_flag('),
-    ("tests/python/test_improvement_query_dispatch.py", "args = transport._build_command()",
-     "args = sdk116_shape(transport._build_command())"),
-    ("tests/python/test_improvement_query_dispatch.py", "argv = transport._build_command()",
-     "argv = sdk116_shape(transport._build_command())"),
-    # The wizard's Claude hint: the current sign-in is a long-lived token (the text around it is set in I18N_SOFT).
-    ("dashboard/app.js", '"<code>claude auth login --claudeai</code>"', '"<code>claude setup-token</code>"'),
-    # The "no AI connected" strip is drawn once at load, often before the Vietnamese text has loaded, and then only
-    # every 90 seconds, so a new user first sees the raw key cs.eng_nomodel. Draw it again once the text is in.
-    ("dashboard/console.js", "    refreshEngineBanner();\n    setInterval(refreshEngineBanner, 90000);",
-     "    refreshEngineBanner();\n    setTimeout(refreshEngineBanner, 2500);\n    setTimeout(refreshEngineBanner, 8000);\n"
-     "    setInterval(refreshEngineBanner, 90000);"),
     # This test compares the database files byte for byte around a cold read. The fixture leaves SQLite connections
     # open; when the garbage collector closes the last one mid-test it checkpoints the WAL and the test fails although
     # the reader wrote nothing. Seen 02/12/2026 once cryptography 51 moved the GC timing on CI (main 6aba8f6 red with
@@ -548,9 +511,6 @@ STORE_TEXT = (
     "def _lam_sach(m: dict) -> dict:"
 )
 AFTER_RENAME = (
-    # The comment in this test says the name, which the rename writes as the two-word name; behind "\n" the rule for
-    # identifiers wrote the other spelling.
-    ("tests/python/test_hoi_thoai_tra_loi_giup.py", '"\\nUneti" in ENGINE[0][0]', f'"\\n{NAME}" in ENGINE[0][0]'),
     ("dashboard/packs.js", '  const esc = (s) => (s || "").toString()',
      '  const shownId = (id) => String(id || "").replace(/^javis\\./, "uneti.");\n  const esc = (s) => (s || "").toString()'),
     ("dashboard/packs.js", "'<code>' + esc(d.id) + '</code>'", "'<code>' + esc(shownId(d.id)) + '</code>'"),
@@ -630,7 +590,7 @@ GIT_HOME = tuple((re.compile(pattern), new) for pattern, new in (
     (rb"https://git\.javisos\.com/(javis-[\w-]+)/raw\b", b"https://raw.githubusercontent.com/" + GH + rb"/\1/main"),
     (rb"https://git\.javisos\.com/(javis-[\w-]+)/blob/(?!main\b)", b"https://github.com/" + GH + rb"/\1/blob/main/"),
     (rb"(?:https://)?git\.javisos\.com/dl/desktop/", b"https://github.com/" + GH + b"/javis-os/releases/download/desktop/"),
-    (rb"(?:https://)?git\.javisos\.com/dl/", b"https://github.com/" + GH + b"/javis-os/releases/download/"),
+    (rb"(?:https://)?git\.javisos\.com/dl/(?!muse)", b"https://github.com/" + GH + b"/javis-os/releases/download/"),
     (rb"https://git\.javisos\.com/v2/", b"https://ghcr.io/v2/" + GH + b"/"),
     (rb"(?:https://)?git\.javisos\.com/(javis-os\.git|javis-store|javis-zalo)", b"https://github.com/" + GH + rb"/\1"),
     (rb"https://git\.javisos\.com/(javis-[\w-]+)", b"https://github.com/" + GH + rb"/\1"),
@@ -651,6 +611,43 @@ SOURCE_ADDRESS_SAME = (
      f'f"https://github.com/{GH.decode()}/{{m.group(1)}}/archive/{{m.group(2)}}.tar.gz"'),
     ("/(javis-[a-z0-9-]+)/tar", "/(javis-zalo|javis-store)/tar"),
 )
+
+
+# Muse Gateway, a separate program the author hosts on git.javisos.com only, with no GitHub address. The guide keeps how
+# to connect a gateway a person already runs, and says this copy offers no download.
+MUSE_GUIDES = (
+    ("docs/37-muse.md", "### Cài Muse Gateway\n", "### Javis tìm gateway ở đâu\n",
+     "Muse Gateway là chương trình riêng, không đi kèm Javis, và bản này không cung cấp chỗ tải. Phần dưới dành cho người "
+     "đã có sẵn gateway; chưa có thì dùng Đường 1. Gateway chạy trong Docker cạnh Javis có địa chỉ `http://muse:8080`.\n\n"),
+    ("docs/en/37-muse.md", "### Install Muse Gateway\n", "### Where Javis looks for the gateway\n",
+     "Muse Gateway is a separate program that does not come with Javis, and this copy offers no download for it. The rest "
+     "is for people who already run one; otherwise use Way 1. A gateway in Docker next to Javis is at `http://muse:8080`.\n\n"),
+)
+MUSE_TEST = (
+    ("installs the gateway from git.javisos.com", "offers no gateway download"),
+    ('''"irm https://git.javisos.com/dl/muse/latest/install.ps1 | iex" in doc
+          and "curl -fsSL https://git.javisos.com/dl/muse/latest/install.sh | sh" in doc)''',
+     '"/dl/muse" not in doc and "install.sh" not in doc and "install.ps1" not in doc)'),
+    ('"image: git.javisos.com/muse-gateway:latest" in doc', '"muse-gateway:latest" not in doc'),
+)
+
+
+def drop_muse_download():
+    for rel, start, end, text in MUSE_GUIDES:
+        path = ROOT / rel
+        if path.exists():
+            guide = read(path)
+            if "git.javisos.com" not in guide:
+                continue
+            if guide.count(start) != 1 or guide.count(end) != 1:
+                raise SystemExit(f"Hướng dẫn Muse {rel} đã đổi cấu trúc, cần sửa apply_brand.py")
+            write(path, guide[:guide.index(start)] + start + "\n" + text + guide[guide.index(end):])
+    path = ROOT / "tests" / "python" / "test_muse_guide.py"
+    if path.exists():
+        test = read(path)
+        for old, new in MUSE_TEST:
+            test = test.replace(old, new)
+        write(path, test)
 
 
 def back_to_github():
@@ -696,7 +693,8 @@ def rename_contents():
             if not OLD_NAME.search(data):
                 continue
             if folder.name == "i18n" or name == "index.html":
-                data = re.sub(rb"\bJAVIS(?: OS)?\b", NAME.encode(), data)
+                # Not the activation code line: the page tells people to look for exactly what the server prints.
+                data = re.sub(rb"\bJAVIS(?: OS)?\b(?! ACTIVATION CODE)", NAME.encode(), data)
             path.write_bytes(rebrand(data))
 
 
@@ -821,9 +819,19 @@ def follow_longer_name(before):
     # The core role block names the assistant many times; three more letters each time.
     widen("tests/python/test_uneti_core.py", r"(prompt_block\(\)\) < )(\d+)", 100)
     widen("tests/python/test_core_prompt_english.py", r"(prompt_block\(\)\) < )(\d+)", 100)
+    # The same name, in the JS every page loads first.
+    widen("tests/js/test_startup_bundle_single_page.js", r"^(const CEILING = )(\d+)(?= \* 1024)", 8)
     if before["claude_reviewed"]:
         path = ROOT / "server" / "background_prompt.py"
         write(path, REVIEWED_PIN.sub(rf"\g<1>{hashlib.sha256(data).hexdigest()}\g<3>", read(path)))
+
+
+def sort_route_access():
+    """Upstream keeps this table sorted, and the rename moves the routes that carry the name."""
+    path = ROOT / "server" / "route_access.json"
+    if path.exists():
+        rows = sorted(json.loads(read(path)).items())
+        write(path, "{\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}" for k, v in rows) + "\n}\n")
 
 
 def main():
@@ -831,6 +839,7 @@ def main():
         raise SystemExit("Cây mã này đã mang thương hiệu UNETI AI, không áp dụng lần hai.")
     upstream_notices = read(ROOT / "ANNOUNCEMENTS.json")
     before = before_rename()
+    drop_muse_download()
     back_to_github()
     repoint_to_our_repo()
     apply_patches(PATCHES, strict=True)
@@ -841,6 +850,7 @@ def main():
     apply_patches(AFTER_RENAME, strict=False)
     drop_support_sections()
     repin_audited_sources()
+    sort_route_access()
     for name in ("CODEOWNERS", "FUNDING.yml"):
         (ROOT / ".github" / name).unlink(missing_ok=True)
     shutil.copytree(ROOT / "uneti" / "overlay", ROOT, dirs_exist_ok=True)

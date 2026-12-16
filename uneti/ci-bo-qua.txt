@@ -24,3 +24,9 @@ tests/python/test_review_pr.py
 # tools/image/publish.py). UNETI AI chỉ dùng GitHub: ảnh dựng bằng docker-publish.yml lên ghcr.io, nên không có quy
 # trình đó; bài kiểm tra chỉ kiểm công cụ phát hành của bản gốc, không kiểm ứng dụng.
 tests/python/test_publish_image.py
+# Cùng lý do: quy trình chép kho của bản gốc sang Cloudflare (mirror-r2.yml).
+tests/python/test_mirror_r2.py
+
+# Lời nhắc của bản gốc: đổi nguồn ảnh Docker từ ghcr.io sang kho riêng. UNETI AI lấy ảnh từ ghcr.io, nên lời nhắc
+# được tắt (test_brand.py kiểm việc này).
+tests/python/test_ghcr_move.py
