@@ -158,7 +158,7 @@ check("uneti_task: mô tả không nhắc uneti_goal hay ranh giới Resonance",
       "uneti_goal" not in desc_off.get("uneti_task", "") and "hết trách nhiệm" not in desc_off.get("uneti_task", ""))
 check("brain tắt: engine không nhận uneti_goal", "uneti_goal" not in desc_off)
 check("uneti_goal (brain bật): nhắc sửa theo phản hồi và chỉ việc một lần sang uneti_task",
-      "sửa theo phản hồi" in desc_on.get("uneti_goal", "") and "uneti_task" in desc_on.get("uneti_goal", ""))
+      "fix from feedback" in desc_on.get("uneti_goal", "") and "uneti_task" in desc_on.get("uneti_goal", ""))
 
 # 6. Nguồn tin người dùng: tool đọc đúng lượt đang chạy của brain
 k = luot_dang_chay.bat_dau("web:sess-tp", ON, msg_id=11, user_text="lời thật của người dùng")

@@ -56,12 +56,20 @@ def expected(prompt=PROMPT, effort="medium"):
             "prompt_hash": sha(prompt), "cwd": CWD, "tools": list(TOOLS)}
 
 
+# The options the SDK116 grammar reads as an option token followed by a value token.
 SDK116_VALUE_FLAGS = ("--system-prompt", "--tools", "--allowedTools", "--model", "--permission-prompt-tool",
                       "--permission-mode", "--settings", "--mcp-config", "--effort")
 
 
 def sdk116_shape(argv):
-    """The SDK's argv in the two-argument layout the validator reads (the native path runs only on SDK 0.2.116)."""
+    """The SDK's argv in the SDK116 layout the validator reads.
+
+    The native path runs only on SDK 0.2.116 and refuses any other version (native_sdk_version_drift), but the
+    installed SDK floats on 0.2.x. From 0.2.190 an option and its value go out as one `--flag=value` argument
+    instead of two. Splitting that back is the identity on SDK116's own argv, so these tests keep checking that
+    the profile's options say the right prompt, tools, model, effort, settings and MCP config on either SDK.
+    `--setting-sources=` stays as it is: it is a single argument in SDK116 too.
+    """
     shaped, values = [], iter(argv)
     for arg in values:
         flag, eq, value = arg.partition("=")

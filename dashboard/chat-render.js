@@ -57,6 +57,8 @@
   // icons.js đã nạp trước (index.html bảo đảm thứ tự, có test canh) nên lấy
   // được hàm thật.
   var ic = (typeof window !== "undefined" && window.ic) ? window.ic : function () { return ""; };
+  // The flame of a ticked habit, the same drawing as the Tasks page (tasks.js FLAME).
+  var MT_FLAME = '<svg class="jv-mt-flame" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 3.4 5.5 6 5.5 11.2A5.6 5.6 0 0 1 12 19.5a5.6 5.6 0 0 1-5.5-5.8c0-2.6 1.4-4.2 2.6-5.4.2 1.8 1 2.9 2.2 3.4C11 9 11 5.6 12 2.5z"/></svg>';
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -179,18 +181,14 @@
   function currentBrainMatches(name) {
     return String(currentBrainBase() || "").toLowerCase() === String(name || "").toLowerCase();
   }
-  // Link file noi bo co the do server tao dung (/files/raw), do AI ghi sai theo duong dan dia
-  // (/brains/<ten brain>/<file>), hoac la URL day du cung origin. Chuan hoa ve {brain,path};
-  // link /brains chi doi khi dung CHINH brain dang chat, tranh mo nham file trung ten o brain khac.
+  // An in-app file link (/files/raw, /brains/<brain>/<file>, a same-origin URL) -> {brain, path}. /brains only for the
+  // chat's own brain, so a same-named file in another brain is never opened.
   function appFileRef(href) {
     href = String(href == null ? "" : href).trim();
     var fu = fileUriPath(href);
     if (fu != null) {
-      // Duong dan dia day du tren MAY CHU (Docker: /brains/<brain>/..., cai tay: /home/x/brains/
-      // <brain>/..., Windows: C:/.../<brain>/...). Tim ten brain dang chat trong duong dan roi
-      // lay phan sau no; khong thay ten brain nao khac thi coi ca chuoi la duong tuong doi
-      // (model hay viet file:///wiki/x.md) - sai thi server 404 va khung "khong thay file" da
-      // co goi y ten gan dung, van hon mot cai link cam.
+      // Full server path (/brains/<brain>/..., /home/x/brains/<brain>/..., C:/.../<brain>/...): keep what follows the
+      // chat's brain name. No brain name: the whole string is brain-relative (file:///wiki/x.md).
       var base = currentBrainBase();
       var idx = base ? fu.toLowerCase().indexOf("/" + base.toLowerCase() + "/") : -1;
       if (idx >= 0) {
@@ -257,9 +255,17 @@
     }
     return { local: p };
   }
-  // Such a link is drawn ONLY where a click can work: a browser on the machine that runs UNETI AI. On a VPS, through a
-  // tunnel or a domain, or with UNETI AI in Docker, the path stays the text it always was (and can still be copied
-  // whole), instead of a link that could only answer "not on this computer".
+  // UNETI AI's own code in Docker (/app/server/engine.py:3126) is not in the Brain: code with a note, not a link (issue 2217).
+  function appCodePath(s) {
+    var p = fileUriPath(s);
+    if (p == null) p = String(s == null ? "" : s).trim();
+    return /^\/app\/\S+$/.test(p) ? p : "";
+  }
+  function appCodeHtml(p, inner) {
+    return '<code class="jv-appcode" title="' + esc(tw("crender.app_code") + "\n" + p) + '">' + inner + "</code>";
+  }
+  // Such a link is drawn ONLY where a click can work: a browser on the machine that runs UNETI AI. On a VPS, a tunnel or
+  // a domain, or in Docker, the path stays text (copied whole), not a link that could only say "not on this computer".
   //   - Not at a loopback address: never, and the server is not even asked.
   //   - At a loopback address: yes, until the server says otherwise (GET /files/open-local: Docker, or a Linux box
   //     with no desktop). It is asked once per page, the first time such a path is drawn. A "no" is remembered for
@@ -318,15 +324,10 @@
     return 'href="' + esc(href) + '" data-local-path="' + esc(p) + '" class="jv-flocal' +
       (extraCls ? " " + extraCls : "") + '" title="' + esc(tw("crender.open_local") + "\n" + p) + '"';
   }
-  // File thanh pham/media trong brain: click o chat la TAI VE. Note .md va file nguon text
-  // van mo editor; URL http(s) duoc xu ly rieng va luon mo tab moi.
-  //
-  // .html KHONG con nam trong danh sach nay (0.24.5). No la file NGUON, va bat mot cu bam
-  // phai roi file xuong may la duong vong dai nhat: muon xem thi phai mo bang app khac,
-  // muon sua mot chu thi phai sua ngoai roi tai len lai. Trinh sua da co san ca hai nut
-  // "Mo tab moi" va "Tai ve", nen mo trinh sua la duong ngan hon cho CA hai y dinh.
+  // Finished files and media in the brain download on a click in chat; .md and text sources open the editor, http(s)
+  // URLs a new tab. Not .html (0.24.5): a source file, and the editor has both Open in new tab and Download.
   var DOWNLOAD_EXT_RE = /\.(?:svg|png|jpe?g|gif|webp|bmp|ico|mp4|webm|mov|avi|mkv|m4v|mp3|wav|m4a|ogg|flac|pdf|docx?|xlsx?|pptx?|zip|rar|7z|tar|gz)$/i;
-  var AUDIO_EXT_RE = /\.(?:mp3|wav|m4a|ogg|oga|opus)$/i;
+  var AUDIO_EXT_RE = /\.(?:mp3|wav|m4a|ogg|oga|opus)$/i, VIDEO_EXT_RE = /\.(?:mp4|webm|mov|m4v)$/i;
   function isDownloadFile(rawpath) {
     var clean = String(rawpath || "").split(/[?#]/)[0].replace(/\/+$/, "");
     return DOWNLOAD_EXT_RE.test(clean);
@@ -896,13 +897,14 @@
     raw = raw.replace(/```([^\n]*)\n([\s\S]*)$/, function (_m, info, code) {
       return "\n" + put(renderFence(info, code, true)) + "\n";
     });
-    // 2) inline code (truoc bang/anh/link va truoc nhan manh). Code chua duong dan file vault
-    //    (vd `UNETI/loops/x.md`) -> boc link bam mo khung doc/sua luon.
+    // 2) inline code, before tables/images/links/emphasis. A vault path (`UNETI/loops/x.md`) becomes a link to open it.
     raw = raw.replace(/`([^`\n]+)`/g, function (_m, c) {
       var code = "<code>" + esc(c) + "</code>";
-      // Full path outside the brain: show just the name, the whole path sits in the tooltip.
+      var ap = appCodePath(c);
+      if (ap) return put(appCodeHtml(ap, esc(c)));
+      // Full path outside the brain: a link shows the name, the path in the tooltip; where it cannot open, plain code.
       var lt = codeLocalTarget(c);
-      if (lt && lt.local && canOpenLocal()) return put("<a " + localLinkAttrs(lt.local, "jv-fcode") + "><code>" + esc(localName(lt.local)) + "</code></a>");
+      if (lt && lt.local) return put(canOpenLocal() ? "<a " + localLinkAttrs(lt.local, "jv-fcode") + "><code>" + esc(localName(lt.local)) + "</code></a>" : code);
       if (lt && lt.vault) return put("<a " + vaultLink(lt.vault, "jv-fcode") + ">" + code + "</a>");
       var p = codeFilePath(c);
       if (p) return put("<a " + vaultLink(p, "jv-fcode") + ">" + code + "</a>");
@@ -940,47 +942,63 @@
     // Chu cua link co the boc dam/nghieng: AI hay viet [**Tai file**](...). Link da cat vao
     // placeholder nen buoc dam/nghieng sau nay khong cham toi, va nguoi doc thay nguyen "**" (video
     // iPad 05/11/2026). Chi dam va nghieng, sau khi da escape.
+    function mineCard(k, id, day, brain, t) {
+      var task = "m:" + id, name = chuLink(t);
+      var box = k === "a" ? '<span class="jv-mt-ic">' + ic("calendar") + "</span>"
+        : '<button type="button" class="jv-mt-ck" role="checkbox" aria-checked="false" title="' + esc(tw("crender.mine_check")) + '" aria-label="'
+          + esc(tw("crender.mine_check")) + '"><i class="jv-mt-ring"></i>' + (k === "h" ? MT_FLAME : ic("check")) + "</button>";
+      return '<span class="jv-mt k-' + k + '" data-id="' + esc(id) + '" data-date="' + day + '" data-brain="' + esc(brain) + '">' + box
+        + '<a class="jv-task jv-mt-ti" href="#task=' + esc(task) + '" data-task="' + esc(task) + '">' + name + "</a>"
+        + '<a class="jv-task jv-mt-open" href="#task=' + esc(task) + '" data-task="' + esc(task) + '" title="' + esc(tw("crender.mine_open"))
+        + '" aria-label="' + esc(tw("crender.mine_open")) + '">' + ic("external-link") + "</a></span>";
+    }
     function chuLink(t) {
       return esc(t).replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+?)__/g, "<strong>$1</strong>")
         .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, "$1<em>$2</em>");
     }
-    // 4) link []() : URL ngoai -> tab moi; file/thu muc vault -> mo dung vi tri trong Tep tin; con lai giu cu
+    // 4) link [](): outside URL -> new tab; vault file/folder -> opens in the app
     raw = raw.replace(/\[([^\]]+)\]\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g, function (_m, t, href) {
       href = href.replace(/\s+(["']).*\1\s*$/, "").trim();
       if (/^<.*>$/.test(href)) href = href.slice(1, -1).trim();   // [x](</path with spaces/a.html>)
+      // Chat only: the note editor must save the link back as written.
+      var ap = !_choTrinhSua && appCodePath(href);
+      if (ap) return put((t === ap ? "" : chuLink(t) + " ") + appCodeHtml(ap, esc(ap)));
       var lt = localTarget(href);
       if (lt && lt.local && canOpenLocal()) return put('<a ' + localLinkAttrs(lt.local) + ">" + chuLink(t) + "</a>");
+      if (lt && lt.local && !_choTrinhSua) return put(chuLink(t) + " <code>" + esc(lt.local) + "</code>");
       if (lt && lt.vault) return put('<a ' + vaultLink(lt.vault) + ">" + chuLink(t) + "</a>");
       var appRef = appFileRef(href);
       if (appRef) return put('<a ' + vaultLink(appRef.path, "", appRef.brain) + ">" + chuLink(t) + "</a>");
-      // file:// tro sang brain khac / khong suy ra duoc: van la link vault de cu bam ra khung
-      // "khong thay file" (co goi y ten gan dung), thay vi mo tab moi 404 hay khong lam gi ca.
+      // file:// to another brain or unresolved: still a vault link, so a click shows "not found" with near names.
       var fu = fileUriPath(href);
       if (fu != null) return put('<a ' + vaultLink(fu.replace(/^\/+/, "")) + ">" + chuLink(t) + "</a>");
-      // Link tro toi mot cong su: "#cs=<agent|workflow>:<slug>[:<ma phien>]". Server dat link
-      // nay khi mot quy trinh / tro ly chay xong tu khung Tro chuyen, de nguoi doc nhay thang
-      // toi dung cuoc hoi thoai da lam viec do. KHONG phai URL ngoai, khong mo tab moi.
+      // "#cs=<agent|workflow>:<slug>[:<session>]": the server links the partner chat that did the work. Not a new tab.
       if (/^#cs=/.test(href)) {
         var spec = href.slice(4);
-        // decodeURIComponent nem loi voi mot dau % le loi - va nem o day la HONG CA TIN NHAN,
-        // vi chuoi thay the nay dang chay giua .replace(). Giai ma duoc thi dung, khong thi
-        // giu nguyen chuoi tho (slug va ma phien deu la ASCII nen van mo dung).
+        // A stray % throws inside .replace() and would break the whole message: keep the raw (ASCII) string.
         try { spec = decodeURIComponent(spec); } catch (err) {}
         return put('<a class="jv-cs" href="' + esc(href) + '" title="' + esc(href) + '" data-cs="' + esc(spec) + '">' + chuLink(t) + "</a>");
       }
       // Link to one Inbox conversation: "#ht=<id>". A report about a customer carries it so the owner opens that chat in one tap.
       var ht = /^#ht=([1-9][0-9]{0,11})$/.exec(href);
       if (ht) return put('<a class="jv-ht" href="#ht=' + ht[1] + '" data-ht="' + ht[1] + '">' + chuLink(t) + "</a>");
+      // Link to one item of the Tasks page: "#task=<k|m|r>:<id>" (console.js openTaskLink). A reminder of "Mine" carries it.
+      var tk = /^#task=([kmr]:[\w.-]{1,80})$/.exec(href);
+      if (tk) return put('<a class="jv-task" href="#task=' + esc(tk[1]) + '" data-task="' + esc(tk[1]) + '">' + chuLink(t) + "</a>");
+      // "#mt=<h|t|a>:<id>@<YYYY-MM-DD>@<brain, URL-encoded>": the card of one of the owner's own tasks under its reminder
+      // (server/my_tasks.py chat_card), drawn like its row on the Tasks page: tick box (a habit's ring turns into a
+      // flame), name, open button. The tick is the same call as the Tasks page's; the owner's click is what does it.
+      var mt = /^#mt=([hta]):([\w.-]{1,80})@(\d{4}-\d{2}-\d{2})@([\w%.~-]{1,400})$/.exec(href);
+      if (mt) return put(mineCard(mt[1], mt[2], mt[3], mt[4], t));
       if (/^(https?:|mailto:)/i.test(href)) return put('<a href="' + esc(href) + '" title="' + esc(href) + '" target="_blank" rel="noopener">' + chuLink(t) + "</a>");
-      // URL that thi GIU nguyen ma hoa (do la duong dan mang); chi duong dan trong vault moi go
-      // ra, vi no se di thang toi ten file tren dia. Xem decodeVaultPath.
+      // Only vault paths are decoded (they name a file on disk); real URLs keep their encoding. See decodeVaultPath.
       if (isVaultRel(href)) {
         var vp = decodeVaultPath(href);
         var lk = '<a ' + vaultLink(vp) + ">" + chuLink(t) + "</a>";
-        // 0.202.0: a voice note or any audio file in the brain gets a player next to its link (server/voice_note.py).
-        if (AUDIO_EXT_RE.test(vp.split(/[?#]/)[0])) {
-          lk = '<audio class="jv-audio" controls preload="none" src="' + esc(fileUrl(vp.replace(/^\.?\//, ""))) + '"></audio> ' + lk;
-        }
+        // An audio file in the brain (a voice note, server/voice_note.py) gets a player by its link; a video one too (#2241).
+        var vf = vp.split(/[?#]/)[0], url = esc(fileUrl(vp.replace(/^\.?\//, "")));
+        if (AUDIO_EXT_RE.test(vf)) lk = '<audio class="jv-audio" controls preload="none" src="' + url + '"></audio> ' + lk;
+        else if (VIDEO_EXT_RE.test(vf)) lk = '<video class="jv-video" controls playsinline preload="metadata" src="' + url + '"></video>' + lk;
         return put(lk);
       }
       var resolved = resolveSrc(href);
@@ -1388,21 +1406,9 @@
   var DUOI_ANH_RE = /\.(?:png|jpe?g|gif|webp|bmp|svg|heic)$/i;
   var DUOI_PDF_RE = /\.pdf$/i;
   var DUOI_XEM_RE = /\.(?:png|jpe?g|gif|webp|bmp|svg|heic|pdf|mp4|mov|m4v|webm|mp3|m4a|wav|aac|txt)$/i;
-  // Short notice at the bottom of the screen, same look as the Settings toast (.mp-toast).
-  var _localToastTimer = 0;
+  // Short notice at the bottom of the screen: the app's one toast (window.UnetiToast, console.js), since 2026-12-14.
   function localToast(text, isError) {
-    if (typeof document === "undefined") return;
-    var old = document.getElementById("jvLocalToast");
-    if (old) old.remove();
-    clearTimeout(_localToastTimer);
-    var n = document.createElement("div");
-    n.id = "jvLocalToast";
-    n.className = "mp-toast";
-    n.setAttribute("role", isError ? "alert" : "status");
-    if (isError) n.style.background = "var(--danger, #b42318)";
-    n.textContent = String(text || "");
-    document.body.appendChild(n);
-    _localToastTimer = setTimeout(function () { n.remove(); }, isError ? 5000 : 2500);
+    if (typeof window !== "undefined" && window.UnetiToast) window.UnetiToast(text, isError);
   }
   // Ask the server to open a file outside the brain with the owner's own app (see localTarget).
   function openLocalFile(p) {
@@ -1595,8 +1601,8 @@
   }
 
   // `ds` (optional): every picture of the chat as [{url, ten}], `viTri` the index of this one. Without it the lightbox
-  // shows the one picture, as before (a file opened from the vault tree).
-  function moLightbox(url, ten, ds, viTri) {
+  // shows the one picture, as before (a file opened from the vault tree). `opts.note`: a plain text line under the bar.
+  function moLightbox(url, ten, ds, viTri, opts) {
     _goLopPhu();
     _lbUrl = url; _lbTen = ten || "";
     _lbDs = Array.isArray(ds) && ds.length ? ds : [{ url: url, ten: ten || "" }];
@@ -1614,6 +1620,7 @@
           '<button type="button" data-lb="dong" title="' + esc(tw("crender.close_esc")) + '">' + ic("x") + "</button>" +
         "</span>" +
       "</div>" +
+      (opts && opts.note ? '<div class="jv-lb-note" role="note"></div>' : "") +
       '<div class="jv-lb-khung"><img class="jv-lb-img" alt="" draggable="false"></div>' +
       (nhieu ? '<button type="button" class="jv-lb-di jv-lb-truoc" data-lb="truoc" aria-label="' + esc(tw("crender.lb_prev")) +
         '" title="' + esc(tw("crender.lb_prev")) + '">' + ic("chevron-left") + "</button>" +
@@ -1621,6 +1628,8 @@
         '" title="' + esc(tw("crender.lb_next")) + '">' + ic("chevron-right") + "</button>" : "");
     var img = _lb.querySelector(".jv-lb-img");
     var khung = _lb.querySelector(".jv-lb-khung");
+    var note = _lb.querySelector(".jv-lb-note");
+    if (note) note.textContent = String(opts.note);
     var zoom = { scale: 1, x: 0, y: 0 };
     var lanTruoc = null, keoTruoc = null, vuaKeoLuc = 0, vuot = null;
 
@@ -1790,7 +1799,7 @@
         return dongLightbox();
       }
       if (Date.now() - vuaKeoLuc < 400 && ev.target.closest(".jv-lb-khung")) return;
-      if (!ev.target.closest(".jv-lb-bar")) dongLightbox();   // bam nen den -> dong
+      if (!ev.target.closest(".jv-lb-bar, .jv-lb-note")) dongLightbox();   // bam nen den -> dong
     });
     document.body.appendChild(_lb);
     document.body.classList.add("jv-lb-open");
@@ -1892,6 +1901,13 @@
       var li = cb.closest("li"); if (li) li.classList.toggle("task-done", cb.checked);
       try { wys.dispatchEvent(new CustomEvent("jv-task-toggle", { bubbles: true })); } catch (err) {}
     });
+    // What a card's tick box does, and its real state, live in mine-cards.js (lazy group "theviec").
+    function mineDo(f, x) { if (window.UnetiNapCham) window.UnetiNapCham.goi("theviec", function () { window.UnetiMineCards[f](x); }); }
+    // A card drawn again (another page and back, a reload) must show the tick the store holds, not an empty box.
+    var mtWait = 0;
+    if (typeof MutationObserver !== "undefined") new MutationObserver(function () {
+      if (!mtWait && document.querySelector(".jv-mt:not([data-st])")) mtWait = setTimeout(function () { mtWait = 0; mineDo("hydrate"); }, 120);
+    }).observe(document.documentElement, { childList: true, subtree: true });
     document.addEventListener("click", function (e) {
       // Link toi mot cong su (#cs=...): mo trang Cong su dung tro ly / quy trinh, va dung cuoc
       // hoi thoai da chay viec do. Bat TRUOC cac nhanh khac vi no khong phai link vault.
@@ -1909,6 +1925,21 @@
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button > 0) return;
         e.preventDefault();
         if (typeof window.UnetiOpenConv === "function") window.UnetiOpenConv(parseInt(hl.getAttribute("data-ht"), 10));
+        return;
+      }
+      // Link to one item of the Tasks page (#task=...): open it there, also when the same link is pressed again.
+      var tl = e.target.closest ? e.target.closest("a.jv-task") : null;
+      if (tl && tl.getAttribute("data-task")) {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button > 0) return;
+        e.preventDefault();
+        if (typeof window.UnetiOpenTask === "function") window.UnetiOpenTask(tl.getAttribute("data-task"));
+        return;
+      }
+      // The tick box of a task card under a reminder of "Mine" (#mt=...): tick it without leaving the chat.
+      var mk = e.target.closest ? e.target.closest(".jv-mt-ck") : null;
+      if (mk) {
+        e.preventDefault();
+        mineDo("toggle", mk);
         return;
       }
       // Wikilink [[..]]: bam la DI CHUYEN toi note dich - chay CA trong ban render dang sua (ne-wys/.jvfe-modal),

@@ -73,6 +73,7 @@ import uuid
 from pathlib import Path
 from typing import AsyncIterator, Optional
 
+import child_env
 import localefmt
 import own_writes
 from claude_cli import _home_dir, _no_window, tim_binary
@@ -171,7 +172,7 @@ def _mark_env(env, tag):
         return env
 
 
-def _moi_truong(home=None) -> dict:
+def _grok_env(home=None) -> dict:
     """Môi trường cho một lượt chạy `grok`: kế thừa của server, tắt bộ tự cập nhật.
 
     Vì sao phải tắt: UNETI AI chạy `grok` headless trên VPS và trong container. Bộ tự cập nhật của
@@ -183,7 +184,7 @@ def _moi_truong(home=None) -> dict:
     trường thì bản nào cũng nhận hoặc lặng lẽ bỏ qua - không bao giờ làm CLI thoát lỗi. Hai lớp
     phủ cho nhau.
     """
-    env = dict(os.environ)
+    env = child_env.for_engine()   # the server's environment without UNETI AI's own secrets (after Harness2#37)
     env.setdefault("GROK_DISABLE_AUTOUPDATER", "1")
     if home:
         env["GROK_HOME"] = str(home)   # an extra Grok account's folder (plan_accounts, 0.353.0)
@@ -214,7 +215,7 @@ def _help_text() -> str:
         # bàn phím vô hình ăn trọn timeout (cùng bài học với `agy`, 2026-08-30).
         r = subprocess.run([cli, "--help"], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=20, creationflags=_no_window(),
-                           env=_moi_truong(), stdin=subprocess.DEVNULL)
+                           env=_grok_env(), stdin=subprocess.DEVNULL)
         txt = (r.stdout or "") + "\n" + (r.stderr or "")
     except Exception:
         txt = ""
@@ -289,7 +290,22 @@ def permission_cho_mode(mode: Optional[str]) -> list:
     return args
 
 
-# Kept only when the CLI build lacks `--permission-mode` (see `GrokCLI.turn_cap`).
+def permission_no_tools() -> list:
+    """Flags for a turn that must run no native tool at all (the member chat, 2026-12-15).
+
+    `permission_cho_mode` passes `bypassPermissions` whenever the build has `--permission-mode`, but the deny rules only
+    when it also has `--deny`; on a build with the first and not the second that approves every native tool, Bash
+    included. Here bypass goes only together with the full read-only deny list. Without `--deny` no approval flag is
+    passed: the CLI then asks before a native tool, which a headless run cannot answer, so nothing runs; the turn waits
+    until `GrokCLI.turn_cap` and the caller's tripwire stops it at the first tool call. Not measured on a real CLI
+    build without `--deny` (none is known to exist): whether it reports the tool call before it asks."""
+    if co_co("--deny"):
+        return permission_cho_mode("suggest")
+    return []
+
+
+# Kept when the CLI build lacks `--permission-mode`, and for a no-tools turn on a build without `--deny`
+# (see `GrokCLI.turn_cap`).
 NO_PERMISSION_FLAG_CAP = 900.0
 
 
@@ -826,7 +842,7 @@ def login_start(cho_giay: float = 30.0, home=None) -> dict:
         proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                 errors="replace", bufsize=1, creationflags=_no_window(),
-                                env=_moi_truong(home), start_new_session=(os.name != "nt"))
+                                env=_grok_env(home), start_new_session=(os.name != "nt"))
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
     from collections import deque
@@ -912,7 +928,7 @@ def logout() -> dict:
     try:
         r = subprocess.run([cli, "logout"], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=30, creationflags=_no_window(),
-                           env=_moi_truong(), stdin=subprocess.DEVNULL)
+                           env=_grok_env(), stdin=subprocess.DEVNULL)
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
     if r.returncode != 0:
@@ -936,7 +952,7 @@ def list_models() -> Optional[list]:
         try:
             r = subprocess.run([cli, "models", "--json"], capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=20,
-                               creationflags=_no_window(), env=_moi_truong(),
+                               creationflags=_no_window(), env=_grok_env(),
                                stdin=subprocess.DEVNULL)
             if r.returncode == 0:
                 d = json.loads((r.stdout or "").strip() or "[]")
@@ -1087,11 +1103,37 @@ class GrokCLI:
         self.timeout = turn_cap_seconds()
         # Folder of an extra Grok account (plan_accounts.use, 0.353.0). None = account 1 (~/.grok).
         self.grok_home = None
+        self._proc = None               # the running `grok` process of this turn, for `stop`
+        self._stopped = False
+        # True = the turn runs no native tool at all (`permission_no_tools`), whatever `mode` says.
+        self.no_tools = False
+
+    def stop(self) -> None:
+        """End this turn's `grok` process (and its children) now. A turn stopped before it started never starts.
+        Used by the tripwire of a turn that must not use Grok's own tools (main._grok_member_stream)."""
+        self._stopped = True
+        proc = self._proc
+        if proc is None or proc.poll() is not None:
+            return
+        try:
+            if os.name != "nt":
+                import signal as _signal
+                if os.getpgid(proc.pid) == proc.pid:
+                    os.killpg(proc.pid, _signal.SIGKILL)
+                    return
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
 
     def turn_cap(self) -> float:
         """The cap this turn really runs under, in seconds; 0 = none."""
         if self.timeout and self.timeout > 0:
             return float(self.timeout)
+        if self.no_tools and not co_co("--deny"):
+            return NO_PERMISSION_FLAG_CAP          # no approval flag passed: a tool request waits for an answer
         return 0.0 if co_co("--permission-mode") else NO_PERMISSION_FLAG_CAP
 
     def is_available(self) -> bool:
@@ -1103,7 +1145,7 @@ class GrokCLI:
         args = [self.cli_path]
         if self.model and co_co("--model"):
             args += ["--model", self.model]
-        args += permission_cho_mode(self.mode)
+        args += permission_no_tools() if self.no_tools else permission_cho_mode(self.mode)
         args += co_effort(self.effort)
         if self.max_turns and co_co("--max-turns"):
             args += ["--max-turns", str(int(self.max_turns))]
@@ -1233,9 +1275,12 @@ class GrokCLI:
                     args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE, cwd=self.cwd, text=True, encoding="utf-8",
                     errors="replace", bufsize=1, creationflags=_no_window(),
-                    env=_mark_env(_moi_truong(getattr(self, "grok_home", None)), self.tag),
+                    env=_mark_env(_grok_env(getattr(self, "grok_home", None)), self.tag),
                     start_new_session=(os.name != "nt"),
                 )
+                self._proc = proc
+                if self._stopped:
+                    self.stop()
                 try:   # lệnh chạy ngầm Grok bỏ lại sẽ được theo dõi sau lượt (tien_trinh_nen)
                     import tien_trinh_nen
                     tien_trinh_nen.ghi_nhom(self.tag, proc.pid)
@@ -1596,7 +1641,7 @@ def kiem_tra_nhanh(timeout: float = 30.0) -> dict:
     try:
         r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout, creationflags=_no_window(),
-                           env=_moi_truong(), cwd=str(Path.home()),
+                           env=_grok_env(), cwd=str(Path.home()),
                            stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": localefmt.chu("Grok CLI không trả lời kịp.", "Grok CLI did not answer in time.")}

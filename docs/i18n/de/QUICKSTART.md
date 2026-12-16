@@ -1,4 +1,4 @@
-<!-- translated-from: QUICKSTART.en.md sha256:338011fb77ad -->
+<!-- translated-from: QUICKSTART.en.md sha256:785c8eed7bc0 -->
 # UNETI AI - Schnellstart
 
 *[English](../../../QUICKSTART.en.md) · [Tiếng Việt](../../../QUICKSTART.md) · [简体中文](../zh/QUICKSTART.md) · [Español](../es/QUICKSTART.md) · [日本語](../ja/QUICKSTART.md) · [हिन्दी](../hi/QUICKSTART.md) · [Português](../pt-BR/QUICKSTART.md) · [한국어](../ko/QUICKSTART.md) · [Русский](../ru/QUICKSTART.md) · **Deutsch** · [Français](../fr/QUICKSTART.md) · [Bahasa Indonesia](../id/QUICKSTART.md) · [Türkçe](../tr/QUICKSTART.md)*
@@ -12,30 +12,18 @@ Bring UNETI AI in wenigen Minuten zum Laufen. Vollständige Anleitungen: [docs/e
 Installiere UNETI AI wie jede andere App: eine Datei herunterladen, öffnen, und du hast ein UNETI AI-Symbol für jeden Tag. Der Installer prüft, was dem Computer fehlt (Git, Python, Node, die KI-Gehirne), und installiert nur das.
 
 - **Windows 10/11:** Lade [UNETI-AI-Setup.exe](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-Setup.exe) herunter, doppelklicke und drücke bis zum Ende auf Next. Der Fortschritt erscheint Schritt für Schritt direkt im Setup-Fenster (einige Minuten), ohne separates schwarzes Fenster. Danach liegt ein UNETI AI-Symbol auf dem Desktop und im Startmenü.
-- **macOS 11 oder neuer:** Öffne das **Terminal** (Launchpad, Terminal eintippen), füge diese Zeile ein und drücke Enter. So installiert zeigt macOS keine Warnung:
-  ```
-  curl -fsSL https://raw.githubusercontent.com/uneti-ai/uneti-ai/main/packaging/macos/get-uneti.sh | bash
-  ```
-  Der Befehl lädt UNETI AI herunter, kopiert **UNETI AI** nach **Applications** und installiert es direkt in diesem Terminal-Fenster (er fragt eventuell einmal nach einem Uneti-Admin-Konto und nach deinem Mac-Passwort). Danach öffnest du UNETI AI über das Launchpad.
-
-  Lieber eine Datei? Lade [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip) herunter, öffne es, ziehe **UNETI AI** in **Applications** und öffne es über das Launchpad. Die Datei ist noch nicht mit einer Apple Developer ID signiert, daher blockiert macOS das erste Öffnen: Wie du es erlaubst, steht unten im Abschnitt zu blockierten Downloads.
+- **macOS 11 oder neuer:** Lade [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip) herunter, öffne es, ziehe **UNETI AI** in **Applications** und öffne es dann über das Launchpad. Die App ist noch nicht mit einer Apple Developer ID signiert, daher blockiert macOS das erste Öffnen: Wie du es erlaubst, steht unten im Abschnitt zu blockierten Downloads. Beim ersten Öffnen zeigt UNETI AI ein Fenster, das installiert, was fehlt (ein paar Minuten; eventuell wirst du einmal nach einem Uneti-Admin-Konto und nach deinem Mac-Passwort gefragt).
 
 Ein Klick auf das Symbol öffnet UNETI AI in einem eigenen Fenster (ohne Adressleiste), UNETI AI startet mit dem Computer, und der **Update**-Knopf in der App funktioniert wie gewohnt. Deine Daten liegen im Ordner `UNETI-AI` in deinem Benutzerordner; beim Deinstallieren bleibt dieser Ordner erhalten.
 
-**Windows: Installation ohne Warnbildschirm (empfohlen).** Der Windows-Installer ist noch nicht signiert, daher wird ein Download über den Browser beim ersten Mal blockiert. Füge stattdessen eine Zeile ein und du bekommst denselben Installer mit dem Uneti-Logo, ohne Blockade: Drücke Start, tippe `PowerShell`, öffne es, füge diese Zeile ein und drücke Enter:
-```
-irm https://raw.githubusercontent.com/uneti-ai/uneti-ai/main/packaging/windows/get-uneti.ps1 | iex
-```
+**Ein Warnbildschirm beim ersten Mal ist normal.** Der Windows-Installer ist signiert (Herausgeber: SignPath Foundation), aber eine neu veröffentlichte Datei wurde noch selten heruntergeladen, daher können der Browser oder Windows sie beim ersten Mal trotzdem stoppen. Mit den Schritten unten lässt du sie mit wenigen Klicks durch.
 
 Was die Installer auf deinem Computer ändern, wer sie signiert und was UNETI AI wohin sendet: [Code signing policy](../../../docs/code-signing-policy.md) · [Privacy policy](../../../PRIVACY.md) (auf Englisch).
 
-Wenn du die Datei schon mit dem Browser heruntergeladen hast und sie blockiert wurde:
+Wenn der Download oder das erste Öffnen blockiert wird:
 - Edge oder Chrome meldet "UNETI-AI-Setup.exe isn't commonly downloaded" und speichert die Datei nicht: Fahre im Downloads-Feld mit der Maus über diese Zeile, klicke auf die drei Punkte, wähle **Keep**, dann **Show more** und **Keep anyway**.
-- Windows zeigt "Windows protected your PC": klicke auf **More info** und dann auf **Run anyway**.
-- Dein Virenscanner löscht die Datei, oder Windows blockiert sie ohne den Knopf **Run anyway** (Smart App Control ist aktiv): Installiere ohne die .exe. Installiere [Git](https://git-scm.com/download/win), öffne PowerShell, füge diese Zeile ein und drücke Enter. Am Ende öffnet sich UNETI AI unter http://localhost:7777 und startet mit dem Computer:
-  ```
-  git clone https://github.com/uneti-ai/uneti-ai.git "$env:USERPROFILE\UNETI-AI"; cd "$env:USERPROFILE\UNETI-AI"; powershell -ExecutionPolicy Bypass -File install.ps1
-  ```
+- Windows zeigt "Windows protected your PC": klicke auf **More info**, prüfe, dass als Herausgeber **SignPath Foundation** angezeigt wird, und klicke dann auf **Run anyway**.
+- Dein Virenscanner löscht die Datei: Stelle sie aus der Quarantäne des Virenscanners wieder her (oder erlaube sie dort) und öffne sie dann erneut.
 - macOS meldet, dass die App nicht geöffnet werden kann: Gehe zu **System Settings → Privacy & Security**, scrolle nach unten, klicke auf **Open Anyway** und öffne UNETI AI erneut.
 
 ## Option 1 - Hostinger VPS (Docker Manager, ein Klick)
@@ -76,7 +64,7 @@ docker compose -f docker-compose.yml up -d
 ## Sobald es läuft
 
 - **Eine Engine/ein Modell wählen**: die Seite **Models** (Claude Code, ChatGPT/Codex, Antigravity CLI, OpenRouter, OpenAI, Google Gemini, Anthropic API, Groq, Ollama).
-- **Verbindungen einrichten** (Kassensystem, Werbung, Kalender, Zalo...), damit Berichte auf echten Zahlen beruhen: die Seite **Connections**, siehe [docs/09](../../../docs/en/09-connections-and-business-data.md).
+- **Verbindungen einrichten** (Kassensystem, Werbung, Kalender, Zalo...), damit Berichte auf echten Zahlen beruhen: die Seite **Apps**, siehe [docs/09](../../../docs/en/09-connections-and-business-data.md).
 - **Das Brain auf GitHub sichern**, damit du keine Daten verlierst: die Seite **Self-learning**, siehe [docs/18](../../../docs/en/18-github-backup.md).
 - **Den Tokenverbrauch im Blick behalten**: die Seite **Usage**, siehe [docs/23](../../../docs/en/23-usage-and-cost.md).
 

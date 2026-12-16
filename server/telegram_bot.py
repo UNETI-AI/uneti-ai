@@ -30,6 +30,8 @@ Audit of 2026-11-20 (parity with Slack, WhatsApp and Messenger):
     through `meta["video_path"]` (frames, plus speech with a key), like Zalo and Messenger videos.
   - HTTP 429 waits the `retry_after` Telegram asks for and sends again; long answers split at paragraph breaks;
     an .mp4 goes out as a playable video.
+  - A UNETI AI voice note (attachments/voice/*.mp3) goes out as a real voice message: re-encoded to Ogg Opus
+    and sent with sendVoice, so Telegram draws the waveform and the speed button (2026-12-08).
 """
 import asyncio
 import re
@@ -42,13 +44,18 @@ import httpx
 import bot_split
 import stt
 import localefmt
+import voice_note
 from bot_gateway import HangLuot, dong_vet, ten_tool, trace_wanted
 
 
 def parse_chat_ids(raw):
     """Chuẩn hoá whitelist chat_id: nhận chuỗi 'id1, id2 id3' (phẩy/chấm phẩy/khoảng trắng)
-    hoặc list → trả list str đã strip, bỏ trùng, giữ thứ tự. RỖNG = cho phép MỌI người
-    (giữ hành vi cũ). ID nhóm Telegram là số ÂM nên không ép kiểu/không lọc dấu '-'."""
+    hoặc list → trả list str đã strip, bỏ trùng, giữ thứ tự. ID nhóm Telegram là số ÂM nên
+    không ép kiểu/không lọc dấu '-'.
+
+    What an EMPTY list means is up to the bot, not this parser: a bot built with
+    `listed_only=True` (the owner's bot, 2026-12-15) admits nobody, a customer bot admits
+    everyone (see `TelegramBot.__init__`)."""
     if raw is None:
         return []
     items = raw if isinstance(raw, (list, tuple)) else re.split(r"[,;\s]+", str(raw))
@@ -61,6 +68,7 @@ def parse_chat_ids(raw):
 
 
 TG_API = "https://api.telegram.org/bot{token}/{method}"
+TG_TEXT_MAX = 4096   # Telegram's limit for one message text
 
 # Lệnh hiện trong menu Telegram (gõ "/" hoặc nút Menu). Tên chỉ a-z0-9_ (skill có dấu "-" gõ tay).
 BOT_COMMANDS = [
@@ -86,7 +94,8 @@ BOT_COMMANDS = [
 ]
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-# 0.202.0: audio (voice notes) goes as sendAudio so Telegram shows a player instead of a file.
+# 0.202.0: audio goes as sendAudio so Telegram shows a player instead of a file. UNETI AI's own voice notes go as
+# voice messages first (sendVoice, see TelegramBot._send_voice) and fall back to sendAudio.
 AUDIO_EXTS = {".mp3", ".m4a"}
 MAX_DOC_MB = 50     # trần sendDocument của bot API
 MAX_PHOTO_MB = 10   # trần sendPhoto
@@ -261,8 +270,20 @@ def _where(payload: dict, thread_id=None, reply_to=None) -> dict:
 class TelegramBot(HangLuot):
     def __init__(self, token, chat_id, answer_fn, command_fn=None, callback_fn=None,
                  download_dir=None, commands=None, precheck_fn=None, event_fn=None,
-                 giau_trang_thai=False, stt_fn=None):
+                 giau_trang_thai=False, stt_fn=None, listed_only=False, stranger_fn=None, member_fn=None):
         self.token = token
+        # Who an EMPTY whitelist admits. False (customer bots, channels/telegram.py): everyone, since a shop bot
+        # answers whoever writes. True (the owner's bot, 2026-12-15): nobody. The owner's bot runs OWNER turns with
+        # full access, so before this an owner who left the box empty had handed shell, files and MCP to anyone who
+        # found the bot's name.
+        self.listed_only = bool(listed_only)
+        # A chat that is not allowed: sync (meta) -> str, the reply it gets ("" = say nothing). The owner's bot
+        # queues the chat for a pairing code here. None: the fixed refusal below.
+        self.stranger_fn = stranger_fn
+        # D6 (2026-12-16): sync (chat) -> bool, a chat not on the list that an account linked to itself. It passes,
+        # text only: nothing it sends is downloaded (the download folder is the owner's brain), and the answer and
+        # command functions see it is an account's chat and run it as that account.
+        self.member_fn = member_fn
         # Giấu MỌI tin trạng thái/kỹ thuật của UNETI AI, để cuộc trò chuyện đọc như người thật.
         # Bot của CHỦ để False (chủ cần thấy "đang gọi công cụ…", cần lệnh /stop); bot chuyên
         # trách nói với khách thì True. Xem khối chú thích ở đầu file.
@@ -466,9 +487,10 @@ class TelegramBot(HangLuot):
         return True, ""
 
     async def send_file(self, path, caption="", chat=None, thread_id=None):
-        """Gửi 1 file tới chat (mặc định ID ĐẦU TIÊN trong whitelist - chủ bot).
-        Ảnh nhỏ → sendPhoto (có preview), còn lại / ảnh bị từ chối → sendDocument.
-        Trả (ok, error)."""
+        """Send one file to the chat (default: the FIRST id of the whitelist, the bot's owner). Returns (ok, error).
+
+        A small image goes with sendPhoto, a video with sendVideo, a UNETI AI voice note as a voice message (sendVoice),
+        other audio with sendAudio; anything else, or anything Telegram refused above, with sendDocument."""
         chat = chat or (self.chat_ids[0] if self.chat_ids else "")
         if not chat:
             return False, "Chưa cấu hình chat_id"
@@ -511,6 +533,8 @@ class TelegramBot(HangLuot):
                     except Exception:
                         pass
                 elif p.suffix.lower() in AUDIO_EXTS:
+                    if voice_note.is_voice_note(p) and await self._send_voice(client, data, p):
+                        return True, ""
                     r = await client.post(self._url("sendAudio"), data=data, files={"audio": (p.name, content)})
                     try:
                         if r.json().get("ok"):
@@ -529,6 +553,33 @@ class TelegramBot(HangLuot):
                 return False, str(d.get("description") or f"sendDocument HTTP {r.status_code}")
             except Exception as e:
                 return False, f"{type(e).__name__}: {e}"
+
+    async def _send_voice(self, client, data, path) -> bool:
+        """Send a UNETI AI voice note as a Telegram voice message. True when Telegram took it.
+
+        Telegram draws the waveform and the playback speed button only for Ogg Opus sent through sendVoice; an mp3
+        arrives as a music track. False (the caller then sends the mp3 with sendAudio, as before) when ffmpeg cannot
+        make the Opus file, or Telegram refuses it, for example a Premium user who turned voice messages off."""
+        try:
+            opus = await voice_note.as_opus(path)
+        except Exception as e:  # noqa: BLE001 - never lose the note over the Opus copy
+            print(f"[telegram] voice message not made, sending the mp3: {type(e).__name__}: {e}", file=sys.stderr)
+            return False
+        if not opus:
+            return False
+        form = dict(data)
+        seconds = voice_note.opus_seconds(opus)
+        if seconds:
+            form["duration"] = str(seconds)
+        try:
+            r = await self._post(client, "sendVoice", data=form,
+                                 files={"voice": (Path(path).with_suffix(".ogg").name, opus, "audio/ogg")})
+            if r.json().get("ok"):
+                return True
+            print(f"[telegram] voice message refused, sending the mp3: {r.json().get('description')}", file=sys.stderr)
+        except Exception as e:  # noqa: BLE001 - the mp3 still goes out
+            print(f"[telegram] voice message failed, sending the mp3: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
 
     async def _typing(self, client, chat, thread_id=None):
         try:
@@ -946,8 +997,10 @@ class TelegramBot(HangLuot):
                 reply = (_im_khi_hong() if self.giau_trang_thai
                          else f"⚠ Lỗi: {type(e).__name__}: {e}")
             im_lang = False
+            keys = None
             if isinstance(reply, dict):
                 files = reply.get("files") or []
+                keys = reply.get("reply_markup")   # tap buttons of the answer (#2184), on its last message
                 # Im lặng CÓ CHỦ Ý (bot không được phép mở miệng ở nhóm này) khác hẳn câu trả lời
                 # rỗng vì hỏng. Không phân biệt thì cả hai cùng ra "(không có nội dung)" - vừa lộ
                 # với người ngoài, vừa che mất lượt hỏng thật.
@@ -964,7 +1017,8 @@ class TelegramBot(HangLuot):
             # Topic and quote go only when there is one: older callers and tests replace `_send` / `send_file`
             # with the signatures they had before 2026-11-20.
             where = {"thread_id": thread} if thread else {}
-            ans_where = dict(where, **({"reply_to": quote} if quote and self.giau_trang_thai else {}))
+            ans_where = dict(where, **({"reply_to": quote} if quote and self.giau_trang_thai else {}),
+                             **({"reply_markup": keys} if keys else {}))
             if str(reply or "").strip() or not files:
                 # The owner's status message already quotes the question; the answer quotes it in human mode.
                 await self._send(client, chat, reply, **ans_where)
@@ -997,7 +1051,7 @@ class TelegramBot(HangLuot):
                 print(f"[telegram deleteWebhook] {e}", file=sys.stderr)
             await self._hoi_danh_tinh(client)
             await self._day_menu_lenh(client)
-            print(f"[telegram] bot started (chat_id={','.join(self.chat_ids) or 'mọi người'})", file=sys.stderr)
+            print(f"[telegram] bot started (chat_id={','.join(self.chat_ids) or ('chưa ai' if self.listed_only else 'mọi người')})", file=sys.stderr)
             self.status = "polling"
             while not self._stop:
                 try:
@@ -1038,8 +1092,25 @@ class TelegramBot(HangLuot):
                         # Tin dịch vụ đi TRƯỚC whitelist: "bot vừa bị thả vào nhóm nào" là
                         # chuyện phải biết kể cả (nhất là) khi nhóm đó chưa được cho phép.
                         await self._bao_su_kien(msg)
-                        if self.chat_ids and chat not in self.chat_ids:
-                            await self._send(client, chat, "Bạn không có quyền dùng bot UNETI AI này.")
+                        member = not self.admits(chat) and self._is_member(chat)
+                        if member:
+                            text = (msg.get("text") or "").strip()
+                            if not text:
+                                await self._send(client, chat, localefmt.chu(
+                                    "Ở chat của tài khoản thành viên, UNETI AI chỉ nhận tin chữ.",
+                                    "In an account's linked chat, UNETI AI takes text messages only."))
+                                continue
+                            await self._dispatch(client, chat, text, self._build_meta(msg))
+                            continue
+                        if not self.admits(chat):
+                            reply = "Bạn không có quyền dùng bot UNETI AI này."
+                            if self.stranger_fn:
+                                try:
+                                    reply = self.stranger_fn(self._stranger_meta(msg, chat))
+                                except Exception as e:  # noqa: BLE001 - a stranger is refused either way
+                                    print(f"[telegram stranger] {type(e).__name__}: {e}", file=sys.stderr)
+                            if reply:
+                                await self._send(client, chat, reply)
                             continue
                         if msg.get("is_topic_message") and msg.get("message_thread_id"):
                             self._topic[chat] = msg["message_thread_id"]
@@ -1111,6 +1182,34 @@ class TelegramBot(HangLuot):
         except Exception as e:
             print(f"[telegram album] {type(e).__name__}: {e}", file=sys.stderr)
 
+    def admits(self, chat) -> bool:
+        """May this chat use the bot. An empty list admits everyone unless the bot is `listed_only`."""
+        chat = str(chat or "")
+        if chat in self.chat_ids:
+            return True
+        return not self.chat_ids and not self.listed_only
+
+    def _is_member(self, chat) -> bool:
+        if not self.member_fn:
+            return False
+        try:
+            return bool(self.member_fn(str(chat or "")))
+        except Exception as e:  # noqa: BLE001 - an unknown chat is a stranger
+            print(f"[telegram member] {type(e).__name__}: {e}", file=sys.stderr)
+            return False
+
+    @staticmethod
+    def _stranger_meta(msg, chat) -> dict:
+        """What the owner sees about a chat waiting for approval: its id and a readable name. Its text and type too,
+        for a linking code (D6: only a private chat can be linked)."""
+        frm = msg.get("from") or {}
+        c = msg.get("chat") or {}
+        name = " ".join(x for x in (frm.get("first_name"), frm.get("last_name")) if x) or frm.get("username") or ""
+        if c.get("title"):
+            name = f"{c['title']} ({name})" if name else c["title"]
+        return {"chat_id": chat, "user_name": str(name)[:80], "username": frm.get("username") or "",
+                "chat_type": str(c.get("type") or ""), "text": str(msg.get("text") or "")[:40]}
+
     async def _handle_callback(self, client, cq):
         """Xử lý bấm nút inline: trả lời callback (tắt spinner) + sửa tin để hiện bước kế."""
         cq_id = cq.get("id")
@@ -1118,7 +1217,7 @@ class TelegramBot(HangLuot):
         msg = cq.get("message") or {}
         chat = str((msg.get("chat") or {}).get("id", ""))
         mid = msg.get("message_id")
-        if self.chat_ids and chat not in self.chat_ids:
+        if not self.admits(chat):
             try:
                 await client.post(self._url("answerCallbackQuery"),
                                   json={"callback_query_id": cq_id, "text": "Không có quyền"})
@@ -1132,6 +1231,15 @@ class TelegramBot(HangLuot):
                               json={"callback_query_id": cq_id, "text": (res or {}).get("alert", "")})
         except Exception as e:
             print(f"[telegram answerCallback] {e}", file=sys.stderr)
+        if res and "chosen" in res:
+            await self._close_reply_buttons(client, msg, res.get("chosen") or "")
+            said = str(res.get("as_message") or "").strip()
+            if said:
+                # The tap is the person sending this reply here (#2184): the same path as a typed message.
+                meta = self._build_meta(dict(msg, **{"from": cq.get("from") or {}}))
+                meta["reply_to_bot"] = True
+                await self._dispatch(client, chat, said, meta)
+            return
         if not res or "text" not in res:
             return
         payload = {"chat_id": chat, "message_id": mid, "text": res["text"]}
@@ -1142,6 +1250,30 @@ class TelegramBot(HangLuot):
             await client.post(self._url("editMessageText"), json=payload)
         except Exception as e:
             print(f"[telegram editMessage] {e}", file=sys.stderr)
+
+    async def _close_reply_buttons(self, client, msg, chosen):
+        """Take the keyboard off a message whose button was tapped, and add which one it was (#2184).
+
+        The text is sent back with its own entities, so bold and links stay; the new line goes at the end, where it
+        moves no entity offset. When that edit is refused (too long, a caption), the message only loses its keyboard."""
+        chat, mid = (msg.get("chat") or {}).get("id"), msg.get("message_id")
+        text = msg.get("text") or ""
+        line = localefmt.chu("✓ Đã chọn: ", "✓ Chosen: ") + chosen if chosen else ""
+        try:
+            if line and text and len(text) + len(line) + 2 <= TG_TEXT_MAX:
+                payload = {"chat_id": chat, "message_id": mid, "text": text + "\n\n" + line}
+                if msg.get("entities"):
+                    payload["entities"] = msg["entities"]
+                r = await client.post(self._url("editMessageText"), json=payload)
+                try:
+                    if r.json().get("ok"):
+                        return
+                except Exception:
+                    pass
+            await client.post(self._url("editMessageReplyMarkup"),
+                              json={"chat_id": chat, "message_id": mid, "reply_markup": {"inline_keyboard": []}})
+        except Exception as e:
+            print(f"[telegram reply buttons] {e}", file=sys.stderr)
 
     def start(self):
         self._stop = False

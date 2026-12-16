@@ -36,9 +36,12 @@ sẵn của UNETI AI khi AI đưa `id`.
 Model, effort và báo khi xong (owner, 14/11/2026)
 -------------------------------------------------
 1. "ChatGPT gửi lệnh cho UNETI AI thì đổi được model và effort ngay trong câu lệnh." `uneti_chat_send` nhận `model`
-   (ghim cho hội thoại đó, y như chủ chọn trên thanh model của khung chat, nên chip thấy và chủ đổi lại được) và
-   `effort` (CHỈ cho tin này, không ghi gì vào cài đặt: effort của khung chat là của cả thẻ model, ChatGPT đổi nó là
-   đổi luôn mọi hội thoại khác). `uneti_chat_models` liệt kê model của các thẻ đã kết nối và thang effort.
+   và `effort`, cả hai GHIM cho hội thoại đó, y như chủ chọn trên thanh model và chip Effort của khung chat: chip thấy,
+   các tin sau giữ nguyên, chủ đổi lại được, và `default` trả hội thoại về theo cài đặt. `uneti_chat_models` liệt kê
+   model của các thẻ đã kết nối, thang effort, và model + effort hội thoại đang dùng.
+   Effort từng chỉ tính cho một tin, vì effort của khung chat khi đó là của cả thẻ model. Từ 25/11/2026 mỗi khung chat
+   có effort riêng (`pinned_reasoning`), nên lý do đó hết; còn giữ "một tin" thì chip vẫn hiện mức cũ và ChatGPT hỏi
+   lại cũng thấy mức cũ, nên người dùng báo đổi effort không ăn (06/12/2026).
 2. "Việc lâu thì ChatGPT không đợi được, UNETI AI xong thì báo để nó đọc." ChatGPT và Claude KHÔNG cho máy ngoài đánh
    thức một cuộc chat (11/2026 chưa có đường chính thức nào), nên làm phần làm được:
    - mỗi tin gửi qua Gate vào một sổ nhỏ (`SO_VIEC`); AI bên ngoài đọc được câu trả lời là đánh dấu đã đọc;
@@ -85,6 +88,7 @@ ADVISED_WAIT_S = 1200
 # Tên effort hay gặp ngoài thang của UNETI AI: "max" của Claude Code/Codex là nấc "ultra" của UNETI AI.
 _EFFORT_KHAC = {"max": "ultra", "maximum": "ultra", "none": "off", "minimal": "low", "med": "medium"}
 _THEO_CHINH = {"default", "main", "auto", "mac dinh", "theo mac dinh"}
+FOLLOW_SETTINGS = "default"     # effort: drop the chat's pin, back to its setting (the assistant's, Core's or the card's)
 
 # main gắn vào lúc nạp (`gan`). Lấy LƯỜI qua hàm vì test thay `main._CHAT_RUNTIME` sau khi nạp.
 _HOST: Dict[str, Callable] = {}
@@ -92,19 +96,22 @@ _HOST: Dict[str, Callable] = {}
 
 def gan(chay_socket: Callable, runtime: Callable, luu_luot: Optional[Callable] = None, *,
         models: Optional[Callable] = None, ghim: Optional[Callable] = None, model_cua: Optional[Callable] = None,
-        bao: Optional[Callable] = None, base_url: Optional[Callable] = None) -> None:
+        bao: Optional[Callable] = None, base_url: Optional[Callable] = None,
+        pin_effort: Optional[Callable] = None) -> None:
     """main gọi một lần: `chay_socket(ws)` là vòng nhận tin của khung chat, `runtime()` trả `_CHAT_RUNTIME`,
     `luu_luot(sid, brain, tin_chu, tra_loi)` (async) lưu một lượt đã có sẵn câu trả lời qua đúng đường lưu lượt
     chat (Lịch sử, nhật ký, tự học) và trả mã tin của câu trả lời.
 
     `models()` liệt kê model của các thẻ đã kết nối, `ghim(sid, provider, model)` (async) ghim model cho một hội
-    thoại như thanh model của khung chat, `model_cua(sid)` nói hội thoại đó chạy model và effort nào, `bao(sid, brain,
-    chu, nhan, dedup)` (async) để một mẩu vào chuông (đẩy về điện thoại)."""
+    thoại như thanh model của khung chat, `pin_effort(sid, level)` (async) ghim effort như chip Effort của khung chat
+    ("" = theo lại cài đặt), `model_cua(sid)` nói hội thoại đó chạy model và effort nào, `bao(sid, brain, chu, nhan,
+    dedup)` (async) để một mẩu vào chuông (đẩy về điện thoại)."""
     _HOST["chay"] = chay_socket
     _HOST["runtime"] = runtime
     if luu_luot is not None:
         _HOST["luu"] = luu_luot
-    for ten, fn in (("models", models), ("ghim", ghim), ("model_cua", model_cua), ("bao", bao), ("base_url", base_url)):
+    for ten, fn in (("models", models), ("ghim", ghim), ("model_cua", model_cua), ("bao", bao), ("base_url", base_url),
+                    ("pin_effort", pin_effort)):
         if fn is not None:
             _HOST[ten] = fn
 
@@ -153,6 +160,16 @@ def doc_duoc(kenh: Any) -> bool:
     """Hội thoại của chủ thì đọc được; hội thoại của khách và phiên nhóm thì không."""
     k = str(kenh or "")
     return not k.startswith(("bot:", "team:", "teammate:"))
+
+
+def _other_account(row: Any) -> bool:
+    """A chat of a signed-in account other than the owner (2026-12-15, member chat). It has the owner's "web" channel,
+    but it is not one of "the owner's other AI chats": an outside AI never finds, reads, writes or notes into it."""
+    try:
+        import chat_recall
+        return not chat_recall.owners_chat(_store(), str((row or {}).get("id") or ""))
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def gui_duoc(kenh: Any) -> bool:
@@ -220,11 +237,13 @@ def muc_effort() -> tuple:
 
 
 def chuan_effort(v: Any) -> Optional[str]:
-    """"" = không đổi, một nấc của thang UNETI AI, hoặc None khi không nhận ra. Nhận cả tên nấc của nhà khác ("max") và
-    vài chữ tiếng Việt ("cao"), vì AI bên ngoài chép lời chủ."""
+    """"" = không đổi, một nấc của thang UNETI AI, `FOLLOW_SETTINGS` (bỏ ghim, theo lại cài đặt), hoặc None khi không nhận
+    ra. Nhận cả tên nấc của nhà khác ("max") và vài chữ tiếng Việt ("cao"), vì AI bên ngoài chép lời chủ."""
     e = _gap(v)
     if not e:
         return ""
+    if e in _THEO_CHINH:
+        return FOLLOW_SETTINGS
     e = _EFFORT_KHAC.get(e, e)
     e = {"tat": "off", "thap": "low", "vua": "medium", "trung binh": "medium", "cao": "high", "rat cao": "xhigh",
          "toi da": "ultra"}.get(e, e)
@@ -293,11 +312,12 @@ def ds_model(sid: str = "", q: str = "") -> dict:
     out = {"ok": True, "providers": the, "main": d.get("main") or {}, "efforts": list(muc_effort()),
            "how": ("Pass model to uneti_chat_send as '<provider>/<model id>', a model id only one card has, a provider "
                    "for its default model, or 'default' to follow UNETI AI's main model. The model stays pinned on that "
-                   "conversation, as if the owner picked it in the chat's model bar. effort counts for that one "
-                   "message only; 'ultra' is the engine's maximum.")}
+                   "conversation, as if the owner picked it in the chat's model bar. effort stays pinned on that "
+                   "conversation the same way, as the chat's Effort chip does; 'ultra' is the engine's maximum, "
+                   "'default' follows the chat's settings again.")}
     if sid:
         row = _store().get_session(str(sid)) or {}
-        if not row or not doc_duoc(row.get("channel")):
+        if not row or not doc_duoc(row.get("channel")) or _other_account(row):
             return {"ok": False, "error": "conversation not found"}
         if "model_cua" in _HOST:
             out["chat"] = {"id": row["id"], "title": row.get("title") or "", **_HOST["model_cua"](row["id"])}
@@ -551,12 +571,12 @@ def tim(q: str = "", limit: int = 10, brain: Optional[dict] = None) -> dict:
         import gate_brain
         return gate_brain.same_brain(row.get("brain") or "brain", brain["path"])
     if not q:
-        rows = [r for r in st.list_sessions(limit=400 if brain else limit) if of_brain(r)]
+        rows = [r for r in st.list_sessions(limit=400) if of_brain(r) and not _other_account(r)]
         return {"ok": True, "results": [_the(r, names) for r in rows[:limit]]}
     tu = _gap(q).split()
     ra, da = [], set()
     for r in st.list_sessions(limit=400, channel="*"):
-        if not doc_duoc(r.get("channel")) or not of_brain(r):
+        if not doc_duoc(r.get("channel")) or not of_brain(r) or _other_account(r):
             continue
         ten = _gap(r.get("title") or "")
         if tu and all(t in ten for t in tu):
@@ -571,7 +591,7 @@ def tim(q: str = "", limit: int = 10, brain: Optional[dict] = None) -> dict:
         if not sid or sid in da or len(ra) >= limit:
             continue
         row = st.get_session(sid) or {}
-        if not row or not doc_duoc(row.get("channel")) or not of_brain(row):
+        if not row or not doc_duoc(row.get("channel")) or not of_brain(row) or _other_account(row):
             continue
         the = _the(row, names)
         the["match"] = _cat(re.sub(r"\s+", " ", str(r.get("snippet") or "")), 160)
@@ -584,7 +604,7 @@ def doc(sid: str, n: int = 20) -> dict:
     """N tin cuối của một hội thoại, đã gỡ khối ngữ cảnh và khối điều khiển."""
     st = _store()
     row = st.get_session(str(sid or ""))
-    if not row or not doc_duoc(row.get("channel")):
+    if not row or not doc_duoc(row.get("channel")) or _other_account(row):
         return {"ok": False, "error": "conversation not found"}
     n = max(1, min(int(n or 20), 60))
     tin = [m for m in st.get_messages(row["id"]) if m.get("role") in ("user", "assistant")]
@@ -660,8 +680,8 @@ async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = 
     """Đưa một tin vào hội thoại như chủ gõ. Phiên đang trả lời thì tin thành tin GÕ THÊM (lượt đang
     chạy đọc nó, hoặc nó chạy ngay sau lượt đó), y như chủ gõ thêm trong lúc UNETI AI đang làm.
 
-    `model`: ghim cho hội thoại (như thanh model của khung chat). `effort`: chỉ cho tin này. Cả hai chỉ đổi được
-    giữa hai lượt: lượt đang chạy đã chọn model và effort từ lúc bắt đầu.
+    `model`, `effort`: ghim cho hội thoại (như thanh model và chip Effort của khung chat). Cả hai chỉ đổi được giữa hai
+    lượt: lượt đang chạy đã chọn model và effort từ lúc bắt đầu.
 
     `brain` (#1726): the brain the AI means. The conversation fixes the brain, so a conversation of another brain is
     refused instead of written into. The result names the conversation's brain.
@@ -690,7 +710,7 @@ async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = 
             out["new"] = True
         return out
     row = st.get_session(str(sid or ""))
-    if not row or not doc_duoc(row.get("channel")):
+    if not row or not doc_duoc(row.get("channel")) or _other_account(row):
         return {"ok": False, "error": "conversation not found"}
     return await _send(st, row, text, nguon, model, effort, brain)
 
@@ -709,7 +729,7 @@ async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, b
         return {"ok": False, "error": f"message is too long ({len(text)} > {MAX_TIN} characters)"}
     eff = chuan_effort(effort)
     if eff is None:
-        return {"ok": False, "error": f"effort must be one of: {', '.join(muc_effort())}"}
+        return {"ok": False, "error": f"effort must be one of: {', '.join(muc_effort() + (FOLLOW_SETTINGS,))}"}
     doi_model = model is not None and str(model).strip() != ""
     noi_dung = khoi(nguon) + text
     truoc = _ma_cuoi(st, row["id"])
@@ -727,12 +747,22 @@ async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, b
         da_ghim = await _HOST["ghim"](row["id"], chon["provider"], chon["model"])
         if not (da_ghim or {}).get("ok"):
             return {"ok": False, "error": "could not set the model: " + str((da_ghim or {}).get("error") or "failed")}
+    if eff:
+        # Pinned before the turn starts and before the open tab hears of the message (`external_message` reloads the
+        # chat's pins), so the turn runs on it and the chip shows it.
+        if "pin_effort" not in _HOST:
+            return {"ok": False, "error": "changing the effort is not available on this UNETI AI"}
+        da_ghim = await _HOST["pin_effort"](row["id"], "" if eff == FOLLOW_SETTINGS else eff)
+        if not (da_ghim or {}).get("ok"):
+            return {"ok": False, "error": "could not set the effort: " + str((da_ghim or {}).get("error") or "failed")}
     if dang_chay:
         goi = {"action": "steer", "session_id": row["id"], "message": noi_dung, "client_id": "gate"}
     else:
         goi = {"message": noi_dung, "brain": row.get("brain") or "brain", "session_id": row["id"]}
-        if eff:
-            goi["effort"] = eff     # main: chỉ lượt này, không ghi vào cài đặt
+        if eff and eff != FOLLOW_SETTINGS:
+            # Also for this turn itself: while a fallback card answers, a turn runs at that card's own level, not the
+            # chat's pin, and this message must still run at the level the AI asked for.
+            goi["effort"] = eff
     # Báo các tab đang mở TRƯỚC khi lượt chạy: tab nào đang xem hội thoại này vẽ bong bóng tin
     # (kèm nhãn nguồn) ngay, rồi mới tới chữ trả lời chạy dần.
     try:
@@ -755,8 +785,10 @@ async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, b
            "mode": "queued" if dang_chay else "started", "after_id": truoc}
     if (doi_model or eff) and "model_cua" in _HOST:
         m = dict(_HOST["model_cua"](row["id"]))
-        if eff:
-            m["effort"], m["effort_for"] = eff, "this message only"
+        if eff and eff != FOLLOW_SETTINGS and m.get("runs_on") and m.get("effort") != eff:
+            m["effort"] = eff
+            m["effort_note"] = ("This message runs at that effort. A fallback card is answering for now, and it runs "
+                                "later messages at its own level until the chosen card is back; the pin stays.")
         out["model"] = m
     return out
 
@@ -765,7 +797,7 @@ async def ket_qua(sid: str, after_id: int = 0, cho: float = DEFAULT_WAIT_S) -> d
     """Chờ tối đa `cho` giây cho lượt xong, rồi trả các câu UNETI AI viết sau tin `after_id`."""
     st = _store()
     row = st.get_session(str(sid or ""))
-    if not row or not doc_duoc(row.get("channel")):
+    if not row or not doc_duoc(row.get("channel")) or _other_account(row):
         return {"ok": False, "error": "conversation not found"}
     cho = max(0.0, min(float(cho if cho is not None else DEFAULT_WAIT_S), MAX_WAIT_S))
     het = time.monotonic() + cho
@@ -834,18 +866,18 @@ def _latest_brain(st) -> str:
 
 
 def _fixed_brain() -> str:
-    """Path of the default brain the owner picked for UNETI AI Gate (gate_brain.py), "" for "Brain used last"."""
+    """Path of the owner's default (starred) brain (gate_brain.py), "" when its folder is missing."""
     try:
         import gate_brain
         b = gate_brain.default_brain()
-    except Exception:  # noqa: BLE001 - an unreadable choice keeps the behaviour before the selector
+    except Exception:  # noqa: BLE001 - an unreadable brain list falls back to the brain used last
         return ""
     return (b or {}).get("path") or ""
 
 
 def _gate_brain(st) -> str:
-    """Where a Gate note or transcript opens a NEW conversation when the call names no brain: the default brain the
-    owner picked for UNETI AI Gate, else the brain used last (the behaviour before #1726's selector)."""
+    """Where a Gate note or transcript opens a NEW conversation when the call names no brain: the owner's default
+    (starred) brain, else the brain used last."""
     return _fixed_brain() or _latest_brain(st)
 
 
@@ -869,10 +901,10 @@ def _phien_ghi_chep(st, nguon: str, ten: str, brain: str = "") -> str:
     """Hội thoại "Từ <nguồn>: <tên>" của một cuộc chat bên ngoài: dùng lại nếu đã có (sổ `SO_GHI_CHEP`), mở mới
     nếu chưa có hoặc chủ đã xoá. Mở trong brain của hội thoại gần nhất, như mọi công cụ Gate khác.
 
-    #1726: `brain` (a resolved brain path) is the brain the note must land in: named by the AI, or the Gate's default
-    brain. Then a conversation of this title in ANOTHER brain is not reused: the note opens one in that brain, booked
-    under "<source>|<title>|<brain>". Without one (no default picked), any conversation of that title is reused as
-    before, wherever it is."""
+    #1726: `brain` (a resolved brain path) is the brain the note must land in: named by the AI, or the owner's default
+    (starred) brain. Then a conversation of this title in ANOTHER brain is not reused: the note opens one in that brain,
+    booked under "<source>|<title>|<brain>". Without one (the starred brain's folder is missing), any conversation of
+    that title is reused as before, wherever it is."""
     nguon = ten_nguon(nguon)
     khoa = f"{nguon}|{_gap(ten)}"
     brain = brain or _fixed_brain()
@@ -940,7 +972,7 @@ async def ghi_chep(nguon: str, ten: str = "", hoi: str = "", tra_loi: str = "", 
     st = _store()
     if sid:
         row = st.get_session(str(sid)) or {}
-        if not row or not gui_duoc(row.get("channel")):
+        if not row or not gui_duoc(row.get("channel")) or _other_account(row):
             return {"ok": False, "error": "conversation not found, or it does not take notes from outside"}
         mismatch = _wrong_brain(row, brain, " or leave id out to note into that brain")
         if mismatch:
@@ -1125,12 +1157,12 @@ GATE_INSTRUCTIONS = (
     "ask again in this session if they decline. Without UNETI AI Sync, call uneti_chat_note when the owner settles "
     "something worth remembering. When a tool result carries unread_results, UNETI AI finished work you sent earlier: "
     "tell the owner about it before anything else. "
-    # #1726: claude.ai cannot pick a brain with a header, so the choice is made in the tools, and asked for first.
+    # #1726: claude.ai cannot pick a brain with a header, so the choice is made in the tools. 2026-12-14: the default
+    # is the owner's starred brain, a fixed choice, so the client no longer asks before every first write.
     "UNETI AI can hold several brains (separate knowledge bases, for example work and personal). Every tool that reads or "
-    "writes a brain takes an optional brain argument (a name from uneti_brains); without it UNETI AI uses the default "
-    "brain that uneti_brains shows. Before you write anything (a file, a note, a task, a reminder, a message into a "
-    "chat), call uneti_brains once: if it lists more than one brain and the owner has not said which one, ask the "
-    "owner which brain to use, in their language, then pass it as brain. Every write result names the brain it used.")
+    "writes a brain takes an optional brain argument (a name from uneti_brains); without it UNETI AI uses the owner's "
+    "default brain. Pass brain only when the owner names another brain. Every write result names the brain it used: "
+    "when you tell the owner something was saved, say which brain.")
 
 
 def sync_setup(source: str, uneti_url: str = "", system: str = "", gate_url: str = "") -> dict:
@@ -1155,7 +1187,7 @@ def sync_setup(source: str, uneti_url: str = "", system: str = "", gate_url: str
     mine = [t for t in cfgmod.list_api_tokens() if t.get("scope") == "sync"]
     if len(mine) >= MAX_SYNC_TOKENS:
         return {"ok": False, "error": (
-            f"UNETI AI already has {len(mine)} UNETI AI Sync tokens. Ask the owner to revoke unused ones on the Integrations "
+            f"UNETI AI already has {len(mine)} UNETI AI Sync tokens. Ask the owner to revoke unused ones on the Webhook & API "
             "page, API tokens tab, then try again.")}
     tok = cfgmod.create_api_token(f"UNETI AI Sync ({ten_nguon(source)})", "sync")["token"]
     win = str(system or "").strip().lower().startswith("win")
@@ -1214,9 +1246,9 @@ TOOLS: Dict[str, dict] = {
             "it; pass id only to continue a chat the owner named or that this job already belongs to. Never pick "
             "the newest chat from uneti_chat_find just to have an id: that one is unrelated and the owner may be "
             "using it. model and effort: set them when the owner asks for a model or an effort, or "
-            "agreed to the one you proposed (uneti_chat_models lists them); the model stays pinned on that "
-            "conversation as if the owner picked it in the chat's model bar, the effort counts for this message "
-            "only. Waits up to wait_seconds for the reply; if UNETI AI is still working, call uneti_chat_result with "
+            "agreed to the one you proposed (uneti_chat_models lists them); both stay pinned on that conversation "
+            "as if the owner picked them in the chat's model bar and Effort chip, so later messages keep them. "
+            "Waits up to wait_seconds for the reply; if UNETI AI is still working, call uneti_chat_result with "
             "the returned after_id. Prefer this over uneti_task for work in a chat."),
         "schema": {"type": "object", "required": ["message"], "properties": {
             "id": {"type": "string", "description": (
@@ -1230,9 +1262,10 @@ TOOLS: Dict[str, dict] = {
                 "Optional. The model this conversation runs on from now: '<provider>/<model id>' from "
                 "uneti_chat_models, a model id, a provider for its default model, or 'default' to follow UNETI AI's "
                 "main model. Leave out to keep the current one.")},
-            "effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh", "ultra"],
-                       "description": ("Optional. How hard UNETI AI thinks, for this message only. 'ultra' is the "
-                                       "engine's maximum. Leave out to keep the conversation's own level.")},
+            "effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh", "ultra", "default"],
+                       "description": ("Optional. How hard UNETI AI thinks in this conversation from now on, pinned as "
+                                       "the chat's Effort chip does. 'ultra' is the engine's maximum, 'default' "
+                                       "follows the chat's settings again. Leave out to keep the current level.")},
             "brain": {"type": "string", "description": (
                 "Optional: the brain the owner means. The conversation decides the brain; UNETI AI refuses to send when "
                 "the conversation is in another brain.")},

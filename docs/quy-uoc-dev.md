@@ -99,6 +99,28 @@ thì làm bản tốt hơn PR được gửi, không merge nguyên si, và trả
 - PR ngoài đã đúng, gọn, CI xanh thì merge như thường. PR bị thay bằng bản tốt hơn thì đóng kèm lời
   cảm ơn và đường dẫn tới bản thay thế.
 
+## Lỗi quyền của một bộ não: siết quyền ngay trên bộ não đó, không đổi model (từ 2026-12-14)
+
+Chủ repo chốt 14/12/2026, sau bản sửa đầu của issue #2314 (bot khách chạy Antigravity CLI chạm được hub của chủ, bản
+sửa đó chặn Antigravity cho bot rồi cho lượt nhảy sang model kế tiếp): khi một bộ não có lỗ về quyền hay cách ly,
+cách sửa là giới hạn quyền của CHÍNH bộ não đó trên đúng đường đó, để nó vẫn chạy được với quyền đúng mức.
+
+- **Không làm:** từ chối bộ não người dùng đã chọn ("CLI này chưa dùng được cho ..."), hay tự chuyển lượt sang model
+  khác để né lỗi. Người dùng chọn model là chọn có chủ ý; đổi model sau lưng họ, hay bắt họ đổi, là lấy đi lựa chọn đó.
+- **Làm:** tìm lớp chặn có thật của chính bộ não đó và dựng rào ở đó. Thứ tự nên thử:
+  1. Cấu hình riêng cho từng lượt mà engine nhận (cờ, file cấu hình riêng, tham số phiên như `mcpServers` của
+     `agy acp`), thay vì file dùng chung của máy.
+  2. Cổng duyệt từng lần gọi công cụ do UNETI AI trả lời (`can_use_tool` của Claude, `session/request_permission` của
+     ACP), từ chối mọi thứ ngoài mức quyền.
+  3. Thư mục làm việc trống riêng, HOME riêng, môi trường không mang bí mật.
+  4. Lưới cuối (tripwire): thấy công cụ ngoài phạm vi trong luồng sự kiện thì cắt lượt ngay, bỏ chữ đã sinh, báo
+     chủ; vẫn trên cùng model.
+- **Chỗ nào chưa đo được trên CLI thật** thì ghi rõ là chưa đo trong chú thích và mô tả PR, kèm cách chủ kiểm trên
+  máy thật, chứ không lấy đó làm lý do chặn bộ não.
+- **Không thuộc luật này:** đường dự phòng khi hết hạn mức hay nhà cung cấp quá tải mà CHỦ đã bật (ví dụ
+  `quota_fallback` của bot). Đó là lựa chọn của chủ cho chuyện hết lượt, không phải cách né một lỗ quyền.
+- `REVIEW.md` coi việc chặn bộ não hay đổi model để né lỗi quyền là lỗi `important`.
+
 ## Số phiên bản: PR KHÔNG tự chọn số (từ 2026-11-04)
 
 Trước đây mỗi PR tự đặt số, tự sửa `VERSION` và đầu `CHANGELOG.md`. Vài phiên chạy song song là
@@ -215,15 +237,18 @@ Chủ repo chốt 18/10/2026: lời giải thích gập vào nút (i), không x�
 
 ## Không lặp lại tiêu đề trang (từ 0.432.0)
 
-Chủ repo chốt 01/11/2026: không lặp lại tiêu đề trang, vì tốn chỗ mà không thêm thông tin. Đầu mỗi trang đã có thanh tiêu đề chung (`.cview-head`, chữ lấy từ `page.<id>.title` và
-`page.<id>.sub`), nên:
+Chủ repo chốt 01/11/2026: không lặp lại tiêu đề trang, vì tốn chỗ mà không thêm thông tin. Từ 14/12/2026 chủ repo bỏ luôn
+thanh tiêu đề chung (`.cview-head`: biểu tượng, tên trang, một dòng mô tả) ở MỌI trang: ai bấm vào trang từ menu đều đã biết
+mình ở đâu, và trên điện thoại thanh đó chiếm một phần bảy màn hình. Tên trang giờ chỉ nằm ở menu, nên:
 
 - **Thân trang không vẽ lại tên trang**, kể cả khi kèm một câu khẩu hiệu ("Webhook: sự kiện bên ngoài gọi UNETI AI làm
   việc" ngay dưới tiêu đề "Webhook" là sai). Mở trang là vào thẳng thứ cần nhìn: số liệu, danh sách, nút bấm.
 - Nút (i) từng đứng cạnh cái tiêu đề thừa thì dời sang cạnh nút hành động chính, hoặc dùng `UnetiInfo.pair(html, nhãn)`
   với một nhãn nói đúng nội dung bên trong ("Cách lấy cookie").
 - Tiêu đề thẻ bên trong trang phải mang thông tin mới (một con số, một trạng thái), không nhắc lại tên trang hay tên tab.
-- Trang tự ẩn `.cview-head` (Nhiệm vụ, Hội thoại, Nhóm, Chat) thì được có tiêu đề riêng, vì không còn gì để lặp.
+- Đừng thêm lại `.cview-head`, cũng đừng vẽ một dòng tiêu đề thay thế ở đầu thân trang (`tests/js/test_no_page_heading.js`).
+  Trang đã có tiêu đề riêng trong bố cục của nó (Nhiệm vụ, Hội thoại, Nhóm, Plugins) thì giữ như cũ.
+- Dòng mô tả `page.<id>.sub` vẫn ở trong từ điển vì menu của linh vật dùng nó.
 - Tiết kiệm chỗ nói chung: phần tổng quan đầu trang giữ một hàng thấp, cái gì bấm mới cần thì mở trong popup thay vì
   xổ xuống đẩy cả trang.
 
@@ -259,6 +284,146 @@ thành bốn mục cho một thứ chủ coi là một. Gói `javis.zalo` 2.0.0 
   Zalo là `full`.
 - Không thuộc luật này: phần lõi của kênh Zalo (đăng nhập QR, vòng đọc Hộp thư, bot trả lời) vẫn nằm trong
   `server/zalo_*.py` như trước. Luật chỉ nói về tool mới cho model gọi.
+
+## Thêm đường API: khai ai được dùng (từ 2026-12-14)
+
+Mỗi đường API có một loại trong `server/route_access.json`: `owner` (chỉ chủ), `admin`, `member`, `plugin` (đường
+riêng của plugin dưới `/ext`) hoặc `public` (không cần đăng nhập). Đường chưa khai thì coi là `owner`.
+
+- Thêm hoặc bỏ một đường: chạy `python tests/python/test_route_access.py --update` và commit file `.json` cùng thay
+  đổi đó. Đường mới được ghi là `owner`; chỉ đổi sang loại khác khi đường đó thật sự dành cho người không phải chủ.
+- `public` phải khớp với danh sách đường miễn đăng nhập của `_auth_guard` trong `server/main.py`; test đỏ khi lệch.
+- Không tự kiểm quyền trong từng đường. Hỏi một chỗ: `access.allowed(identity.of(request), <loại>, ...)`. Người gọi
+  không rõ là ai thì `identity.of` trả `NOBODY`, không bao giờ là chủ.
+
+## Kết nối và tài khoản không phải chủ (từ 2026-12-14)
+
+Kết nối (MCP) mặc định là của chủ. Tài khoản khác chỉ dùng được kết nối đã được cấp, hỏi qua
+`access.connection_level(user_id, connection_id)`: trả `readonly`, `safe`, `full` hoặc rỗng (chưa cấp).
+
+- Trung tâm kết nối áp trần này ở hai chỗ trong `server/mcp_hub.py`: lúc dựng danh sách tool
+  (`_discover_all_cached`) và lúc gọi (`_guard`). Thêm một đường mới cho model chạm vào kết nối thì phải đi qua
+  route đã bọc `_guard`, không gọi thẳng `mcp_client`.
+- Ai đang gọi lấy từ lượt do máy chủ gắn (`_hub_account`, đọc `turn_context`), không đọc từ header.
+- Tool chưa khai loại trong catalog thì với tài khoản không phải chủ coi là ghi. Connector mới nên khai `tool_meta`
+  đầy đủ để mức Chỉ đọc còn dùng được.
+- Plugin quản lý người dùng trả lời câu hỏi `{"need": "member", "kind": "connection", "connection", "level"}` qua
+  `ctx.register_permission_provider`. Chỉ `True` mới là được.
+- Tài khoản không phải chủ chưa có công cụ plugin nào (`plugins_host._make_call` chặn lúc gọi, hub bỏ khỏi danh
+  sách) và không có `OWNER_ONLY_TOOLS`. Lý do: nhắc lịch, vòng lặp, việc nhóm chưa ghi ai tạo, lần chạy sau sẽ mang
+  quyền của chủ. Mở một công cụ plugin cho họ chỉ khi việc nó tạo ra ghi người tạo và lần chạy được đóng dấu người đó.
+- Trần này chưa đủ khi lượt của tài khoản đó có shell hoặc engine của nó cầm khoá chung của máy (`hub_token`): khoá
+  chung không kèm lượt là quyền của chủ. Đường chat bị nhốt cho tài khoản không phải chủ (D3) phải tắt shell và đưa
+  cho engine cấu hình chỉ mang khoá riêng của lượt, không mang `hub_token`. Công cụ ghi file của tài khoản đó cũng
+  không được ghi vào `UNETI/loops/`: vòng lặp là file thường và chạy trong lượt không đóng dấu, tức quyền của chủ.
+
+## Thư mục làm brain (từ 2026-12-14)
+
+Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink, junction) đặt ở đó. Brain liên kết được
+nhận ở cả hai dạng: tên liên kết và thư mục nó trỏ tới (UNETI AI chuyển brain đi ở dạng đã phân giải: header hub tự ghi,
+brain của phiên, của việc Kanban). `server/brain_scope.py` giữ luật này ở hai cửa: `main._brain_root` (lượt chat, bộ
+nhớ `_brain_memory_dir` và mọi route nhận tên brain) và `mcp_hub.resolve_vault` (header `X-Uneti-Vault`).
+
+- Chủ máy vẫn dùng được mọi thư mục, chỉ bị ghi vào `brain_outside.jsonl`. Máy một chủ không đổi gì.
+- Lượt của tài khoản khác (`identity.turn_account(turn)` khác rỗng) chỉ dùng brain trong danh sách. Hỏi thư mục ngoài
+  thì `_brain_root` trả brain mặc định, hub trả không brain nào (nguồn `REFUSED`, không lặng lẽ đổi sang brain khác).
+- Chỉ lượt quyết định. Yêu cầu HTTP không có lượt thì do lớp của route lo: route công khai (file chia sẻ) phục vụ thứ
+  chủ đã làm, nên không được đọc theo người đang đăng nhập.
+- Thêm một cửa mới nhận đường dẫn làm brain thì đi qua `_brain_root`, hoặc hỏi
+  `brain_scope.usable(folder, BRAINS_DIR, identity.turn_account(turn_context.current()))`.
+- Việc còn lại: route mở cho tài khoản khác phải tự kiểm brain bằng `usable` và `access.brain_allowed`; nhắc lịch và
+  vòng lặp nhận trường `brain` tuỳ ý và chạy không đóng dấu (quyền của chủ), nên tài khoản khác chưa có công cụ tạo
+  chúng; `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
+
+## Chat của tài khoản không phải chủ (từ 2026-12-15)
+
+Tài khoản đã đăng nhập mà không phải chủ chat trong một làn bị nhốt. `main._chat_socket` chuyển nó sang
+`_member_chat_socket` trước mọi thứ của làn chủ; luật thuần nằm ở `server/member_chat.py`.
+
+- Không nhập `_CHAT_RUNTIME`: tài khoản chỉ thấy lượt của chính nó, chủ không thấy lượt của nó trên trang chat.
+- Socket chỉ nhận tin gõ, `stop`, `ping`. Việc trang tự gửi (`typing`, `reset`, `ui_result`) bị bỏ qua im lặng, còn
+  lại báo lỗi. Không có làn giọng nói, hàng đợi học, đính kèm, steer, chạy tiếp.
+- Bộ não: mọi bộ não chủ chọn đều chạy, mỗi cái bị siết trên chính đường của nó (`main._member_stream`, theo luật
+  "Lỗi quyền của một bộ não"): 7 nguồn API gọi tool hub trong tiến trình; ChatGPT qua Responses API (không qua Codex
+  CLI nên không shell); Claude Code chặn hết tool gốc, chỉ cho `mcp__uneti`; Antigravity chạy phiên ACP cách ly của
+  bot kèm lưới chặn; Grok Build chạy KHÔNG công cụ, thư mục trống riêng, danh sách cấm ghi và lệnh máy, và lưới chặn
+  cắt lượt ở lần gọi công cụ đầu tiên. Lượt đó chỉ nhận `bypassPermissions` khi bản CLI có `--deny`; bản thiếu
+  `--deny` không nhận cờ duyệt nào (`grok_cli.permission_no_tools`), nên CLI hỏi trước mỗi công cụ gốc và không
+  có gì chạy. Chưa đo trên CLI Grok thật: Grok có báo bước Read gốc trước khi chạy không.
+  Cách kiểm trên máy thật: đăng nhập bằng tài khoản khác, nhờ Grok đọc một file của máy chủ, lượt phải kết thúc
+  không có câu trả lời.
+- Claude Code và Antigravity của lượt đó cầm khoá riêng của lượt (`turn_context.issue_key`), không bao giờ cầm
+  `hub_token`. Claude Code nhận nó trong file cấu hình riêng của lượt (`claude_config_path(bearer=...)`), xoá khi
+  lượt xong; Antigravity nhận trong entry hub của phiên ACP (`_agy_bot_hub_entry(bearer=...)`).
+- Hub: lượt có `identity.turn_account` khác rỗng luôn nhận danh sách kiểu chatbot (`for_bot`), bất kể nơi gọi truyền
+  gì: không terminal, không `run_command`, không ghi vào `plugins/`, `UNETI/`, `.git`, `.claude`. Lượt đó cũng
+  không ghi vào `memory/`, `skills/`, `agents/`, `workflows/`, và mọi file chỉ dẫn ở bất kỳ tầng nào (`CLAUDE.md`,
+  `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `GROK.md`) (`mcp_hub._account_write_refusal`):
+  lượt của chủ nạp các file đó như sự thật và chỉ dẫn, có cả shell, nên chữ của người khác không được lọt vào.
+- Tự học của chủ bỏ qua cuộc trò chuyện của tài khoản khác (`learn.other_account_conversation`): không xếp hàng,
+  không chọn khi bấm học tay, lọc cả hàng chờ cũ. Không thì chữ của người khác đi vòng vào `memory/`.
+- Nhắc lại chat cũ (`chat_recall.owners_chat`) và bộ công cụ chat cho AI bên ngoài (`chat_bridge._other_account`)
+  cũng bỏ qua cuộc trò chuyện của tài khoản khác: không thì chữ của họ vào lượt của chủ với nhãn "chat cũ của chính
+  người dùng này". Tên file có dấu `:` cũng bị từ chối với tài khoản (luồng NTFS `CLAUDE.local.md::$DATA`).
+- Còn để sau: cột lịch sử và ô tìm của chủ vẫn liệt kê chat của tài khoản mà không đánh dấu; chủ mở rồi gõ vào thì
+  lượt của chủ chạy trên lịch sử đó. Làm cùng trang dashboard cho tài khoản.
+- Brain: phải nằm trong danh sách (`brain_scope.usable`) và được nhà cấp quyền cho phép
+  (`access.brain_allowed`, câu hỏi `{"need": "member", "kind": "brain", "brain": <tên mục>}`), kể cả brain mặc
+  định. Tên hỏi là tên mục trong danh sách (`brain_scope.name`): brain liên kết luôn được hỏi bằng tên liên kết, dù
+  gọi bằng đường dẫn liên kết hay thư mục đích; hai liên kết cùng trỏ một thư mục thì không có tên nào (bị từ chối).
+  Brain mặc định nằm ngoài danh sách được hỏi bằng tên thư mục của nó, trừ khi trong danh sách có brain cùng tên
+  (khi đó bị từ chối, để quyền của brain kia không mở luôn thư mục ngoài).
+  Bị từ chối thì lượt không chạy, không lùi về brain khác.
+- Mở brain chỉ là được ĐỌC (D11, 2026-12-15). Ghi là câu hỏi riêng (`access.brain_writable`, câu hỏi
+  `{"need": "member", "kind": "brain_write", "brain": <tên mục>}`), hỏi ở mỗi lần ghi trong
+  `mcp_hub._account_write_refusal` theo tên brain mà lượt mang (`turn["brain_name"]`, `main._member_brain_name`).
+  Lượt không mang tên thì không ghi gì. Ghi chỉ rơi vào đúng brain của lượt (`turn["brain"]`): lời gọi hub chỉ sang
+  kho khác (header X-Uneti-Vault) bị từ chối. Mất quyền mở brain là mất luôn quyền ghi. Một kết nối được cấp ở mức ghi
+  vẫn ghi ra ngoài theo kết nối đó, không cần `brain_write`. Nhà cấp quyền trả lời có cho người được ghi (Admin của brain chung, người
+  trong Sub Brain riêng của họ khi có F1). Brain chỉ đọc thì prompt có khối `member_chat.READ_ONLY_NOTE`. Dù được
+  ghi, tài khoản vẫn không ghi được các vùng ở mục trên (memory, skills, plugins, file chỉ dẫn...), nên Sub Brain
+  của người khác không bao giờ có plugin do họ đặt vào.
+- File gửi vào khung chat tách theo người (A2, 2026-12-15, `staging_area.py`). Chủ giữ nguyên thư mục
+  `.staging`; tài khoản khác tải vào `.staging/accounts/<mã>/`. `/upload` và `/upload/raw` là route member, chỉ
+  tìm tên trong ngăn của người gọi. File của tài khoản có trần (`staging_area.ACCOUNT_FILE_MAX`, `ACCOUNT_TOTAL_MAX`),
+  chặn ở `_auth_guard` theo Content-Length trước khi đọc thân (có Transfer-Encoding là từ chối), giữ chỗ cho file
+  đang tải dở (`staging_area.try_reserve`) để gửi song song không vượt trần, và chặn lần nữa lúc ghi. File của chủ
+  không có trần.
+  Tool file của hub (`mcp_hub._own_upload`) cho lượt của tài khoản đọc ngăn của nó, lượt của chủ đọc `.staging` trừ
+  `accounts/`. Đó chỉ là ranh giới của hub: engine của chủ có shell (Claude Code, Codex, Grok, uneti_terminal) vẫn
+  mở được, vì chủ quản cả máy. Xoá chat, tài liệu nhóm và file dự án cũng chỉ lấy ngăn của chủ cuộc đó.
+  Viết chỗ mới đụng `.staging` thì đi qua `staging_area.area` hoặc `staging_area.holds`, đừng tự so `parents`.
+- Kênh ngoài (D6, 2026-12-16, `channel_links.py`). Tài khoản dùng bot Telegram, Zalo của chủ chỉ khi được bật kênh
+  đó (`access.channel_allowed`, câu hỏi `{"need": "member", "kind": "channel", "channel": <telegram|zalo>}`). Công
+  tắc chỉ nói có hay không: tin chạy qua `main._member_channel_answer`, cùng lõi `_member_answer` với socket, nên
+  brain, quyền ghi, kết nối và bộ não y như chat trên web, hỏi lại ở mỗi tin. Gắn bằng mã 6 số (`POST
+  /me/channel-link`), mã sống 10 phút, chỉ gắn chat riêng của đúng kênh đã xin, sai 5 lần thì chat đó chờ. Chat
+  trong danh sách cho phép của chủ luôn là của chủ, dù đã gắn. Làn chủ đóng khi không chắc: `_tg_owner_answer` và
+  `_tg_owner_command` chỉ chạy cho chat trong danh sách (`_tg_owner_chat`), vì tin xếp hàng chờ được trả lời sau mà
+  không qua cổng của lớp vận chuyển (chat vừa bỏ gắn, hay kho gắn đọc không được, rơi về đây). Chat đã gắn chỉ nhận
+  chữ (không tải file vào brain của chủ), không nhận lệnh của chủ, có `/stop` và `/unlink`; mỗi chat ghi vào một
+  cuộc chat của tài khoản. Chatbot ở mức `full` (cả ngoại lệ từng chat) chỉ chủ đặt được (`main._full_needs_owner`).
+  Còn để sau: màn lấy mã cho tài khoản (cần bản mẫu), và UNETI AI Team phải trả lời câu hỏi `kind: "channel"`.
+- Tuỳ chọn riêng của tài khoản (D7, 2026-12-15, `user_prefs.py`): thứ tự menu, giọng nói, Brain mặc định, bộ não
+  chính, lưu ở `STATE_DIR/.user-prefs.json` (không phải `STATE_DIR/accounts/`, chỗ đó của tài khoản nhà cung cấp).
+  Chủ không có mục ở đây: lựa chọn của chủ vẫn nằm ở settings và con trỏ Brain mặc định. Route `GET/POST /me/prefs`
+  là member. Brain và bộ não lưu ở đây chỉ là mong muốn: mỗi lượt kiểm lại (`_member_default_brain`,
+  `_member_model_cfg`), bị rút quyền hay mất khoá thì rơi về lựa chọn của máy, không mở thêm gì. Bộ não phải đã kết
+  nối trên máy (`_routing_connected_ids`) và được nhà cấp quyền cho (`access.model_allowed`, câu hỏi
+  `{"need": "member", "kind": "model", "provider": <id>, "model": <id hoặc "">}`), vì lượt chạy tốn khoá hay gói
+  của chủ. Tệp hỏng thì không ghi đè (`_read_all(strict=True)`). Brain mặc định chỉ
+  áp cho cuộc chat MỚI mở ở "brain"; cuộc cũ giữ brain của nó. Giọng của tài khoản dùng cho tin thoại trong lượt của
+  nó (`voice_note._account_voice`). Xoá tài khoản thì xoá luôn mục này.
+- Cuộc trò chuyện tạo ra ghi người tạo là tài khoản đó; tài khoản chỉ ghi vào và dừng cuộc của mình. Mỗi tin hỏi lại
+  `access.account_open` và lớp của `WS /ws`, nên khoá tài khoản có hiệu lực ngay ở tin kế.
+- Prompt: khối `member_chat.HEAD` rồi `build_system_prompt(personal=False)` (bỏ hồ sơ cá nhân và mức dùng của chủ).
+- Lỗi của engine chỉ vào nhật ký máy chủ, trang chỉ nhận câu chung (lỗi có thể nêu khoá, gói của chủ).
+- Trang dashboard cho tài khoản khác (lịch sử, danh sách cuộc trò chuyện) chưa mở: các route đó vẫn là "owner".
+- Mức dùng theo người (E4a, 2026-12-15): mỗi dòng `usage-events.jsonl` ghi từ `usage_store.record` có khoá `who`
+  lấy từ lượt đang chạy (`usage_store.who`): `user` (`identity.turn_user`), `brain` (tên trong danh sách brain, như
+  khi cấp quyền, qua `usage_store.BRAIN_LABEL` do main.py gắn), `conversation`, `channel`. Lượt mới hay việc nền mới
+  phải ghi `brain` vào turn (`identity.stamp_turn` hoặc `turn["brain"]`), không thì dòng mức dùng thiếu Brain. Lối
+  chat mới phải gọi `usage_store.record` khi engine báo usage: Grok và Antigravity từng thiếu bước này.
 
 ## Viết CHANGELOG.md
 
@@ -336,3 +501,15 @@ GitHub Actions không còn là chốt bắt buộc: bản mới được kiểm 
 7. File cài đặt chỉ build lại khi `packaging/` đổi, rồi đẩy bằng `python tools/image/publish_download.py <file> desktop/<tên>`.
    GitHub không còn build hay đăng image và file cài khi merge (`release.yml` chỉ đánh số, `docker-publish.yml` và
    `desktop-installers.yml` trên `main` chỉ chạy tay).
+   **Riêng `UNETI-AI-Setup.exe` không build trên máy cloud (từ 2026-12-06):** file này ký số qua SignPath, mà SignPath chỉ
+   ký file do workflow trên GitHub build. Bộ cài Windows đổi thì bấm **Run workflow** ở *Desktop installers* trên `main`,
+   chủ repo duyệt yêu cầu ký ở SignPath trong hai tiếng, rồi chép đúng file đã ký trên release `desktop` sang link tải.
+   Lệnh ở mục "Publishing a signed installer" của `docs/code-signing-policy.md`. Đẩy một `.exe` build chỗ khác lên
+   `dl/desktop/` là thay file đã ký bằng file chưa ký.
+8. Bản dự phòng tự theo GitHub (từ 2026-12-02). `GitHub` hỏi GitHub trước; GitHub không trả lời thì đọc bản sao
+   trên Cloudflare R2, cuối cùng mới tới bản cũ trên GitLab. Workflow **Mirror to R2** (`.github/workflows/mirror-r2.yml`)
+   chạy `tools/mirror/sync_r2.py` sau mỗi lần đẩy lên `main` và 10 phút một lần: chép uneti-ai, javis-store, javis-zalo
+   (bản git tĩnh), file lẻ máy cài đọc, gói store và file nén từng tag của javis-zalo. Chỉ chép thứ đã đổi, xác thực bằng
+   token OIDC như workflow image nhưng chỉ được ghi các khoá dự phòng. File nén theo tag ghi một lần rồi không bao giờ
+   thay, vì npm nhớ byte của bản đã cài. Muốn chạy tay từ máy cloud:
+   `UNETI_PUSH_TOKEN_FILE=<file khoá> python tools/mirror/sync_r2.py` (thêm `--dry-run` để chỉ xem).

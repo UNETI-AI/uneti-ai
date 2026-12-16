@@ -12,7 +12,7 @@ Since 0.71.0 UNETI AI talks on Slack and WhatsApp, in the same two ways as Teleg
 | How UNETI AI connects | Socket Mode: UNETI AI opens the connection, **no domain needed** | Webhook: Meta calls UNETI AI, **needs an HTTPS domain** |
 | Groups | Channels (UNETI AI answers when mentioned, in the thread) | Private chats only |
 | Files | Images and documents, both ways | Images and documents, both ways |
-| Voice messages | Transcribed (needs a Groq key on the Models page) | Transcribed (same) |
+| Voice messages | Transcribed (needs one ear: a ChatGPT plan, a Groq/OpenAI/Gemini key or the offline ear) | Transcribed (same) |
 | Writing first | Anytime | Only within 24 hours of the person's last message |
 
 ---
@@ -92,7 +92,7 @@ Bot commands start with `!` instead of `/` on Slack, because Slack keeps `/` for
 
 WhatsApp only works through Meta's official **WhatsApp Business Cloud API**. UNETI AI itself never logs into a personal WhatsApp account (that breaks WhatsApp's terms and gets numbers banned).
 
-**Personal WhatsApp by QR code** (like personal Zalo) comes from the `uneti.whatsapp` Store pack, from UNETI AI 0.681.0. It runs on the unofficial Baileys library: whoever installs it reads the warnings on the QR screen and takes the ban risk themselves. Guide and full warnings: [whatsapp-ca-nhan.md](https://github.com/blogminhquy/javis-store/blob/main/huong-dan/whatsapp-ca-nhan.md). For a bot that answers many customers, keep the official path below.
+**Personal WhatsApp by QR code** comes from the `uneti.whatsapp` Store pack, from UNETI AI 0.681.0. It runs on the unofficial Baileys library: whoever installs it reads the warnings on the QR screen and takes the ban risk themselves. Guide and full warnings: [whatsapp-ca-nhan.md](https://github.com/blogminhquy/javis-store/blob/main/huong-dan/whatsapp-ca-nhan.md). For a bot that answers many customers, keep the official path below.
 
 ### Before you start
 

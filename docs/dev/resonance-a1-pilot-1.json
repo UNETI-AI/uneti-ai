@@ -82,7 +82,7 @@
         },
         {
           "type": "tool_result",
-          "content": "Exit code 2\n00 - Dashboard\n01 - Daily Log\n02 - Weekly Log\n03 - Monthly Log\n04 - Future Log\nAGENTS.md\nCLAUDE.md\nUneti\nagents\nattachments\nmemory\nskills\nsources\nwiki\nworkflows"
+          "content": "Exit code 2\n00 - Dashboard\n01 - Daily Log\n02 - Weekly Log\n03 - Monthly Log\n04 - Future Log\nAGENTS.md\nCLAUDE.md\nUNETI AI\nagents\nattachments\nmemory\nskills\nsources\nwiki\nworkflows"
         },
         {
           "type": "tool_call",

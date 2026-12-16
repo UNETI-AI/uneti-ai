@@ -627,10 +627,22 @@
   }
   // Actions the server cannot take back wait 6 s so "Undo" can cancel them before the server is told.
   function later(id, msg, commit) {
-    S.hidden[id] = 1; applyHidden(); render();
+    var st = S;
+    st.hidden[id] = 1; applyHidden(); render();
     var done = false;
-    var timer = setTimeout(async function () { done = true; var r = await commit(); delete S.hidden[id]; if (r && r.ok === false) toast(r.error || tw("nv.err.generic")); await load(); render(); }, 6000);
-    toast(msg, function () { if (done) return; clearTimeout(timer); delete S.hidden[id]; load().then(render); });
+    // Issue 2061 (2026-12-02): leaving the page sets S to null; the commit still runs, but the page it belonged to is
+    // gone, so nothing more is drawn ("Cannot read properties of null (reading 'hidden')").
+    var timer = setTimeout(async function () {
+      done = true; var r = await commit(); delete st.hidden[id];
+      if (r && r.ok === false) toast(r.error || tw("nv.err.generic"));
+      if (S !== st) return;
+      await load(); if (S === st) render();
+    }, 6000);
+    toast(msg, function () { if (done) return; clearTimeout(timer); delete st.hidden[id]; if (S === st) load().then(function () { if (S === st) render(); }); });
+  }
+  function jobsChanged(r) {
+    try { window.dispatchEvent(new CustomEvent("uneti:agent-jobs-changed")); } catch (e) { /* node */ }
+    return r;
   }
   async function act(promise, okMsg, undo) {
     // "Nhịp hôm nay": what the day looked like before, so the change can be celebrated (clean day, overdue cleared, milestone).
@@ -1310,7 +1322,8 @@
     } else if (it.st === "run") acts = '<button type="button" class="nv-btn" data-act="stop" data-id="' + esc(it.id) + '">' + ic("square") + esc(tw("nv.a.stop")) + "</button>";
     else if (it.src === "kanban" && it.st === "ask" && it.blockKind === "capability") acts = '<button type="button" class="nv-btn pri" data-act="grant" data-id="' + esc(it.id) + '">' + ic("key-round") + esc(tw("nv.a.grant")) + "</button>";
     // 2026-11-08: the acceptance check failed the result. Nothing to answer, so two choices instead of a reply box.
-    else if (it.src === "kanban" && it.st === "ask" && it.blockKind === "acceptance_failed") acts = '<button type="button" class="nv-btn pri" data-act="accfix" data-id="' + esc(it.id) + '">' + ic("rotate-cw") + esc(tw("nv.a.accfix")) + '</button><button type="button" class="nv-btn" data-act="accok" data-id="' + esc(it.id) + '">' + ic("check") + esc(tw("nv.a.accok")) + "</button>";
+    // 2026-12-15: "Use the result" leads (a fix round already failed once), the same order as the assistant's card.
+    else if (it.src === "kanban" && it.st === "ask" && it.blockKind === "acceptance_failed") acts = '<button type="button" class="nv-btn pri" data-act="accok" data-id="' + esc(it.id) + '">' + ic("check") + esc(tw("nv.a.accok")) + '</button><button type="button" class="nv-btn" data-act="accfix" data-id="' + esc(it.id) + '">' + ic("rotate-cw") + esc(tw("nv.a.accfix")) + "</button>";
     else if (it.src === "kanban" && it.st === "ask" && it.status === "review") acts = '<button type="button" class="nv-btn pri" data-act="approve" data-id="' + esc(it.id) + '">' + ic("check") + esc(tw("nv.a.approve")) + "</button>";
     else if (!FIN[it.st] && it.st !== "ask") acts = '<button type="button" class="nv-btn pri" data-act="run" data-id="' + esc(it.id) + '">' + ic("play") + esc(it.st === "calm" ? tw("nv.a.retry") : tw("nv.a.run")) + "</button>";
     var prog = isRep ? (it.on ? tw("nv.rep.next", { t: it.next ? whenText(it.next) : "-" }) : tw("nv.rep.off"))
@@ -1885,8 +1898,9 @@
         if (!window.confirm(tw("kanban.confirm_grant"))) return;
         return act(postForm("/kanban/task/grant", { brain: b, id: it.ref }), tw("nv.ok.granted"));
       case "approve": return act(postForm("/kanban/task/move", { brain: b, id: it.ref, status: "done" }), tw("nv.ok.approved"));
-      case "accfix": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "fix" }), tw("nv.ok.accfix"));
-      case "accok": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "accept" }), tw("nv.ok.accok"));
+      // jobsChanged: the chat's failed-check card reads its job again.
+      case "accfix": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "fix" }), tw("nv.ok.accfix")).then(jobsChanged);
+      case "accok": return act(postForm("/kanban/task/acceptance", { brain: b, id: it.ref, decision: "accept" }), tw("nv.ok.accok")).then(jobsChanged);
       case "resolve": return act(postJSON("/incidents/resolve", { id: id }), tw("nv.ok.resolved"));
       case "here": return act(postForm("/schedules/this-machine", { runs: el.dataset.v }), el.dataset.v === "1" ? tw("nv.here.start_ok") : tw("nv.here.stop_ok"));
       case "gochan": if (window.UnetiNav && window.UnetiNav.go) window.UnetiNav.go("channels"); return;

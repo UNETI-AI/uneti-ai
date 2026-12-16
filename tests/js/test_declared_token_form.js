@@ -13,8 +13,8 @@
    7. Duplicate warning: an option on a network a core channel answers is never picked by itself, is marked in the list,
       and picking it shows a warning whose box must be ticked before a token is given; the saved pick of an edit is
       not asked again.
-   8. `open_connections`: a select listing Connections-page accounts gets an Open Connections button, which closes the
-      form and opens the Connections page; a select without it gets none.
+   8. `open_connections`: a select listing Apps-page accounts gets an Open Apps button, which closes the
+      form and opens the Apps page; a select without it gets none.
    9. A list loaded by its button after typing the fields it needs (Pancake: Page ID + token, then Check page) picks its
       only item, instead of still reading "Press Check page". A list that loads by itself still never picks once the
       owner typed: a key pasted while the connection list was on its way is kept, not wiped by the auto-picked one.
@@ -106,8 +106,10 @@ const window = { t: (k, v) => k + (v ? ":" + JSON.stringify(v) : ""), crypto: re
                  UnetiNav: { go: (p) => went.push(p) } };
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 const fd = (o) => ({ form: o });
+// Key boxes are masked text from the file's own SECRET constant (2026-12-06).
+const SECRET_DECL = (CV.match(/var SECRET = '[^']+';/) || [""])[0];
 const drawTokenForm = new Function("api", "fd", "esc", "window", "infoBtn", "infoBody", "ic",
-  SRC + "\nreturn drawTokenForm;")(api, fd, esc, window, () => "", (h) => "<div>" + h + "</div>", () => "");
+  SECRET_DECL + "\n" + SRC + "\nreturn drawTokenForm;")(api, fd, esc, window, () => "", (h) => "<div>" + h + "</div>", () => "");
 
 const FORM = { fields: [
   { key: "connection_id", type: "select", label: "WS", send: true, required: false, initial: "meta.connection_id",
@@ -183,10 +185,11 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const s3 = h3.querySelector("#htF_secret");
   check("6. generate button drawn", !!h3.querySelector('[data-gen="secret"]') && !!h3.querySelector('[data-copy="secret"]'));
   check("6. no generate button on plain fields", !h3.querySelector('[data-gen="account_id"]'));
+  check("6. masked before generating", s3.dataset.secret !== "shown");
   h3.querySelector('[data-gen="secret"]').onclick();
   const v1 = s3.value;
   check("6. 64 hex chars", /^[0-9a-f]{64}$/.test(v1), v1);
-  check("6. shown after generating", s3.type === "text");
+  check("6. shown after generating", s3.dataset.secret === "shown");
   h3.querySelector('[data-gen="secret"]').onclick();
   check("6. a new value each press", s3.value !== v1 && /^[0-9a-f]{64}$/.test(s3.value));
   h3.querySelector("#htF_account_id").value = "a"; h3.querySelector("#htF_username").value = "u";
@@ -226,7 +229,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check("7. edit restores the saved covered account", h7.querySelector("#htF_account_id").value === "ig1");
   check("7. edit of the saved pick shows no warning", h7.querySelector('[data-dup="account_id"]').hidden === true && k7.ackedNetwork() === "");
 
-  // ---- Open Connections ----
+  // ---- Open Apps ----
   const CONN_FORM = { fields: [
     { key: "connection", type: "select", label: "Number", send: true, required: true,
       options: { url: "/ext/p/connections", list: "connections", value: "id", label: "{label}", from: [], fill: {},
@@ -241,7 +244,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check("8. no button on a select without the flag", !h.querySelector('[data-conn="connection_id"]')
         && !h.querySelector('[data-conn="account"]'));
   b8.onclick();
-  check("8. it closes the form and opens the Connections page", modal.parentNode.removed[0] === modal
+  check("8. it closes the form and opens the Apps page", modal.parentNode.removed[0] === modal
         && went.join() === "mcp", went.join());
 
   // ---- Check page after typing ----

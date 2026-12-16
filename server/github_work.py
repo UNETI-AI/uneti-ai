@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+import sys
 import threading
 import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -312,20 +313,20 @@ _PERM_RE = re.compile(r"(returned error: 403|returned error: 404|Permission to \
 
 def auth_message() -> str:
     return _c("GitHub không nhận đăng nhập của UNETI AI khi đẩy code: chưa kết nối, hoặc token đã hết hạn hay bị thu hồi. "
-              "Vào trang Kết nối, đăng nhập lại GitHub. Kết nối xong UNETI AI tự đẩy lại ngay, không cần nhắn gì, code "
+              "Vào trang Ứng dụng, đăng nhập lại GitHub. Kết nối xong UNETI AI tự đẩy lại ngay, không cần nhắn gì, code "
               "đã commit trên máy không mất.",
               "GitHub did not accept UNETI AI's sign-in when pushing: not connected, or the token expired or was revoked. "
-              "Sign in to GitHub again on the Connections page. Once connected UNETI AI pushes again on its own, no "
+              "Sign in to GitHub again on the Apps page. Once connected UNETI AI pushes again on its own, no "
               "message needed; the committed code on this machine is safe.")
 
 
 def _perm_message(full_name: str) -> str:
     login = (github_repos.status().get("login") or "?") if github_repos.token() else "?"
     return _c(f"Tài khoản GitHub {login} không có quyền ghi vào {full_name}. Đăng nhập bằng nút Đăng nhập với GitHub thì "
-              "cài app UNETI AI cho repository này (trang Kết nối, phần chọn repository); dùng token thì token cần quyền ghi Contents "
+              "cài app UNETI AI cho repository này (trang Ứng dụng, phần chọn repository); dùng token thì token cần quyền ghi Contents "
               "(token cổ điển: quyền repository). Sửa xong UNETI AI tự đẩy lại.",
               f"GitHub account {login} cannot write to {full_name}. With Sign in with GitHub, install the UNETI AI app on "
-              "this repository (Connections page, repository picker); with a token, it needs Contents write (classic token: the "
+              "this repository (Apps page, repository picker); with a token, it needs Contents write (classic token: the "
               "repository scope). Once fixed UNETI AI pushes again on its own.")
 
 
@@ -438,7 +439,7 @@ def ship(sid: str, brain: str, repo: Dict[str, Any], report: Dict[str, Any]) -> 
         # The last PR of this chat is merged: what comes now is a new job on the branch the worktree is on.
         row = st().update(sid, fn, branch="", head_sha="", pr_number=0, pr_url="", pr_node_id="", ci="none",
                           integ="no_pr", post_merge="", merged_sha="", fix_rounds=0, rerun_used=0)
-    sha = commit_all(repo["worktree"], f"{title[:72]}\n\nUneti chat {sid[:8]}")
+    sha = commit_all(repo["worktree"], f"{title[:72]}\n\nUNETI AI chat {sid[:8]}")
     # The branch is fixed once a push to it went through. A name stored by a push that never did (GitHub held other
     # history under it, or a row from before the clash check) is not ours yet: decide again, else every retry and
     # the "Push again" button hit the same taken name forever (uneti-ai.github.io-blog, 14/11/2026).
@@ -829,7 +830,7 @@ def _ci_snapshot(row: Dict[str, Any]) -> Dict[str, Any]:
 # Why a red job came with no log. The fix turn used to get only a link, and the engine went looking for a bug in code
 # that builds fine (owner, 23/11/2026: uneti-ai.github.io-blog PR #58, a private repo whose job left no log at all).
 NO_LOG_DENIED = ("GitHub từ chối cho đọc log của job này (GitHub {status}): token GitHub của UNETI AI thiếu quyền Actions "
-                 "(Read). Người dùng cấp thêm ở thẻ GitHub trên trang Kết nối. Không có log thì đừng đoán lỗi trong code.")
+                 "(Read). Người dùng cấp thêm ở thẻ GitHub trên trang Ứng dụng. Không có log thì đừng đoán lỗi trong code.")
 NO_LOG_NEVER_RAN = ("GitHub không có log cho job này: job gần như chắc chưa hề chạy (repo private hết phút GitHub "
                     "Actions, chạm hạn mức chi tiêu, hoặc máy chạy CI lỗi). Nếu đúng commit này "
                     "chạy xanh ở máy thì lỗi không nằm ở code: nói rõ vậy, không sửa gì, và chỉ người dùng "
@@ -1011,7 +1012,7 @@ async def merge_now(row: Dict[str, Any], pr: Dict[str, Any], by_person: bool = F
     lock = _MERGE_LOCKS.setdefault(fn.lower(), asyncio.Lock())
     async with lock:
         # A person pressing Merge again after a failure is a new decision; the automatic attempt happens once per head.
-        key = f"merge:{fn}:{head}" + (f":person:{time.time():.0f}" if by_person else "")
+        key = f"merge:{fn}:{head}" + (f":person:{time.time_ns()}" if by_person else "")
         if not st().mark_step(key):
             return st().get(sid, fn) or row
         gh = github_repos.client()
@@ -1025,6 +1026,13 @@ async def merge_now(row: Dict[str, Any], pr: Dict[str, Any], by_person: bool = F
             return st().get(sid, fn) or row
         if fresh.get("mergeable") is False:
             return await _conflict(row)
+        if by_person and fresh.get("draft") and row.get("pr_node_id"):
+            # UNETI AI opens drafts and marks them ready only on green CI (on_green). Without CI, a person's Merge on
+            # this same head is that go-ahead; otherwise GitHub refuses the merge of a draft.
+            try:
+                await asyncio.to_thread(gh.mark_ready, fn, row["pr_node_id"])
+            except (GitHubError, github_repos.RepoError):
+                pass
         rec = github_repos.find(row.get("brain") or "", fn) or {}
         last_err = ""
         for method in rec.get("merge_methods") or ["squash", "merge", "rebase"]:
@@ -1241,10 +1249,22 @@ async def check_post_merge(row: Dict[str, Any]) -> Dict[str, Any]:
                            f"**{fn}**: merged, but the checks on {row.get('base_branch')} after the merge failed. "
                            "Waiting next jobs will not start until the branch is green again."), False,
                    once=f"postred:{sid}:{fn}:{sha}")
+        if not st().queue_list(sid):
+            _release_worktrees(sid)
         return row
     row = st().update(sid, fn, post_merge="green")
     await maybe_next(sid)
     return row
+
+
+def _release_worktrees(sid: str) -> None:
+    """Every repo of the chat is merged and checked and no next job waits: the chat is done working, so its worktree
+    goes now, in the background (worktree_janitor, 2026-12-15). Its next turn rebuilds it on the branch it was on."""
+    try:
+        import worktree_janitor
+        worktree_janitor.release_chat_soon(sid, trigger="merged")
+    except Exception as e:  # noqa: BLE001 - a cleanup must never break the watcher
+        print(f"[worktree cleanup] merged {str(sid)[:12]}: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 async def maybe_next(sid: str) -> bool:
@@ -1254,6 +1274,7 @@ async def maybe_next(sid: str) -> bool:
         return False
     job = st().queue_take(sid)
     if not job:
+        _release_worktrees(sid)
         return False
     prompt = (f"{FIX_MARKER} Việc kế tiếp người dùng đã giao (PR trước đã merge, kiểm tra sau merge đã qua):\n"
               f"{job['text']}\n\nLàm việc này trên nhánh mới tách từ nhánh chính mới nhất. Chỉ làm đúng việc này.")
@@ -1573,24 +1594,27 @@ async def review_fix(sid: str, full_name: str) -> Dict[str, Any]:
 
 
 async def review_skip(sid: str, full_name: str, merge: bool = True) -> Dict[str, Any]:
-    """"Skip and merge": the findings stop holding the PR, and it merges now when CI is green."""
+    """"Skip and merge": the findings stop holding the PR, and it merges now when CI is green.
+
+    "merge_failed" counts too: a person asking again after a refused merge (a draft since marked ready) is a new
+    decision. merge_now reads the PR again first, so a moved head goes back to CI instead of merging."""
     row = _review_row(sid, full_name)
     gate = dict(row.get("gate") or {})
     if gate.get("review_open"):
         gate["review_dismissed"] = gate.pop("review_open")
         row = st().update(sid, full_name, gate=gate)
-    await _say(sid, _c(f"**{full_name}**: đã bỏ qua các phát hiện của review chéo theo lựa chọn của bạn.",
-                       f"**{full_name}**: the cross-review findings were skipped, as you chose."), True)
-    if merge and row.get("integ") == "ready" and row.get("ci") in ("green", "no_ci"):
+        await _say(sid, _c(f"**{full_name}**: đã bỏ qua các phát hiện của review chéo theo lựa chọn của bạn.",
+                           f"**{full_name}**: the cross-review findings were skipped, as you chose."), True)
+    if merge and row.get("integ") in ("ready", "merge_failed") and row.get("ci") in ("green", "no_ci"):
         return await merge_by_person(sid, full_name)
     return {"row": _row_view(row)}
 
 
 def _rerun_denied(status: int) -> str:
     return _c(f"GitHub không cho chạy lại (GitHub {status}): token GitHub của UNETI AI cần quyền Actions là Read and "
-              "write. Cấp thêm ở thẻ GitHub trên trang Kết nối rồi thử lại.",
+              "write. Cấp thêm ở thẻ GitHub trên trang Ứng dụng rồi thử lại.",
               f"GitHub refused the rerun (GitHub {status}): UNETI AI's GitHub token needs Actions set to Read and write. "
-              "Grant it on the GitHub card of the Connections page, then try again.")
+              "Grant it on the GitHub card of the Apps page, then try again.")
 
 
 async def rerun_ci(sid: str, full_name: str) -> Dict[str, Any]:
@@ -1668,7 +1692,7 @@ def add_lesson(brain: str, full_name: str, lesson: str) -> bool:
     cur = (cur + [lesson])[-LESSONS_MAX:]
     p = lessons_path(brain, full_name)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(f"# Bài học của repo {full_name}\n\nUneti tự ghi khi một lỗi thật vừa được sửa. Mỗi dòng một bài học.\n\n"
+    p.write_text(f"# Bài học của repo {full_name}\n\nUNETI AI tự ghi khi một lỗi thật vừa được sửa. Mỗi dòng một bài học.\n\n"
                  + "\n".join(f"- {x}" for x in cur) + "\n", encoding="utf-8")
     return True
 

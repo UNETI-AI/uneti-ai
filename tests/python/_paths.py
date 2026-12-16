@@ -47,6 +47,9 @@ _os.environ["UNETI_NO_REAL_TEAM_ENGINE"] = "1"
 _os.environ["UNETI_SKIP_BROWSER"] = "1"
 # No test asks Groq, OpenAI or Google for their model lists (server/stt_models.py, 2026-11-08).
 _os.environ["UNETI_NO_STT_MODEL_DISCOVERY"] = "1"
+# A live bot waits a random few seconds before it sends (chatbot_runtime._reply_sleep, 2026-12-04). Tests drive the live
+# transports and look for the reply a moment later, so they skip that wait; test_bot_reply_delay checks the wait itself.
+_os.environ["UNETI_NO_REPLY_DELAY"] = "1"
 
 # A test started inside a live UNETI AI container must not see its state folder, brains or admin password (owner incident
 # 2026-11-22, see _live_env.py). Before the temp folder below moves, so a folder a test made earlier in the system temp
@@ -163,6 +166,10 @@ def _dat_thu_muc_tam():
         goc = tempfile.gettempdir()
         _quet_rac_cu(goc)
         p = tempfile.mkdtemp(prefix=f"{_TAM_TIEN_TO}{os.getpid()}-", dir=goc)
+    if sys.platform == "darwin":
+        # macOS keeps the temp folder behind the system /var -> /private/var link, and the self-improvement
+        # link checks refuse any linked path component, so hand every test the resolved folder instead.
+        p = os.path.realpath(p)
     for k in ("TMP", "TEMP", "TMPDIR", "UNETI_TEST_TMP"):
         os.environ[k] = p
     tempfile.tempdir = p

@@ -4,7 +4,7 @@
 
 Hướng dẫn này đi từng cú bấm, dành cho người làm lần đầu. Lần đầu mất khoảng 20 phút, chủ yếu là cài app trên trang Meta. Thêm Trang mới về sau chỉ vài cú bấm.
 
-> **Nối một lần, dùng cho cả ba việc:** bot trả lời tin nhắn, trả lời bình luận, và UNETI AI đăng bài lên Fanpage (ngay khi bạn nhờ hoặc tự động theo lịch). Mọi thao tác trong UNETI AI làm ở một chỗ: thẻ **Facebook Messenger** ở trang **Kết nối**. Nối xong, Fanpage tự có trong danh sách kênh của trang Chatbot, không phải thêm lại ở chỗ nào khác.
+> **Nối một lần, dùng cho cả ba việc:** bot trả lời tin nhắn, trả lời bình luận, và UNETI AI đăng bài lên Fanpage (ngay khi bạn nhờ hoặc tự động theo lịch). Mọi thao tác trong UNETI AI làm ở một chỗ: thẻ **Facebook Messenger** ở trang **Ứng dụng**. Nối xong, Fanpage tự có trong danh sách kênh của trang Chatbot, không phải thêm lại ở chỗ nào khác.
 
 Trước khi bắt đầu, bạn cần:
 
@@ -87,7 +87,7 @@ Kết quả đúng: các quyền đều hiện **Sẵn sàng thử nghiệm**. T
 
 **2.1. Lấy hai địa chỉ từ UNETI AI**
 
-- Mở UNETI AI bằng tên miền HTTPS, vào trang **Kết nối**, thẻ **Facebook Messenger**, bấm **Kết nối**.
+- Mở UNETI AI bằng tên miền HTTPS, vào trang **Ứng dụng**, thẻ **Facebook Messenger**, bấm **Kết nối**.
 - Form hiện sẵn hai dòng, mỗi dòng có nút **Chép**:
   - **Địa chỉ quay về**, dạng `https://<tên-miền-Uneti-của-bạn>/messenger/oauth/callback`
   - **Link chính sách quyền riêng tư**, dạng `https://<tên-miền-Uneti-của-bạn>/messenger/privacy`
@@ -146,7 +146,7 @@ Chưa có bot thì UNETI AI chưa nhận tin, Hộp thư cũng trống.
 
 Một bot trực được nhiều kênh cùng lúc (nhiều Fanpage, cả Zalo), dùng chung một Agent và giờ trực. Mỗi bot trực tối đa **100 Fanpage** (Instagram đi kèm Trang nên tính chung), các kênh khác tối đa 20 tài khoản mỗi bot.
 
-**Đăng bài:** không cần cài thêm gì. Nhắn UNETI AI kiểu "đăng bài này lên Fanpage kèm 3 ảnh" hoặc "8 giờ sáng mỗi ngày đăng một bài giới thiệu sản phẩm" là UNETI AI dùng đúng kết nối này. Đăng và sửa bài là việc thật, công khai, nên chỉ chạy khi UNETI AI ở mức Toàn quyền. Muốn đổi cách xử lý bình luận về sau: trang **Kết nối**, thẻ Facebook Messenger, **Xem chi tiết**, ô Bình luận Fanpage ở từng Trang.
+**Đăng bài:** không cần cài thêm gì. Nhắn UNETI AI kiểu "đăng bài này lên Fanpage kèm 3 ảnh" hoặc "8 giờ sáng mỗi ngày đăng một bài giới thiệu sản phẩm" là UNETI AI dùng đúng kết nối này. Đăng và sửa bài là việc thật, công khai, nên chỉ chạy khi UNETI AI ở mức Toàn quyền. Muốn đổi cách xử lý bình luận về sau: trang **Ứng dụng**, thẻ Facebook Messenger, **Xem chi tiết**, ô Bình luận Fanpage ở từng Trang.
 
 ---
 

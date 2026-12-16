@@ -96,7 +96,7 @@ check("gọi lần hai không ghi lại vô ích (idempotent)", G._ensure_gitign
 d2 = tempfile.mkdtemp()
 (Path(d2) / ".gitignore").write_text(
     "# UNETI AI brain - KHÔNG commit: khoá, log thô (có thể chứa secret), nhật ký nền.\n"
-    ".uneti-learn.lock\nUneti/learn-log/\nattachments/\ninbox/\n*.tmp\n\n"
+    ".uneti-learn.lock\nUNETI/learn-log/\nattachments/\ninbox/\n*.tmp\n\n"
     "# luat rieng cua toi\nbao-mat/\n", encoding="utf-8")
 gi2 = _gi(d2)
 check("nâng cấp: giữ nguyên luật riêng của user", "bao-mat/" in gi2)

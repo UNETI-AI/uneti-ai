@@ -1,4 +1,4 @@
-<!-- translated-from: QUICKSTART.en.md sha256:338011fb77ad -->
+<!-- translated-from: QUICKSTART.en.md sha256:785c8eed7bc0 -->
 # UNETI AI - Hızlı başlangıç
 
 *[English](../../../QUICKSTART.en.md) · [Tiếng Việt](../../../QUICKSTART.md) · [简体中文](../zh/QUICKSTART.md) · [Español](../es/QUICKSTART.md) · [日本語](../ja/QUICKSTART.md) · [हिन्दी](../hi/QUICKSTART.md) · [Português](../pt-BR/QUICKSTART.md) · [한국어](../ko/QUICKSTART.md) · [Русский](../ru/QUICKSTART.md) · [Deutsch](../de/QUICKSTART.md) · [Français](../fr/QUICKSTART.md) · [Bahasa Indonesia](../id/QUICKSTART.md) · **Türkçe***
@@ -10,30 +10,18 @@ UNETI AI'u birkaç dakikada çalıştırın. Ayrıntılı kılavuzlar: [docs/en/
 UNETI AI'i diğer uygulamalar gibi kurun: tek bir dosya indirin, açın ve her gün tıklayacağınız bir UNETI AI simgesi edinin. Yükleyici bilgisayarda neyin eksik olduğunu (Git, Python, Node, yapay zekâ beyinleri) kontrol eder ve yalnızca onları kurar.
 
 - **Windows 10/11:** [UNETI-AI-Setup.exe](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-Setup.exe) dosyasını indirin, çift tıklayın ve sonuna kadar İleri'ye basın. Kurulum ilerlemesi adım adım Setup penceresinin içinde görünür (birkaç dakika), ayrı bir siyah pencere açılmaz. Bittiğinde Masaüstünde ve Başlat menüsünde bir UNETI AI simgesi olur.
-- **macOS 11 veya üzeri:** **Terminal**'i açın (Launchpad, Terminal yazın), bu satırı yapıştırın ve Enter'a basın. Bu şekilde kurulduğunda macOS uyarı göstermez:
-  ```
-  curl -fsSL https://raw.githubusercontent.com/uneti-ai/uneti-ai/main/packaging/macos/get-uneti.sh | bash
-  ```
-  UNETI AI'i indirir, **UNETI AI**'u **Uygulamalar** klasörüne kopyalar ve doğrudan Terminal penceresinde kurar (bir UNETI AI yönetici hesabı belirlemenizi ve Mac parolanızı bir kez sorabilir). Ardından UNETI AI'u Launchpad'den açın.
-
-  Dosya mı tercih edersiniz? [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip) dosyasını indirin, açın, **UNETI AI**'u **Uygulamalar** klasörüne sürükleyin ve Launchpad'den açın. Henüz bir Apple Developer ID ile imzalanmadığı için macOS ilk açılışı engeller: nasıl izin verileceği aşağıdaki "engellendi" bölümünde.
+- **macOS 11 veya üzeri:** [UNETI-AI-macOS.zip](https://github.com/uneti-ai/uneti-ai/releases/download/desktop/UNETI-AI-macOS.zip) dosyasını indirin, açın, **UNETI AI**'u **Uygulamalar** klasörüne sürükleyin ve Launchpad'den açın. Uygulama henüz bir Apple Developer ID ile imzalanmadığı için macOS ilk açılışı engeller: nasıl izin verileceği aşağıdaki "engellendi" bölümünde. İlk açılışta UNETI AI, eksik olanları kuran bir pencere gösterir (birkaç dakika; bir UNETI AI yönetici hesabı belirlemenizi ve Mac parolanızı bir kez sorabilir).
 
 Simgeye tıklamak UNETI AI'i kendi penceresinde açar (adres çubuğu yok), UNETI AI bilgisayarla birlikte başlar ve uygulama içindeki **Güncelle** düğmesi her zamanki gibi çalışır. Verileriniz kullanıcı klasörünüzdeki `UNETI-AI` klasöründe durur; uygulamayı kaldırmak bu klasörü silmez.
 
-**Windows: uyarı ekranı olmadan kurun (önerilir).** Windows yükleyicisi henüz kod imzalı değil, bu yüzden tarayıcıdan indirme ilk seferde engellenir. Bunun yerine tek bir satır yapıştırın, aynı yükleyiciyi UNETI AI logosuyla ve engelsiz alırsınız: Başlat'a basın, `PowerShell` yazın, açın, bu satırı yapıştırın ve Enter'a basın:
-```
-irm https://raw.githubusercontent.com/uneti-ai/uneti-ai/main/packaging/windows/get-uneti.ps1 | iex
-```
+**İlk seferde bir uyarı ekranı görmek normaldir.** Windows yükleyicisi kod imzalı (yayıncı: SignPath Foundation), ancak yeni yayımlanan dosya henüz az indirildi, bu yüzden tarayıcı veya Windows onu ilk seferde yine de durdurabilir. Aşağıdaki adımlar birkaç tıklamayla geçmesini sağlar.
 
 Yükleyicilerin bilgisayarınızda neyi değiştirdiği, onları kimin imzaladığı ve UNETI AI'in neyi nereye gönderdiği: [Kod imzalama politikası](../../../docs/code-signing-policy.md) · [Gizlilik politikası](../../../PRIVACY.md).
 
-Dosyayı tarayıcıyla zaten indirdiyseniz ve engellendiyse:
+İndirme veya ilk açılış engellenirse:
 - Edge veya Chrome "UNETI-AI-Setup.exe yaygın olarak indirilmiyor" der ve dosyayı kaydetmez: İndirilenler kutusunda o satırın üzerine gelin, üç noktaya tıklayın, **Sakla**'yı, ardından **Daha fazla göster** ve **Yine de sakla**'yı seçin.
-- Windows "Windows bilgisayarınızı korudu" gösterir: **Daha fazla bilgi**'ye, ardından **Yine de çalıştır**'a tıklayın.
-- Antivirüsünüz dosyayı siler veya Windows onu **Yine de çalıştır** düğmesi olmadan engeller (Akıllı Uygulama Denetimi açık): .exe olmadan kurun. [Git](https://git-scm.com/download/win)'i kurun, PowerShell'i açın, bu satırı yapıştırın ve Enter'a basın. Bittiğinde UNETI AI http://localhost:7777 adresinde açılır ve bilgisayarla birlikte başlar:
-  ```
-  git clone https://github.com/uneti-ai/uneti-ai.git "$env:USERPROFILE\UNETI-AI"; cd "$env:USERPROFILE\UNETI-AI"; powershell -ExecutionPolicy Bypass -File install.ps1
-  ```
+- Windows "Windows bilgisayarınızı korudu" gösterir: **Daha fazla bilgi**'ye tıklayın, yayıncının **SignPath Foundation** olarak göründüğünü kontrol edin, ardından **Yine de çalıştır**'a tıklayın.
+- Antivirüsünüz dosyayı siler: dosyayı antivirüsün karantinasından geri yükleyin (veya orada izin verin), ardından yeniden açın.
 - macOS uygulamayı açamadığını söyler: **Sistem Ayarları → Gizlilik ve Güvenlik**'e gidin, aşağı kaydırın, **Yine de Aç**'a tıklayın, ardından UNETI AI'u yeniden açın.
 
 ## Seçenek 1 - Hostinger VPS (Docker Manager, tek tıkla)

@@ -124,6 +124,8 @@ def main(argv=None) -> int:
         "Done, the old password is gone. Every signed-in device is signed out.")
     say("Mở lại UNETI AI rồi đặt mật khẩu mới trong vòng 24 giờ.",
         "Open UNETI AI again and set a new password within 24 hours.")
+    say("Thiết bị nào mở UNETI AI trước trong 24 giờ đó cũng đặt được mật khẩu, nên hãy làm ngay.",
+        "Any device that opens UNETI AI first within those 24 hours can set it, so do it now.")
     return 0
 
 

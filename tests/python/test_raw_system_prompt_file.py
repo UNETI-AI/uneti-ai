@@ -60,6 +60,8 @@ t._cli_path = t._cli_path or "claude"
 cmd = t._build_command()
 longest = max(len(str(a).encode("utf-8")) for a in cmd)
 check("no argv entry crosses MAX_ARG_STRLEN", longest < MAX_ARG_STRLEN, longest)
+# SDK 0.2.190 sends an option and its value as one `--flag=value` argument; earlier ones as two. Either form names
+# the same file, so the check reads both, and the prompt must not sit inside any argument in either form.
 def _value_of(flag):
     for i, a in enumerate(cmd):
         if a == flag and i + 1 < len(cmd):

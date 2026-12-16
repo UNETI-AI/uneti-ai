@@ -47,7 +47,7 @@
         }
       },
       "default_perm": "readonly",
-      "risk": "Composio là cổng đa ứng dụng: mọi hành động lên app thật (đọc mail, gửi mail, sửa sheet, tạo issue...) đều chạy qua MỘT tool chung.\nUneti soi TỪNG lệnh bên trong theo tên lệnh: có động từ đọc (LIST, GET, FETCH, SEARCH...) là đọc, còn lại coi là ghi.\n\nMức Chỉ đọc: đọc dữ liệu các app đã nối (xem lịch, đọc mail, liệt kê file) và xem tài khoản đã nối. Lệnh nào không chắc là đọc thì bị chặn.\n\nMức Ghi nháp: thêm quyền nối app mới (Composio đưa link đăng nhập, bạn tự đăng nhập, UNETI AI không thấy mật khẩu).\n\nMức Toàn quyền: UNETI AI chạy được MỌI hành động của các app bạn đã nối qua Composio, kể cả gửi tin, sửa và xoá dữ liệu thật.\nChỉ nâng khi thật sự cần; phạm vi đúng bằng quyền bạn đã cấp cho từng app bên Composio."
+      "risk": "Composio là cổng đa ứng dụng: mọi hành động lên app thật (đọc mail, gửi mail, sửa sheet, tạo issue...) đều chạy qua MỘT tool chung.\nUNETI AI soi TỪNG lệnh bên trong theo tên lệnh: có động từ đọc (LIST, GET, FETCH, SEARCH...) là đọc, còn lại coi là ghi.\n\nMức Chỉ đọc: đọc dữ liệu các app đã nối (xem lịch, đọc mail, liệt kê file) và xem tài khoản đã nối. Lệnh nào không chắc là đọc thì bị chặn.\n\nMức Ghi nháp: thêm quyền nối app mới (Composio đưa link đăng nhập, bạn tự đăng nhập, UNETI AI không thấy mật khẩu).\n\nMức Toàn quyền: UNETI AI chạy được MỌI hành động của các app bạn đã nối qua Composio, kể cả gửi tin, sửa và xoá dữ liệu thật.\nChỉ nâng khi thật sự cần; phạm vi đúng bằng quyền bạn đã cấp cho từng app bên Composio."
     },
     {
       "id": "cloudflare",
@@ -56,7 +56,7 @@
       "category": "Lập trình",
       "description": "Toàn bộ API Cloudflare ngay trong chat qua MCP chính chủ: DNS, Workers, Pages, KV, R2, D1, tường lửa, SSL, cache, thống kê lưu lượng, Zero Trust. Dán API token là xong, quyền của token quyết định UNETI AI được làm gì.",
       "group": "cloudflare",
-      "group_line": "Dán API token: tự chọn quyền từng mảng, dùng chung được với gói Cloudflare Deploy (Wrangler).",
+      "group_line": "API key: chỉ cần khi deploy bằng Wrangler.",
       "status": "beta",
       "transport": "http",
       "url": "https://mcp.cloudflare.com/mcp",
@@ -107,7 +107,7 @@
         ]
       },
       "default_perm": "readonly",
-      "risk": "MCP của Cloudflare chỉ có 3 công cụ: docs (tra tài liệu), search (tìm API cần gọi) và execute (chạy đoạn mã gọi API Cloudflare thật).\n\nexecute gọi được MỌI API mà token cho phép, từ đọc thống kê tới XOÁ tên miền, sửa DNS, deploy Worker, xoá bucket R2.\nUneti không phân biệt được một lần execute là đọc hay xoá, nên nó nằm ở nhóm nguy hiểm.\n\nMức Chỉ đọc và Ghi nháp: UNETI AI chỉ tra tài liệu và tìm API, chưa đụng tới tài khoản.\n\nMức Toàn quyền: UNETI AI tự thao tác thật. Sai một bản ghi DNS là website hoặc email tắt ngay, xoá Worker hay bucket là mất dữ liệu.\n\nCách an toàn nhất: muốn UNETI AI chỉ đọc số liệu thì tạo token CHỈ CÓ quyền Read rồi mới nâng Toàn quyền. Khi đó execute có chạy cũng không sửa được gì.",
+      "risk": "MCP của Cloudflare chỉ có 3 công cụ: docs (tra tài liệu), search (tìm API cần gọi) và execute (chạy đoạn mã gọi API Cloudflare thật).\n\nexecute gọi được MỌI API mà token cho phép, từ đọc thống kê tới XOÁ tên miền, sửa DNS, deploy Worker, xoá bucket R2.\nUNETI AI không phân biệt được một lần execute là đọc hay xoá, nên nó nằm ở nhóm nguy hiểm.\n\nMức Chỉ đọc và Ghi nháp: UNETI AI chỉ tra tài liệu và tìm API, chưa đụng tới tài khoản.\n\nMức Toàn quyền: UNETI AI tự thao tác thật. Sai một bản ghi DNS là website hoặc email tắt ngay, xoá Worker hay bucket là mất dữ liệu.\n\nCách an toàn nhất: muốn UNETI AI chỉ đọc số liệu thì tạo token CHỈ CÓ quyền Read rồi mới nâng Toàn quyền. Khi đó execute có chạy cũng không sửa được gì.",
       "thay_goi": [
         "javis.cloudflare"
       ]
@@ -119,14 +119,14 @@
       "category": "Lập trình",
       "description": "Cùng MCP chính chủ của Cloudflare nhưng không cần tạo API token: bấm Kết nối, đăng nhập Cloudflare rồi tick quyền muốn cấp ngay trên trang của Cloudflare. Quản lý DNS, Workers, Pages, KV, R2, D1, tường lửa, SSL, cache, thống kê lưu lượng.",
       "group": "cloudflare",
-      "group_line": "Đăng nhập trên web: một chạm, không tạo token. Quyền tick lúc đăng nhập, sửa được bằng cách kết nối lại.",
+      "group_line": "Một chạm, không cần tạo token. Quyền tick lúc đăng nhập, thiếu thì kết nối lại để tick thêm.",
       "status": "beta",
       "transport": "http",
       "url": "https://mcp.cloudflare.com/mcp",
       "auth": {
         "type": "oauth",
         "fields": [],
-        "guide": "Bấm Kết nối, đăng nhập tài khoản Cloudflare rồi chọn quyền muốn cấp cho UNETI AI trên trang của Cloudflare.\n\nUneti tự đăng ký ứng dụng theo chuẩn OAuth của MCP Cloudflare, không cần tạo token hay dán key. Đây là cách Cloudflare khuyên dùng.\n\nQuyền tick lúc đăng nhập là hàng rào thật: chỉ muốn xem số liệu thì chỉ tick quyền đọc. Sau này thiếu quyền thì bấm Kết nối lại và tick thêm.\n\nTài khoản có nhiều Account Cloudflare thì nói rõ trong chat là làm trên tài khoản nào.\n\nGói Cloudflare Deploy (Wrangler) chưa dùng được kết nối này: nó cần cách Dán API token.",
+        "guide": "Bấm Kết nối, đăng nhập tài khoản Cloudflare rồi chọn quyền muốn cấp cho UNETI AI trên trang của Cloudflare.\n\nUNETI AI tự đăng ký ứng dụng theo chuẩn OAuth của MCP Cloudflare, không cần tạo token hay dán key. Đây là cách Cloudflare khuyên dùng.\n\nQuyền tick lúc đăng nhập là hàng rào thật: chỉ muốn xem số liệu thì chỉ tick quyền đọc. Sau này thiếu quyền thì bấm Kết nối lại và tick thêm.\n\nTài khoản có nhiều Account Cloudflare thì nói rõ trong chat là làm trên tài khoản nào.\n\nGói Cloudflare Deploy (Wrangler) chưa dùng được kết nối này: nó cần cách Dán API token.",
         "guide_url": "https://github.com/cloudflare/mcp#readme"
       },
       "tool_meta": {
@@ -139,7 +139,7 @@
         ]
       },
       "default_perm": "readonly",
-      "risk": "MCP của Cloudflare chỉ có 3 công cụ: docs (tra tài liệu), search (tìm API cần gọi) và execute (chạy đoạn mã gọi API Cloudflare thật).\n\nexecute gọi được MỌI API mà quyền bạn đã cấp cho phép, từ đọc thống kê tới XOÁ tên miền, sửa DNS, deploy Worker, xoá bucket R2.\nUneti không phân biệt được một lần execute là đọc hay xoá, nên nó nằm ở nhóm nguy hiểm.\n\nMức Chỉ đọc và Ghi nháp: UNETI AI chỉ tra tài liệu và tìm API, chưa đụng tới tài khoản.\n\nMức Toàn quyền: UNETI AI tự thao tác thật. Sai một bản ghi DNS là website hoặc email tắt ngay, xoá Worker hay bucket là mất dữ liệu.\n\nCách an toàn nhất: muốn UNETI AI chỉ đọc số liệu thì lúc đăng nhập CHỈ tick quyền đọc rồi mới nâng Toàn quyền. Khi đó execute có chạy cũng không sửa được gì.",
+      "risk": "MCP của Cloudflare chỉ có 3 công cụ: docs (tra tài liệu), search (tìm API cần gọi) và execute (chạy đoạn mã gọi API Cloudflare thật).\n\nexecute gọi được MỌI API mà quyền bạn đã cấp cho phép, từ đọc thống kê tới XOÁ tên miền, sửa DNS, deploy Worker, xoá bucket R2.\nUNETI AI không phân biệt được một lần execute là đọc hay xoá, nên nó nằm ở nhóm nguy hiểm.\n\nMức Chỉ đọc và Ghi nháp: UNETI AI chỉ tra tài liệu và tìm API, chưa đụng tới tài khoản.\n\nMức Toàn quyền: UNETI AI tự thao tác thật. Sai một bản ghi DNS là website hoặc email tắt ngay, xoá Worker hay bucket là mất dữ liệu.\n\nCách an toàn nhất: muốn UNETI AI chỉ đọc số liệu thì lúc đăng nhập CHỈ tick quyền đọc rồi mới nâng Toàn quyền. Khi đó execute có chạy cũng không sửa được gì.",
       "thay_goi": [
         "javis.cloudflare-oauth"
       ]
@@ -153,7 +153,7 @@
       "status": "beta",
       "transport": "stdio",
       "command": "npx",
-      "args": ["-y", "--prefer-offline", "https://github.com/blogminhquy/javis-zalo/archive/v1.14.0.tar.gz", "mcp", "start"],
+      "args": ["-y", "--prefer-offline", "https://github.com/blogminhquy/javis-zalo/archive/v1.16.0.tar.gz", "mcp", "start"],
       "lenh_cu": [
         { "command": "npx", "args": ["-y", "zalo-agent-cli", "mcp", "start"] },
         { "command": "npx", "args": ["-y", "zalo-agent-cli@1.6.2", "mcp", "start"] },
@@ -173,7 +173,9 @@
         { "command": "npx", "args": ["-y", "--prefer-offline", "https://codeload.github.com/blogminhquy/javis-zalo/tar.gz/refs/tags/v1.11.0", "mcp", "start"] },
         { "command": "npx", "args": ["-y", "--prefer-offline", "https://codeload.github.com/blogminhquy/javis-zalo/tar.gz/refs/tags/v1.12.0", "mcp", "start"] },
         { "command": "npx", "args": ["-y", "--prefer-offline", "https://codeload.github.com/blogminhquy/javis-zalo/tar.gz/refs/tags/v1.13.0", "mcp", "start"] },
-        { "command": "npx", "args": ["-y", "--prefer-offline", "https://codeload.github.com/blogminhquy/javis-zalo/tar.gz/refs/tags/v1.14.0", "mcp", "start"] }
+        { "command": "npx", "args": ["-y", "--prefer-offline", "https://codeload.github.com/blogminhquy/javis-zalo/tar.gz/refs/tags/v1.14.0", "mcp", "start"] },
+        { "command": "npx", "args": ["-y", "--prefer-offline", "https://github.com/blogminhquy/javis-zalo/archive/v1.14.0.tar.gz", "mcp", "start"] },
+        { "command": "npx", "args": ["-y", "--prefer-offline", "https://github.com/blogminhquy/javis-zalo/archive/v1.15.0.tar.gz", "mcp", "start"] }
       ],
       "ngoai_le_ban_chinh_thuc": "Zalo KHÔNG đi theo bản gốc nữa (chủ repo chốt 2026-10-05): UNETI AI chạy bản CLI riêng javis-zalo (https://github.com/blogminhquy/javis-zalo), cài từ tarball của tag phát hành, chỉ thư viện zca-js bên dưới đi theo bản chính thức trên npm. Ghim theo tag vì đăng nhập QR (zalo_login.py), gửi ảnh/tag/ghi chú nhóm (zalo_cli.py) và gói javis.zalo đọc thẳng định dạng của đúng bản đó. Ba chỗ ghim (ở đây, zalo_cli.py, zalo_login.py) phải luôn trùng nhau; --prefer-offline vì tag không đổi nên khỏi hỏi lại GitHub mỗi lần khởi động.",
       "requires": { "node": ">=20" },
@@ -292,7 +294,7 @@
         "write": ["*"]
       },
       "default_perm": "safe",
-      "risk": "Mức Chỉ đọc: đọc và tìm thư, lịch, file Drive, tài liệu, bảng tính, trang chiếu, việc cần làm, tin Chat, danh bạ. Không đổi gì.\n\nMức Ghi nháp (mặc định): thêm soạn nháp thư, gắn nhãn, tạo và sửa sự kiện, file, tài liệu, bảng tính, trang chiếu, việc cần làm.\n\nMức Toàn quyền: thêm GỬI thư thật (gửi, trả lời, chuyển tiếp) và gửi tin Google Chat.\nMức này cũng bỏ thư hay file vào thùng rác, đánh dấu spam, xoá sự kiện và việc cần làm, tạo bộ lọc Gmail, xin quyền vào file của người khác.\n\nLớp bảo vệ thứ hai là của chính Google: việc nhạy cảm (gửi ra ngoài, chia sẻ, bỏ vào thùng rác) thì Google dừng lại hỏi bạn trước.\nUneti không bao giờ trả lời thay bạn."
+      "risk": "Mức Chỉ đọc: đọc và tìm thư, lịch, file Drive, tài liệu, bảng tính, trang chiếu, việc cần làm, tin Chat, danh bạ. Không đổi gì.\n\nMức Ghi nháp (mặc định): thêm soạn nháp thư, gắn nhãn, tạo và sửa sự kiện, file, tài liệu, bảng tính, trang chiếu, việc cần làm.\n\nMức Toàn quyền: thêm GỬI thư thật (gửi, trả lời, chuyển tiếp) và gửi tin Google Chat.\nMức này cũng bỏ thư hay file vào thùng rác, đánh dấu spam, xoá sự kiện và việc cần làm, tạo bộ lọc Gmail, xin quyền vào file của người khác.\n\nLớp bảo vệ thứ hai là của chính Google: việc nhạy cảm (gửi ra ngoài, chia sẻ, bỏ vào thùng rác) thì Google dừng lại hỏi bạn trước.\nUNETI AI không bao giờ trả lời thay bạn."
     },
     {
       "id": "google-sheets",
@@ -344,7 +346,7 @@
           "*share*"
         ]
       },
-      "risk": "Mức Ghi nháp (mặc định) cho phép UNETI AI TẠO và SỬA bảng tính thật trong Drive, kể cả ghi đè dữ liệu đang có.\n\nMức Toàn quyền thêm quyền CHIA SẺ bảng tính cho người khác. Chia sẻ là đẩy số liệu kinh doanh ra ngoài nên xếp mức nguy hiểm, giống việc chia sẻ ghi chú ở Google Keep.\n\nUneti chỉ đụng được thư mục Drive mà bạn đã share cho service account.",
+      "risk": "Mức Ghi nháp (mặc định) cho phép UNETI AI TẠO và SỬA bảng tính thật trong Drive, kể cả ghi đè dữ liệu đang có.\n\nMức Toàn quyền thêm quyền CHIA SẺ bảng tính cho người khác. Chia sẻ là đẩy số liệu kinh doanh ra ngoài nên xếp mức nguy hiểm, giống việc chia sẻ ghi chú ở Google Keep.\n\nUNETI AI chỉ đụng được thư mục Drive mà bạn đã share cho service account.",
       "default_perm": "safe"
     },
     {
@@ -459,7 +461,7 @@
       },
       "ghi_da_can_nhac": ["generate_trigger_code", "start_google_auth", "download_chat_attachment", "get_gmail_attachment_content"],
       "default_perm": "safe",
-      "risk": "Mức Ghi nháp (mặc định) cho phép UNETI AI soạn nháp thư, tạo lịch, tạo tài liệu, và cả SỬA tài liệu có sẵn lẫn DI CHUYỂN file trong Drive.\nUneti cũng sửa được câu hỏi Google Form, thêm hay đổi tên tab, ghi thêm dòng vào Sheets, đổi tên và sao chép file Drive.\nCác tool gộp (manage_event, manage_task...) cũng thuộc mức này, nên UNETI AI sửa và xoá được từng sự kiện lịch hay việc cần làm lẻ.\n\nMức Toàn quyền thêm quyền GỬI EMAIL THẬT, XOÁ file, thư, và CHẠY hàm Apps Script bằng tài khoản Google của bạn.\nCũng ở mức này: CHIA SẺ file hay lịch cho người khác, xoá cả một tab, danh sách việc hay nhóm danh bạ, tạo bộ lọc Gmail, xuất bản Apps Script.\n\nChỉ cần đọc thì hạ xuống Chỉ đọc."
+      "risk": "Mức Ghi nháp (mặc định) cho phép UNETI AI soạn nháp thư, tạo lịch, tạo tài liệu, và cả SỬA tài liệu có sẵn lẫn DI CHUYỂN file trong Drive.\nUNETI AI cũng sửa được câu hỏi Google Form, thêm hay đổi tên tab, ghi thêm dòng vào Sheets, đổi tên và sao chép file Drive.\nCác tool gộp (manage_event, manage_task...) cũng thuộc mức này, nên UNETI AI sửa và xoá được từng sự kiện lịch hay việc cần làm lẻ.\n\nMức Toàn quyền thêm quyền GỬI EMAIL THẬT, XOÁ file, thư, và CHẠY hàm Apps Script bằng tài khoản Google của bạn.\nCũng ở mức này: CHIA SẺ file hay lịch cho người khác, xoá cả một tab, danh sách việc hay nhóm danh bạ, tạo bộ lọc Gmail, xuất bản Apps Script.\n\nChỉ cần đọc thì hạ xuống Chỉ đọc."
     },
     {
       "id": "google-tasks",
@@ -592,7 +594,7 @@
             "optional": true
           }
         ],
-        "guide": "Cần trước: không cài thêm gì. UNETI AI tự tải bản chính thức mới nhất của Google (PyPI) mỗi lần khởi động.\n\nLàm 1 lần, khoảng 10 phút:\n1. Vào console.cloud.google.com, tạo project rồi bật Google Ads API.\n2. Mở trang Google Ads API của project đó (nút bên dưới), bấm 'Apply for access' để lên mức Explorer.\nMức Test mặc định chỉ đọc được tài khoản thử nghiệm. Explorer đọc được tài khoản thật, thường được duyệt trong vài phút.\n3. Google Auth Platform > Audience: chọn External, thêm email của bạn vào Test users.\n4. Google Auth Platform > Clients > Tạo OAuth client ID loại 'Ứng dụng web'.\n5. Ở phần 'URI chuyển hướng được ủy quyền', thêm đúng địa chỉ này:\nhttp://localhost:7777/connect/oauth/callback\nNếu chạy trên VPS thì thêm cả https://<tên-miền>/connect/oauth/callback\n6. Điền Client ID và Client Secret bên dưới rồi bấm nút đăng nhập. Trình duyệt sẽ mở để bạn cho phép UNETI AI đọc Google Ads.\n\nKHÔNG cần developer token và không cần tài khoản quản lý MCC: quyền truy cập giờ gắn với Google Cloud project.\nÔ developer token chỉ dành cho ai còn token cũ.\n\nUneti tự dựng file đăng nhập, KHÔNG cần cài Google Cloud CLI và không phải chạy lệnh nào.\n\nGặp cảnh báo 'ứng dụng chưa được xác minh' thì bấm Nâng cao > Tiếp tục, vì đây là app của chính bạn.\n\nKhi app còn ở trạng thái Testing, Google thu hồi đăng nhập sau 7 ngày: bấm đăng nhập lại là xong, hoặc vào Audience > Publish app để dùng lâu dài.\n\nĐã tự chạy gcloud rồi thì dán nội dung file application_default_credentials.json vào ô cuối, UNETI AI sẽ dùng luôn.",
+        "guide": "Cần trước: không cài thêm gì. UNETI AI tự tải bản chính thức mới nhất của Google (PyPI) mỗi lần khởi động.\n\nLàm 1 lần, khoảng 10 phút:\n1. Vào console.cloud.google.com, tạo project rồi bật Google Ads API.\n2. Mở trang Google Ads API của project đó (nút bên dưới), bấm 'Apply for access' để lên mức Explorer.\nMức Test mặc định chỉ đọc được tài khoản thử nghiệm. Explorer đọc được tài khoản thật, thường được duyệt trong vài phút.\n3. Google Auth Platform > Audience: chọn External, thêm email của bạn vào Test users.\n4. Google Auth Platform > Clients > Tạo OAuth client ID loại 'Ứng dụng web'.\n5. Ở phần 'URI chuyển hướng được ủy quyền', thêm đúng địa chỉ này:\nhttp://localhost:7777/connect/oauth/callback\nNếu chạy trên VPS thì thêm cả https://<tên-miền>/connect/oauth/callback\n6. Điền Client ID và Client Secret bên dưới rồi bấm nút đăng nhập. Trình duyệt sẽ mở để bạn cho phép UNETI AI đọc Google Ads.\n\nKHÔNG cần developer token và không cần tài khoản quản lý MCC: quyền truy cập giờ gắn với Google Cloud project.\nÔ developer token chỉ dành cho ai còn token cũ.\n\nUNETI AI tự dựng file đăng nhập, KHÔNG cần cài Google Cloud CLI và không phải chạy lệnh nào.\n\nGặp cảnh báo 'ứng dụng chưa được xác minh' thì bấm Nâng cao > Tiếp tục, vì đây là app của chính bạn.\n\nKhi app còn ở trạng thái Testing, Google thu hồi đăng nhập sau 7 ngày: bấm đăng nhập lại là xong, hoặc vào Audience > Publish app để dùng lâu dài.\n\nĐã tự chạy gcloud rồi thì dán nội dung file application_default_credentials.json vào ô cuối, UNETI AI sẽ dùng luôn.",
         "guide_url": "https://console.cloud.google.com/google/ads-apis/overview"
       },
       "validate": {
@@ -658,6 +660,47 @@
         "read": ["get_*", "list_*", "run_*"]
       },
       "default_perm": "readonly"
+    },
+    {
+      "id": "google-maps",
+      "_transport_doc": "Maps Grounding Lite, Google's own remote MCP server (developers.google.com/maps/ai/grounding-lite), Streamable HTTP at mapstools.googleapis.com/mcp. The key goes in the X-Goog-Api-Key header, never in the url (see the url invariant in test_catalog_co_che). OAuth with scope maps-platform.mapstools also works, but an API key is one paste and needs no consent screen.",
+      "_validate_doc": "tools/list answers WITHOUT a key (checked live 2026-12-05), so the Test button would turn green on any key. A call does need it: a wrong key gives 'API key not valid', no key 'Permission denied on the service'. resolve_names with one address is the smallest real call. validate runs only on Connect and Test, never in the health sweep.",
+      "_tool_meta_doc": "Every tool Google serves here carries readOnlyHint (tools/list read 2026-12-05): place search, routes, search along a route, weather and air quality, and resolving place names and Maps links. A tool Google adds later falls to the name heuristics until it is listed.",
+      "name": "Google Maps",
+      "icon": "map-pin",
+      "category": "Marketing",
+      "description": "Google Maps ngay trong chat qua MCP chính chủ của Google (Maps Grounding Lite): tìm quán, cửa hàng, đối thủ quanh một khu vực kèm link Maps, tính đường và thời gian đi lại, xem thời tiết và chất lượng không khí. Dán API key Google Cloud là xong.",
+      "status": "beta",
+      "transport": "http",
+      "url": "https://mapstools.googleapis.com/mcp",
+      "auth": {
+        "type": "apikey",
+        "fields": [
+          {
+            "key": "api_key",
+            "label": "API key (Google Maps Platform)",
+            "placeholder": "Ví dụ: AIzaSy...",
+            "header": "X-Goog-Api-Key: {api_key}"
+          }
+        ],
+        "guide": "Làm 1 lần, khoảng 5 phút:\n1. Vào console.cloud.google.com, chọn hoặc tạo một project. Project phải bật thanh toán (Billing) thì Google mới cho gọi.\n2. Vào APIs & Services > Library, tìm Maps Grounding Lite API rồi bấm Enable.\n3. Vào APIs & Services > Credentials > Create credentials > API key.\n4. Nên khoá key lại: bấm vào key > API restrictions > Restrict key, chọn Maps Grounding Lite API rồi Save.\nKey đã khoá mà thiếu API này trong danh sách thì Google từ chối.\n5. Copy key (bắt đầu bằng AIza) dán vào ô dưới rồi bấm Kết nối. UNETI AI tra thử một địa chỉ để chắc key chạy được.\n\nMọi công cụ Maps đều chỉ đọc nên chạy được ngay ở mức Chỉ đọc.\nGoogle tính hạn mức và phí theo project: xem bảng giá Google Maps Platform trước khi dùng nhiều.\nDịch vụ này Google còn để ở mức thử nghiệm (Experimental), tên công cụ và hạn mức có thể đổi.\n\nĐã bật API mà Google vẫn báo MCP chưa bật cho project thì chạy một lần lệnh:\ngcloud beta services mcp enable mapstools.googleapis.com --project=<ID project>",
+        "guide_url": "https://developers.google.com/maps/ai/grounding-lite",
+        "steps": [
+          { "text": "Mở Google Cloud, chọn hoặc tạo một project đã bật thanh toán (Billing). Chưa bật Billing thì Google không cho gọi.", "link": "https://console.cloud.google.com/billing", "link_label": "Mở trang Billing" },
+          { "text": "Bật Maps Grounding Lite API cho đúng project đó. Nếu sau này Google báo MCP chưa bật cho project, chạy một lần: gcloud beta services mcp enable mapstools.googleapis.com --project=<ID project>", "link": "https://console.cloud.google.com/apis/library/mapstools.googleapis.com", "link_label": "Bật Maps Grounding Lite API" },
+          { "text": "Tạo API key ở trang Credentials. Nên bấm vào key > API restrictions, chỉ chọn Maps Grounding Lite API rồi Save. Key đã khoá mà thiếu API này thì Google từ chối.", "link": "https://console.cloud.google.com/apis/credentials", "link_label": "Mở trang Credentials" },
+          { "text": "Copy key (bắt đầu bằng AIza), dán vào ô bên dưới rồi bấm Kết nối.", "link": "https://developers.google.com/maps/ai/grounding-lite", "link_label": "Hướng dẫn của Google" }
+        ]
+      },
+      "validate": {
+        "tool": "resolve_names",
+        "args": { "queries": [ { "text": "Hoan Kiem Lake, Hanoi, Vietnam" } ] }
+      },
+      "tool_meta": {
+        "read": ["search_places", "search_along_route", "compute_routes", "lookup_weather", "resolve_names", "resolve_maps_urls"]
+      },
+      "default_perm": "readonly",
+      "risk": "Mọi công cụ Maps chỉ tra cứu, không sửa được gì trong tài khoản Google, nên mức Chỉ đọc là đủ.\nMỗi lần tra đều tính vào hạn mức và có thể tính phí của project: xem bảng giá Google Maps Platform trước khi dùng nhiều.\nGoogle còn để dịch vụ này ở mức thử nghiệm (Experimental), tên công cụ và hạn mức có thể đổi."
     },
         {
       "id": "google-calendar",
@@ -827,7 +870,7 @@
           },
           {
             "key": "docs_url",
-            "label": "Link tài liệu API (tuỳ chọn, để UNETI AI tự đọc)",
+            "label": "Link tài liệu hoặc file OpenAPI/Postman (tuỳ chọn, để UNETI AI tự đọc)",
             "placeholder": "Ví dụ: https://docs.ten-dich-vu.com/api",
             "optional": true
           },
@@ -839,7 +882,7 @@
             "optional": true
           }
         ],
-        "guide": "1. Mở trang tài liệu API của dịch vụ, tìm địa chỉ gốc (base URL) và tạo một API key.\n2. Xem tài liệu nói key gửi kiểu nào. Phổ biến nhất là header Authorization: Bearer, khi đó để trống ô Cách gửi key.\nDịch vụ dùng header khác thì ghi dạng X-API-Key: {key}; dùng tham số trên đường dẫn thì ghi ?api_key={key}.\nKey dạng tên:mật khẩu với Authorization: Basic {key} được UNETI AI tự mã hoá.\n3. Dán link tài liệu và vài dòng ghi chú (endpoint hay dùng) để UNETI AI gọi đúng ngay từ đầu.\n\nMỗi dịch vụ là một kết nối riêng. Key chỉ được gửi tới đúng máy chủ của địa chỉ gốc. Địa chỉ http:// chỉ dùng được cho máy trong mạng nội bộ."
+        "guide": "1. Mở trang tài liệu API của dịch vụ, tìm địa chỉ gốc (base URL) và tạo một API key.\n2. Xem tài liệu nói key gửi kiểu nào. Phổ biến nhất là header Authorization: Bearer, khi đó để trống ô Cách gửi key.\nDịch vụ dùng header khác thì ghi dạng X-API-Key: {key}; dùng tham số trên đường dẫn thì ghi ?api_key={key}.\nKey dạng tên:mật khẩu với Authorization: Basic {key} được UNETI AI tự mã hoá.\n3. Dán link tài liệu và vài dòng ghi chú (endpoint hay dùng) để UNETI AI gọi đúng ngay từ đầu.\nCó file OpenAPI, Swagger hoặc Postman thì UNETI AI tự biết mọi lệnh và cách gửi key.\n\nMỗi dịch vụ là một kết nối riêng. Key chỉ được gửi tới đúng máy chủ của địa chỉ gốc. Địa chỉ http:// chỉ dùng được cho máy trong mạng nội bộ."
       },
       "validate": {
         "tool": "api_request",
@@ -862,6 +905,11 @@
           ],
           "else": "danger"
         }
+      },
+      "tool_meta": {
+        "read": [
+          "api_search"
+        ]
       },
       "default_perm": "readonly",
       "risk": "Mức Chỉ đọc (mặc định) chỉ cho UNETI AI gọi GET, tức chỉ xem dữ liệu.\n\nMức Toàn quyền cho UNETI AI gọi POST, PUT, PATCH, DELETE: tạo đơn, sửa, xoá, gửi tin thật trên dịch vụ đó, có thể không hoàn tác được.\nGhi nháp không mở được các lệnh này vì UNETI AI không biết một API lạ ghi ra sao.\n\nAPI key có toàn quyền như chính tài khoản đã tạo nó: nên tạo key riêng cho UNETI AI, giới hạn quyền ngay ở dịch vụ nếu dịch vụ cho phép."
@@ -962,7 +1010,7 @@
             "env": "UNSAFE_MODE"
           }
         ],
-        "guide": "Google Keep không có API chính chủ cho gmail thường, nên UNETI AI phải đăng nhập bằng App Password rồi tự đổi thành token.\n\nCẢNH BÁO: token đổi ra có TOÀN QUYỀN tài khoản Google của bạn (Gmail, Drive, Photos...), tương đương mật khẩu.\n\nLàm 1 lần:\n1. Bật xác minh 2 bước cho tài khoản Google.\n2. Bấm nút bên dưới, tạo App Password rồi copy chuỗi 16 ký tự.\n3. Dán email + chuỗi đó vào ô dưới, bấm Kết nối.\n\nUneti đổi lấy token, lưu token, và KHÔNG lưu lại App Password. Copy cả dấu cách cũng được.\n\nNếu Google từ chối (hay gặp khi UNETI AI chạy trên VPS), hãy tự lấy master token ở máy cá nhân rồi dán vào ô Master token.\n\nÔ unsafe_mode để trống thì UNETI AI chỉ sửa được note do chính nó tạo. Gõ true thì UNETI AI sửa được mọi note, kể cả note bạn viết tay.\n\nNếu báo 'Google từ chối đăng nhập' dù chuỗi đúng: Google đang siết dần đường App Password. Đường lui oauth_token:\n1. Bấm nút 'Mở trang lấy oauth_token' bên dưới trong TAB ẨN DANH, đăng nhập đúng tài khoản, bấm Tôi đồng ý.\n2. Ngay tab đó bấm F12 > Application > Cookies > accounts.google.com, tìm cookie tên oauth_token (giá trị bắt đầu oauth2_4/).\n3. Copy giá trị đó dán vào ô oauth_token rồi bấm Kết nối NGAY (cookie dùng một lần, hết hạn nhanh). UNETI AI đổi lấy master token và không lưu cookie.",
+        "guide": "Google Keep không có API chính chủ cho gmail thường, nên UNETI AI phải đăng nhập bằng App Password rồi tự đổi thành token.\n\nCẢNH BÁO: token đổi ra có TOÀN QUYỀN tài khoản Google của bạn (Gmail, Drive, Photos...), tương đương mật khẩu.\n\nLàm 1 lần:\n1. Bật xác minh 2 bước cho tài khoản Google.\n2. Bấm nút bên dưới, tạo App Password rồi copy chuỗi 16 ký tự.\n3. Dán email + chuỗi đó vào ô dưới, bấm Kết nối.\n\nUNETI AI đổi lấy token, lưu token, và KHÔNG lưu lại App Password. Copy cả dấu cách cũng được.\n\nNếu Google từ chối (hay gặp khi UNETI AI chạy trên VPS), hãy tự lấy master token ở máy cá nhân rồi dán vào ô Master token.\n\nÔ unsafe_mode để trống thì UNETI AI chỉ sửa được note do chính nó tạo. Gõ true thì UNETI AI sửa được mọi note, kể cả note bạn viết tay.\n\nNếu báo 'Google từ chối đăng nhập' dù chuỗi đúng: Google đang siết dần đường App Password. Đường lui oauth_token:\n1. Bấm nút 'Mở trang lấy oauth_token' bên dưới trong TAB ẨN DANH, đăng nhập đúng tài khoản, bấm Tôi đồng ý.\n2. Ngay tab đó bấm F12 > Application > Cookies > accounts.google.com, tìm cookie tên oauth_token (giá trị bắt đầu oauth2_4/).\n3. Copy giá trị đó dán vào ô oauth_token rồi bấm Kết nối NGAY (cookie dùng một lần, hết hạn nhanh). UNETI AI đổi lấy master token và không lưu cookie.",
         "exchange": { "handler": "google_master_token", "inputs": ["google_email", "app_password", "oauth_token"], "output": "master_token", "drop": ["app_password", "oauth_token"] },
         "setup": { "links": [{ "label": "Tạo App Password", "url": "https://myaccount.google.com/apppasswords" }, { "label": "Mở trang lấy oauth_token", "url": "https://accounts.google.com/EmbeddedSetup" }] },
         "guide_url": "https://github.com/feuerdev/keep-mcp",
@@ -1075,7 +1123,7 @@
             "placeholder": "Dán client secret của MCP app"
           }
         ],
-        "guide": "Asana chỉ cho các app được tạo sẵn đăng nhập vào MCP V2, nên bạn tạo một MCP app của riêng mình 1 lần, khoảng 5 phút:\n1. Mở trang Developer console của Asana (nút bên dưới), bấm Create new app, chọn loại MCP app.\n2. Vào mục OAuth của app, thêm đúng địa chỉ chuyển hướng (redirect URL) này:\nhttp://localhost:7777/connect/oauth/callback\nNếu chạy trên VPS thì thêm cả https://<tên-miền>/connect/oauth/callback\nĐịa chỉ phải khớp từng ký tự, kể cả cổng và dấu / cuối.\n3. Copy Client ID và Client secret của app, dán vào hai ô bên dưới rồi bấm Kết nối.\n4. Trang Asana mở ra, chọn workspace rồi bấm Allow.\n\nUneti thấy và làm được đúng những gì tài khoản Asana của bạn thấy và làm được, không hơn.\nMuốn UNETI AI chỉ xem thì giữ mức Chỉ đọc.\n\nBáo lỗi 'redirect_uri does not match' thì soát lại bước 2: thiếu https, sai cổng hoặc thừa dấu / là Asana từ chối.",
+        "guide": "Asana chỉ cho các app được tạo sẵn đăng nhập vào MCP V2, nên bạn tạo một MCP app của riêng mình 1 lần, khoảng 5 phút:\n1. Mở trang Developer console của Asana (nút bên dưới), bấm Create new app, chọn loại MCP app.\n2. Vào mục OAuth của app, thêm đúng địa chỉ chuyển hướng (redirect URL) này:\nhttp://localhost:7777/connect/oauth/callback\nNếu chạy trên VPS thì thêm cả https://<tên-miền>/connect/oauth/callback\nĐịa chỉ phải khớp từng ký tự, kể cả cổng và dấu / cuối.\n3. Copy Client ID và Client secret của app, dán vào hai ô bên dưới rồi bấm Kết nối.\n4. Trang Asana mở ra, chọn workspace rồi bấm Allow.\n\nUNETI AI thấy và làm được đúng những gì tài khoản Asana của bạn thấy và làm được, không hơn.\nMuốn UNETI AI chỉ xem thì giữ mức Chỉ đọc.\n\nBáo lỗi 'redirect_uri does not match' thì soát lại bước 2: thiếu https, sai cổng hoặc thừa dấu / là Asana từ chối.",
         "guide_url": "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
         "steps": [
           {

@@ -164,7 +164,7 @@ Muốn nó trả lời **mọi câu trong nhóm** thì đổi nút "Trong nhóm,
 
 ### Bot trên Zalo cá nhân: nhóm và chế độ Tự đánh giá
 
-Từ 0.64.82 bot gắn vào **tài khoản Zalo cá nhân** (nối ở trang Kết nối, xem [Zalo Agent MCP](12-zalo.md)) đứng được trong nhóm Zalo, không chỉ chat riêng. Nick đó là người thật nên mọi thứ dưới đây nghiêng về phía im lặng.
+Từ 0.64.82 bot gắn vào **tài khoản Zalo cá nhân** (nối ở trang Ứng dụng, xem [Zalo Agent MCP](12-zalo.md)) đứng được trong nhóm Zalo, không chỉ chat riêng. Nick đó là người thật nên mọi thứ dưới đây nghiêng về phía im lặng.
 
 **Nhóm phải được bạn cho phép.** Có tin từ một nhóm lạ thì nhóm hiện lên hàng chờ ngay trên thẻ bot, kèm tên nhóm và ô tích để **Cho phép**. Khác Telegram, ở Zalo bot **không nói một câu nào** vào nhóm chưa cho phép: một câu như "em chưa được bật" trước cả nhóm là tự khai mình là máy.
 
@@ -190,7 +190,11 @@ Chế độ này cũng chạy với nhóm Telegram nếu bạn đã tắt chế 
 
 **Ảnh gửi trong chat riêng** (Zalo cá nhân). Khách gửi ảnh không kèm chữ (đề bài, bài làm) thì bot vẫn được xem ảnh và trả lời; trước đây ảnh trơn ở chat riêng bị bỏ hẳn. Ảnh gần nhất được kèm lại cho các tin chữ trong 10 phút sau (ví dụ gửi ảnh rồi nhắn "check xem đúng chưa", hoặc bot hỏi danh tính rồi mới xem bài), nên bot không còn nói "chưa đọc được ảnh ở tin trước".
 
+**Ảnh không kèm chữ trong nhóm** (Zalo cá nhân). Ở chế độ **Mọi tin**, bot trả lời cả ảnh gửi trơn. Một người gửi liền nhiều ảnh thì bot chờ người đó ngừng gửi 20 giây rồi trả lời một lần, xem ảnh cuối và biết có mấy ảnh. Trong lúc chờ mà người đó nhắn chữ thì bot trả lời tin chữ, kèm ảnh vừa gửi, không trả lời thêm lượt ảnh. Ở các chế độ khác ảnh trơn không gọi bot, chỉ được nhớ cho tin người đó nhắn ngay sau (ví dụ "@bot xem giúp").
+
 **Bạn vừa nhắn tay mà chưa trả lời khách sau 10 phút thì bot trả lời thay** (từ 0.136.0, chat riêng). Bot vẫn nhường 10 phút khi bạn vừa tự nhắn vào cuộc chat, nhưng tin khách tới trong quãng đó không còn bị bỏ. UNETI AI giữ lại; bạn trả lời (gõ trên điện thoại hay gửi từ Hộp thư) thì thôi. Đủ 10 phút tính từ **tin nhắn tay cuối của bạn** mà bạn không nhắn thêm thì bot trả lời một lần cho tất cả (từ 0.172.0; ở 0.136.0 mốc là tin đầu tiên của khách). Bot được báo là khách đã chờ và khách gửi kèm gì (tên file, ảnh), nên tin chỉ có file hay ảnh không chữ cũng được đáp hợp cảnh, ví dụ báo đã nhận và sẽ phản hồi. Bot không mở được nội dung file. Trước 0.136.0 các tin này không bao giờ được trả lời, vì hết 10 phút thì tin đã cũ quá 3 phút. Bot chưa đặt số phút nhường (ô để trống) thì nhóm không áp: trong quãng nhường bot im hẳn ở nhóm, như trước 0.172.0, vì ở nhóm trả lời tin của mười phút trước có thể lạc lõng; xem đoạn dưới cho bot đã đặt số phút. UNETI AI khởi động lại giữa chừng thì tin đang giữ bị quên: tệ nhất là một tin không được trả lời thay, không bao giờ trả lời hai lần.
+
+**Giờ trực và múi giờ của bot.** Mục **Giờ trực** của form bot có ô **Từ**, **Đến** và **Múi giờ**. Để trống cả hai ô giờ thì bot trực cả ngày. Ngoài giờ trực bot im, tin khách vẫn vào Hộp thư. Ô **Múi giờ** để mặc định là **Theo hệ thống**, tức múi giờ bạn chọn trong Cài đặt, và đổi theo khi bạn đổi ở đó. Chỉ chọn múi khác khi khách của bot ở nơi khác, vd bot bán cho khách ở Nhật thì chọn Asia/Tokyo để 08:00 là 08:00 giờ Nhật.
 
 **Số phút nhường chỉnh được, hoặc tắt hẳn** (từ 0.172.0). Ô **Nhường khi bạn nhắn tay (phút)** trong mục Giờ trực của form bot. **Để trống** (mặc định, cũng là mọi bot tạo trước 0.172.0) thì giữ nguyên như cũ: nhường 10 phút, chat riêng được trả lời thay khi hết 10 phút, còn nhóm im suốt quãng đó, kể cả khi bị tag. **Ghi một số** (kể cả 10) là bạn chọn luật mới cho nhóm: tin **tag thẳng nick** hoặc trả lời tin của nick được trả lời ngay, kể cả trong quãng nhường; tin không gọi ai được giữ lại và trả lời khi hết quãng (xem đoạn dưới). Số khác 10 (vd 5) thì bot nhường đúng chừng ấy phút, và ở chat riêng cũng chờ đúng chừng ấy rồi trả lời thay tin khách bạn chưa đáp. **Đặt 0** thì bạn nhắn tay vào cuộc chat nào bot cũng không im ở cuộc chat đó, kể cả trong nhóm; nghĩa là lúc bạn đang nói chuyện bot vẫn có thể chen vào trả lời. Dù vậy, tin khách ở chat riêng mà bạn đã trả lời tay thì bot không trả lời lại lần nữa.
 
@@ -493,6 +497,14 @@ Một con bot trả lời người lạ ở mức **Chỉ đọc** mà vẫn ph�
 - **Giây chờ** (0 đến 60, để trống là như mọi người) là thời gian bot đợi người đó nhắn xong rồi mới trả lời một lần, ở mọi kênh (từ khi mọi kênh đều gom tin nhắn riêng, issue #1873). Lưu ý tin gom quá 180 giây (`TUOI_TOI_DA`) thì bị bỏ khỏi lượt, nên với người hay nhắn rải rác lâu, đặt chờ ngắn thì an toàn hơn chờ 60 giây.
 - Chỉ nâng mức cho người bạn tin tuyệt đối: ở mức Toàn quyền, người đó điều khiển được bot như chính bạn. Thẻ bot ghi số ngoại lệ đang có.
 
+**Ngoại lệ cho cả nhóm** (từ 05/12/2026). Ô tìm có hai tab, **Người** và **Nhóm**: chọn tab Nhóm để thêm một nhóm (ví dụ nhóm gia đình, nhóm nội bộ) thay vì một người. Nhóm có icon nhóm trong danh sách, và dòng đã thêm ghi chữ "Nhóm" trước tên tài khoản.
+
+- **Mọi thành viên** trong nhóm, kể cả người vào nhóm sau này, dùng được mức của ngoại lệ. Vì vậy nâng một nhóm lên Được ghi hay Toàn quyền có câu hỏi xác nhận riêng, nói rõ điều đó, tách khỏi câu hỏi cho người.
+- Nhóm được **nâng mức** thì bot trả lời được trong nhóm đó dù nhóm chưa nằm trong danh sách được phép, nhưng vẫn theo cách lên tiếng trong nhóm (mặc định chỉ khi được gọi tên hoặc trả lời vào tin của bot). Nhóm bị **hạ mức** thì không tự thành nhóm được phép.
+- Cũng chỉ đúng nhóm đó, trên đúng tài khoản đó: một cuộc chat riêng trùng mã với nhóm không được tính, và ngược lại.
+- Nhóm **không có giây chờ**: giây chờ là thời gian đợi một người nhắn xong, chỉ có ở cuộc chat riêng.
+- Tắt bot ở một cuộc chat đã nâng mức (công tắc A.I. trong Hộp thư) giờ giữ được: cuộc chat đó vào danh sách chặn, không tự bật lại vì ngoại lệ.
+
 ### Engine nào chạy được mức nâng quyền
 
 Mức **Chỉ đọc** chạy giống hệt nhau trên cả chín bộ não, không có ngoại lệ.
@@ -735,9 +747,9 @@ Vì sao theo Agent chứ không theo model chính: bot vốn đã mượn nguyê
 
 **Tag bot trong nhóm Zalo mà bot im?** Kiểm theo thứ tự:
 
-1. Bot đang bật, chấm trạng thái xanh, và kết nối Zalo còn đăng nhập ở trang Kết nối.
+1. Bot đang bật, chấm trạng thái xanh, và kết nối Zalo còn đăng nhập ở trang Ứng dụng.
 2. **Nhóm đã được cho phép chưa.** Xem hàng chờ trên thẻ bot, thấy nhóm thì tích nó rồi bấm **Cho phép**. Không thấy nhóm nào hiện lên thì vòng đọc chưa nhận được tin từ nhóm: mở Hộp thư xem tin nhóm có về không.
-3. **Bot nhận tag theo tên.** Chữ sau "@" phải trùng nhãn của kết nối Zalo (trang Kết nối) hoặc tên hiển thị của nick. Lệch thì đổi nhãn kết nối cho đúng tên hiển thị. Chọn **Tự đánh giá** thì bot vẫn bắt được câu hỏi thuộc tài liệu dù không nhận ra tag.
+3. **Bot nhận tag theo tên.** Chữ sau "@" phải trùng nhãn của kết nối Zalo (trang Ứng dụng) hoặc tên hiển thị của nick. Lệch thì đổi nhãn kết nối cho đúng tên hiển thị. Chọn **Tự đánh giá** thì bot vẫn bắt được câu hỏi thuộc tài liệu dù không nhận ra tag.
 4. Có người vừa nhắn tay bằng nick đó trong nhóm trong 10 phút (hoặc số phút nhường của bot) thì bot nhường. Bot đã ghi số phút nhường thì tin tag thẳng vẫn được trả lời ngay.
 
 **Tắt UNETI AI thì bot có chạy không?** Không. Bot chạy trong tiến trình UNETI AI, nên máy/VPS phải bật. Bật lại UNETI AI thì bot nào đang bật tự chạy lại.

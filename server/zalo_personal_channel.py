@@ -2,7 +2,7 @@
 đổ vào kho `conversations`.
 
 Ở Việt Nam khách nhắn qua Zalo cá nhân nhiều hơn mọi kênh khác, và không phải ai bán hàng cũng
-có Zalo OA. Nên tài khoản Zalo đã quét QR ở trang Kết nối phải là một KÊNH của Hộp thư, không
+có Zalo OA. Nên tài khoản Zalo đã quét QR ở trang Ứng dụng phải là một KÊNH của Hộp thư, không
 phải một tool mà chỉ khi chủ hỏi UNETI AI mới đọc.
 
 Cách làm: vòng lặp nền, mỗi `NHIP` giây gọi `zalo_get_messages` với cursor lần trước, chuẩn hoá
@@ -102,8 +102,8 @@ def bat(conn_id: str, on: bool) -> dict:
     if not cid:
         return {"ok": False, "error": localefmt.chu("thiếu id kết nối", "missing connection id")}
     if not any(c["id"] == cid for c in _ket_noi()):
-        return {"ok": False, "error": localefmt.chu("không có kết nối Zalo nào id đó (hoặc đang tắt ở trang Kết nối)",
-                                                    "no Zalo connection has that id (or it is turned off on the Connections page)")}
+        return {"ok": False, "error": localefmt.chu("không có kết nối Zalo nào id đó (hoặc đang tắt ở trang Ứng dụng)",
+                                                    "no Zalo connection has that id (or it is turned off on the Apps page)")}
     cfg = cfgmod.read_settings()
     ht = cfg.setdefault("conversations", {})
     if not isinstance(ht, dict):
@@ -128,7 +128,7 @@ def bat(conn_id: str, on: bool) -> dict:
 # Kết nối Zalo đang có
 # ============================================================
 def _ket_noi() -> List[dict]:
-    """Kết nối Zalo đang BẬT ở trang Kết nối, bản đầy đủ (có env HOME) cho dial spec."""
+    """Kết nối Zalo đang BẬT ở trang Ứng dụng, bản đầy đủ (có env HOME) cho dial spec."""
     try:
         import mcp_store
         return [c for c in mcp_store.resolved(enabled_only=True)
@@ -399,6 +399,60 @@ def link_card_text(card: dict) -> str:
     return "\n".join(lines)
 
 
+# A shared location (Zalo `chat.location.new`) is read as a text message carrying its coordinates, the same line the
+# Telegram, WhatsApp and Zalo OA channels write, plus `metadata.location`. Issue #2216: it was filed as "other", which
+# the bot never answers, so a customer asked to pin their address got no reply. javis-zalo hands over only the text it
+# flattened from Zalo's `content` (its title or description, else the short JSON) and `attachment` (href, title); an
+# older MCP may pass the raw `content` with its `params` JSON. Coordinates are looked for in all of them.
+# A number must end where the value ends ((?![\d.])): a scaled 10776900 is refused, not cut to 10. A bare pair needs
+# 4+ decimals so a price in a place title ("Kho 12.500, 30.000d") is not read as coordinates; a map link may use fewer.
+_LAT_KEY = re.compile(r'\blat(?:itude)?\\*"?\s*[:=]\s*\\*"?(-?\d{1,2}(?:\.\d+)?)(?![\d.])', re.I)
+_LNG_KEY = re.compile(r'\b(?:lng|lon|long|longitude)\\*"?\s*[:=]\s*\\*"?(-?\d{1,3}(?:\.\d+)?)(?![\d.])', re.I)
+_COORD_PAIR = re.compile(r"(?:(?:[?&](?:q|query|ll|daddr|center)=|@)(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)"
+                         r"|(?:^|[\s(\[:])(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,}))(?![\d.])")
+
+
+def _coordinates(values: List[str]) -> Optional[tuple]:
+    for v in values:
+        lat, lng = _LAT_KEY.search(v), _LNG_KEY.search(v)
+        pair = (lat.group(1), lng.group(1)) if lat and lng else None
+        m = None if pair else _COORD_PAIR.search(v)
+        pair = pair or ((m.group(1) or m.group(3), m.group(2) or m.group(4)) if m else None)
+        if pair:
+            la, ln = float(pair[0]), float(pair[1])
+            if abs(la) <= 90 and abs(ln) <= 180 and (la, ln) != (0, 0):
+                return la, ln
+    return None
+
+
+def location_of(msg: dict) -> Optional[dict]:
+    """`{"lat", "lng", "address"}` of a shared-location message (lat/lng None when not found), else None."""
+    if not isinstance(msg, dict):
+        return None
+    att = msg.get("attachment") if isinstance(msg.get("attachment"), dict) else {}
+    kind = str(_lay(msg, "type", "msgType", "message_type", mac_dinh="") or "").lower()
+    if "location" not in kind and "location" not in str(att.get("type") or "").lower():
+        return None
+    content = next((c for c in (msg.get("content"), msg.get("text")) if isinstance(c, dict)), {})
+    params = content.get("params")
+    plain = msg.get("text") if isinstance(msg.get("text"), str) else ""
+    values = [json.dumps(params, ensure_ascii=False) if isinstance(params, dict) else str(params or ""),
+              json.dumps({k: v for k, v in content.items() if k != "params"}, ensure_ascii=False),
+              plain, str(att.get("url") or ""), str(att.get("description") or "")]
+    coords = _coordinates([v for v in values if v])
+    address = next((s for s in (str(x or "").strip() for x in (content.get("title"), content.get("description"),
+                                                                 att.get("description"), plain))
+                    if s and not s.startswith("[") and not _http_link(s) and not _coordinates([s])), "")
+    return {"lat": coords[0] if coords else None, "lng": coords[1] if coords else None, "address": address}
+
+
+def location_text(loc: dict) -> str:
+    """The line the inbox and the bot read: `[location: <lat>, <lng> - <address>]`, whatever of it is known."""
+    parts = [f"{loc['lat']}, {loc['lng']}" if loc.get("lat") is not None else "", str(loc.get("address") or "")]
+    body = " - ".join(p for p in parts if p)
+    return f"[location: {body}]" if body else "[location]"
+
+
 def _link_anh(msg: dict) -> str:
     """Link of the photo in an image message (0.74.1), or "".
 
@@ -526,11 +580,14 @@ def chuan_hoa_tin(conn: dict, msg: dict, ten: Dict[str, dict]) -> Optional[dict]
     if not sender_name and not nhom:
         sender_name = str(th.get("name") or "")
     card = link_card(msg)
-    loai = "text" if card else _loai_tin(msg)
+    location = None if card else location_of(msg)
+    loai = "text" if card or location else _loai_tin(msg)
     from zalo_attachments import normalize as normalize_attachment
     text = _lay(msg, "text", "content", "msg", "message", mac_dinh="")
     if card:
         text = link_card_text(card)
+    elif location:
+        text = location_text(location)
     elif isinstance(text, dict):
         text = _lay(text, "text", "title", "description", "href", mac_dinh="")
     text = strip_mention_markup(str(text or ""))
@@ -577,6 +634,7 @@ def chuan_hoa_tin(conn: dict, msg: dict, ten: Dict[str, dict]) -> Optional[dict]
                           if msg.get(k) not in (None, "")},
                          **({"reaction": reaction} if reaction is not None else {}),
                          **({"link_card": card} if card else {}),
+                         **({"location": location} if location else {}),
                          **({"e2ee": True} if e2ee else {}),
                          **({"chua_ro_loai": True} if _chua_ro_loai(msg, ten) else {}),
                          **({"member_join": vao_nhom} if vao_nhom is not None else {}),
@@ -620,8 +678,8 @@ async def nhap_lich_su(conn_id: str, ngay: int = NHAP_NGAY) -> dict:
     cid = str(conn_id or "")
     conn = ket_noi_theo_id(cid)
     if not conn:
-        return {"ok": False, "loi": localefmt.chu("Tài khoản Zalo này không còn ở trang Kết nối (hoặc đang tắt).",
-                                                   "This Zalo account is no longer on the Connections page (or is off).")}
+        return {"ok": False, "loi": localefmt.chu("Tài khoản Zalo này không còn ở trang Ứng dụng (hoặc đang tắt).",
+                                                   "This Zalo account is no longer on the Apps page (or is off).")}
     if cid in _DANG_NHAP:
         return {"ok": False, "loi": localefmt.chu("Đang nhập tin cũ cho tài khoản này, chờ chút rồi xem lại Hộp thư.",
                                                    "Old messages are already being imported for this account.")}
@@ -1295,16 +1353,17 @@ _LOI_ZALO = (
      "browser (chat.zalo.me) or another UNETI AI machine signed in to the same account. An account keeps only "
      "one such session. Close the other one; UNETI AI reconnects by itself in about 2 minutes."),
     (re.compile(r"auto-login failed|re-login retry failed|re-login failed|not logged in", re.I),
-     "Phiên đăng nhập Zalo của tài khoản này đã hết hạn hoặc bị đăng xuất. Vào trang Kết nối, đăng nhập "
-     "lại Zalo bằng mã QR.",
-     "This account's Zalo sign-in has expired or was signed out. Go to the Connections page and sign in "
-     "to Zalo again with the QR code."),
+     "Phiên đăng nhập Zalo của tài khoản này đã hết hạn hoặc bị đăng xuất, cần đăng nhập lại. Vào trang Ứng dụng, "
+     "bấm Kết nối lại trên thẻ Zalo này rồi quét mã QR bằng đúng nick đó: kết nối và bot được giữ nguyên.",
+     "This account's Zalo sign-in has expired or was signed out, so it needs signing in again. On the Apps "
+     "page, click Reconnect on this Zalo card and scan the QR code with the same account: the connection and its bot "
+     "stay as they are."),
 )
 _DONG_CAU_HINH = re.compile(r"\[mcp\] Config loaded: \{.*?\}\s*(\|\s*)?")
 
 
 def mo_ta_loi(raw: str, cap: int = 300) -> str:
-    """Câu lỗi cho thẻ bot và trang Kết nối khi đọc tin Zalo hỏng.
+    """Câu lỗi cho thẻ bot và trang Ứng dụng khi đọc tin Zalo hỏng.
 
     Trước 0.88.6 thẻ chỉ giữ 300 ký tự ĐẦU của lỗi thô, mà dòng "[mcp] Config loaded: {...}" in lúc khởi
     động đã chiếm gần hết chỗ, nên lý do thật nằm SAU nó (Zalo đá phiên, mất đăng nhập) bị cắt mất; chủ
@@ -1396,7 +1455,7 @@ def wake() -> None:
 
     With live push the loop does not tick while there is nothing to do, so everything that gives it something to do
     calls this: a wake-up from javis-zalo, a javis-zalo process that exited, a turn put on hold, a bot that took or
-    left its post, an account switched on, a connection saved on the Connections page."""
+    left its post, an account switched on, a connection saved on the Apps page."""
     ev, loop = _WAKE, _LOOP
     if ev is None or loop is None:
         return
@@ -1586,11 +1645,11 @@ def _soi_tranh_phien(conn: dict) -> None:
             f"Zalo ({tk}) đang bị một phiên khác của cùng nick giành kết nối: bot chỉ nghe được tin vài giây sau mỗi lần "
             f"nối lại, tin tag và tin nhắn riêng ở giữa bị lỡ.{don} Nếu vẫn tiếp diễn: đóng Zalo Web (chat.zalo.me) của "
             "nick này trên mọi trình duyệt, tắt UNETI AI hoặc Claude khác đang dùng cùng nick, rồi bấm Kiểm tra ở trang "
-            "Kết nối.",
+            "Ứng dụng.",
             f"Zalo ({tk}) is being evicted by another session of the same account: the bot only hears messages for a few "
             f"seconds after each reconnect, and tags and private messages in between are missed.{don} If it goes on: "
             "close Zalo Web (chat.zalo.me) for this account in every browser, stop any other UNETI AI or Claude client "
-            "using it, then click Check on the Connections page.")
+            "using it, then click Check on the Apps page.")
         loop = asyncio.get_running_loop()
         t = loop.create_task(NOTIFY_OWNER("", cau, kind="system", label="Zalo", source="zalo"))
         _VIEC.add(t)
@@ -1635,7 +1694,7 @@ def start() -> bool:
 
 def _listen_for_wake_sources() -> None:
     """Ask the two modules that change things behind the loop's back to call it: a stdio MCP process that ends, and a
-    connection saved on the Connections page. Registered once; each is a plain list of callables there."""
+    connection saved on the Apps page. Registered once; each is a plain list of callables there."""
     try:
         import mcp_client
         if _on_mcp_exit not in mcp_client.STDIO_EXIT_LISTENERS:
@@ -1809,6 +1868,28 @@ def _save_self_uid(conn_id: str, uid: str) -> None:
                 pass
 
 
+def _registry_self(conn_id: str) -> tuple:
+    """(uid, display name) of the account this connection is signed in as, from the CLI's own `accounts.json` in the
+    connection's session folder; ("", "") unless that folder holds exactly one account.
+
+    Issue #2287: the identity learned from the account's own echoes is empty after a restart, and stays empty for a
+    bot that has not yet spoken in a group, so a real tag of the bot read as a tag of someone else. The session
+    folder records who signed in there, which is not a guess. A connection with no folder of its own (the user's
+    home, possibly with several accounts) is not used."""
+    try:
+        import zalo_cli
+        import zalo_login
+        home = zalo_cli.home_of(ket_noi_theo_id(conn_id))
+        reg = zalo_login._registry(home) if home else {}
+    except Exception as e:  # noqa: BLE001 - an unreadable registry only means: unknown, as before
+        print(f"[zalo-personal {conn_id}] own account registry: {type(e).__name__}: {e}", file=sys.stderr)
+        return "", ""
+    if len(reg) != 1:
+        return "", ""
+    uid, name = next(iter(reg.items()))
+    return (uid, name) if re.fullmatch(r"[0-9]{4,30}", uid) else ("", "")
+
+
 def _hoc_danh_tinh(conn_id: str, msg: dict) -> None:
     """Nhớ id + tên Zalo của CHÍNH nick này từ một tin nó gửi. Cần để biết một tin trong nhóm có
     tag mình không (`mentions` chỉ có id, tag trong chữ chỉ có tên hiển thị). Tài liệu của MCP
@@ -1864,6 +1945,17 @@ def nhan_dien_goi(conn_id: str, ev: dict, ten_khac=()) -> tuple:
             minh = _ID_MINH.setdefault(str(conn_id), {})
             minh["uid"] = cached
             minh["_da_thay"] = {cached}
+    if not minh.get("uid"):
+        # Still unknown (no echo yet, cache expired) or the echoes disagree: the session folder's own record decides,
+        # and in a disagreement only when it names one of the ids the echoes showed.
+        r_uid, r_name = _registry_self(conn_id)
+        seen = minh.get("_da_thay") or set()
+        if r_uid and (not seen or r_uid in seen):
+            minh = _ID_MINH.setdefault(str(conn_id), {})
+            minh["uid"] = r_uid
+            minh.setdefault("_da_thay", set()).add(r_uid)
+            if r_name and not minh.get("ten"):
+                minh["ten"] = r_name
     uid = str(minh.get("uid") or "").strip()
     ten = {_chuan_ten(x) for x in (list(ten_khac or ()) + [minh.get("ten")]) if x}
     ten.discard("")
@@ -1958,6 +2050,53 @@ def take_bare_files(conn_id: str, thread: str, sender: str, now: Optional[float]
     now = time.time() if now is None else now
     items = _BARE_FILES.pop((str(conn_id), str(thread), str(sender)), [])
     return [att for t, att in items if now - t < BARE_FILE_TTL]
+
+
+# Issue #2094: a file sent to the group before the bot was called still reaches the call when it came from someone else,
+# after BARE_FILE_TTL, or before a restart: the bot already sees its name in the group context, so the newest files of
+# the group's stored messages (the same window as that context) are fetched. Each file is handed to the bot once.
+HISTORY_FILE_MESSAGES = 30      # messages looked back through: the group context the bot is shown (`ngu_canh_nhom`)
+HISTORY_FILE_TTL = 3600         # seconds; an older file is only read when a message quotes it
+_FILES_GIVEN: Dict[tuple, list] = {}     # (account, chat) -> links of files already handed to the bot
+
+
+def mark_files_given(conn_id: str, thread: str, files: list) -> None:
+    key = (str(conn_id), str(thread))
+    links = _FILES_GIVEN.get(key, []) + [str(a.get("url") or "") for a in files if isinstance(a, dict)]
+    _FILES_GIVEN[key] = links[-100:]
+    if len(_FILES_GIVEN) > 500:
+        for k in list(_FILES_GIVEN)[:250]:
+            _FILES_GIVEN.pop(k, None)
+
+
+# A call reaches back into the group's history for files only when it talks about one: an unrelated "@bot what time do
+# you open?" should not download other members' files into its turn (cost, a skewed answer, a planted file).
+_ASKS_FILE = re.compile(r"(?<!\w)(file|tệp|tep|tài liệu|tai lieu|pdf|docx?|word|excel|xlsx?|csv|pptx?|slide|"
+                        r"hợp đồng|hop dong|báo giá|bao gia|văn bản|van ban|đính kèm|dinh kem|attachment|document)(?!\w)",
+                        re.I)
+
+
+def asks_for_file(text: str) -> bool:
+    """True when a call's words point at a file or document (see `_ASKS_FILE`)."""
+    return bool(_ASKS_FILE.search(str(text or "")))
+
+
+def recent_group_files(conn_id: str, thread: str, message_id: str = "", now: Optional[float] = None) -> list:
+    """Files people sent to this group shortly before message `message_id`, oldest first, not handed to the bot yet."""
+    now = time.time() if now is None else now
+    given = set(_FILES_GIVEN.get((str(conn_id), str(thread)), []))
+    out = []
+    for r in conversations.tin_gan_day(KENH, str(conn_id), str(thread), HISTORY_FILE_MESSAGES + 1):
+        if (r.get("message_type") != "file" or r.get("sender_type") not in ("customer", "human")
+                or (message_id and str(r.get("external_message_id") or "") == str(message_id))
+                or now - float(r.get("created_at") or 0) > HISTORY_FILE_TTL):
+            continue
+        att = conversations._loads(r.get("metadata_json"), {}).get("attachment")
+        url = str((att or {}).get("url") or "") if isinstance(att, dict) else ""
+        if url.startswith("https://") and url not in given:
+            given.add(url)
+            out.append(dict(att))
+    return out[-BARE_FILE_MAX:]
 
 
 def quoted_file(conn_id: str, thread: str, md: dict) -> list:
@@ -2434,14 +2573,15 @@ def gop_tin(evs: List[dict]) -> dict:
     ảnh rồi nhắn 'xem giúp em'" tới bot thành một câu hỏi kèm ảnh. File đi theo lượt trong
     `metadata.attachments` (tối đa `MAX_FILE_GOP` file mới nhất), nên "gửi file rồi nhắn 'xem giúp
     em'" cũng thành một câu hỏi kèm file; lượt chỉ có file là tin file. Tiếng, sticker chỉ tính là
-    khách còn đang nhắn, không góp chữ. Cảm xúc khách thả (0.334.0) góp dòng mô tả của nó; lượt chỉ có cảm
-    xúc là tin `reaction`.
+    khách còn đang nhắn, không góp chữ; lượt chỉ có sticker là tin `sticker`. Cảm xúc khách thả (0.334.0)
+    góp dòng mô tả của nó; lượt chỉ có cảm xúc là tin `reaction`.
     `metadata.gop` = số tin đã gộp: `xu_ly` lấy chữ nguyên như đã gộp, không bóc chú thích lại.
     `metadata.react_to` = mã tin khách cuối có nội dung, tin bot được thả cảm xúc vào ("" khi lượt chỉ có cảm xúc)."""
     import bot_gateway
     cuoi = evs[-1]
     phan: List[str] = []
     co_anh, link = False, ""
+    photos: List[dict] = []
     video, video_msg = "", ""
     audios: List[str] = []
     files: List[dict] = []
@@ -2475,6 +2615,8 @@ def gop_tin(evs: List[dict]) -> dict:
         elif loai == "image":
             co_anh = True
             link = str((e.get("metadata") or {}).get("image_url") or "") or link
+            if (e.get("metadata") or {}).get("image_url"):
+                photos.append({"url": link, "msg": str(e.get("external_message_id") or "")})
             t = conversations.chu_thich_anh(e.get("text"))
         else:
             continue
@@ -2484,6 +2626,8 @@ def gop_tin(evs: List[dict]) -> dict:
           if k not in ("image_url", "attachment", "video_url", "audio_url")}
     if link:
         md["image_url"] = link
+        # Issue #2215: several photos in one merged turn (an album) are all shown, not only the last.
+        md["more_images"] = photos[:-1]
     if video:
         md["video_url"], md["video_msg"] = video, video_msg
     if audios:
@@ -2494,7 +2638,10 @@ def gop_tin(evs: List[dict]) -> dict:
     md.pop("reaction", None)
     md["react_to"], md["react_to_cli"] = react_to, react_to_cli
     only_reactions = all(e.get("message_type") == "reaction" for e in evs)
-    kieu = ("image" if co_anh else "reaction" if only_reactions else "video" if video and not phan and not files
+    # Issue #2216: a turn of stickers only is a 'sticker' turn, which `xu_ly` answers in a private chat.
+    only_stickers = all(e.get("message_type") == "sticker" for e in evs)
+    kieu = ("image" if co_anh else "reaction" if only_reactions else "sticker" if only_stickers
+            else "video" if video and not phan and not files
             else "audio" if audios and not phan and not files
             else "text" if phan or not files else "file")
     return dict(cuoi, message_type=kieu, text=bot_gateway.noi_tin(phan), metadata=md)

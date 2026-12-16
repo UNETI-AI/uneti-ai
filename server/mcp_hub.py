@@ -27,12 +27,15 @@ from urllib.parse import quote, unquote
 
 from fastapi.responses import JSONResponse, Response
 
+import access
+import brain_scope
 import chatbot_doc_tools
 import coding_files
 import default_brain
 import config
 import doc_text
 import hub_trace
+import identity
 import job_recipes
 import kept
 import localefmt
@@ -43,14 +46,17 @@ import once_ledger
 import turn_ledger
 import scout
 import agent_recall   # uneti_recall: an assistant's memory searched instead of preloaded (2026-11-27)
+import wiki_recall    # uneti_wiki: the brain's wiki/ and sources/ searched instead of read whole (2026-12-03)
 import code_mode
 import delivery_ledger   # issues #1846, #1851: what a tool delivered is not sent again
 import secret_guard
+import send_receipt     # issue #2164: a send tool tells the model sent, failed or unknown
 import main_prompt_rendering   # the router's fixed skill order, shared with the system prompt
 import skill_finder      # 2026-11-27: find a skill by its whole description (search, suggestions, learning)
 import skill_router
 import skill_usage
 import team_gate
+import staging_area    # each account has its own part of the chat upload area (A2, 2026-12-15)
 import tool_finder
 import tool_images
 import tool_pins
@@ -446,8 +452,8 @@ def _shape_and_log(text, fn, conn, tool, scope):
 SCOUT_HINT = (" uneti_scout(task): giao model nền ĐỌC dữ liệu nặng (nhiều nguồn, nhiều trang, kỳ dài) rồi chỉ trả "
               "về kết luận; gọi qua {run}.")
 # Same idea for uneti_code (code_mode.py): one line, in English like every new prompt text.
-CODE_MODE_HINT = (" uneti_code(code): run a read-only Python script that chains several tool reads and returns only "
-                  "what it prints; call via {run}.")
+CODE_MODE_HINT = (" uneti_code(code): a Python script that chains tool reads (writes only via a Full-access custom "
+                  "API) and returns only what it prints; call via {run}.")
 
 
 def _shape_view(result, name, scope):
@@ -507,6 +513,35 @@ def _shaped_call(call, ent, fn, scope):
     return _call
 
 
+def add_send_receipts(route):
+    """Issue #2164: a connection or plugin tool that sends a message ends a model's result with a DELIVERY line (sent,
+    failed or unknown, send_receipt.py), so a bot never guesses whether its message went out. Outside the shaping, the
+    guard and plugin hooks, which keep seeing the tool's own result."""
+    for fn, ent in route.items():
+        name = ent.get("tool") or fn
+        if (ent.get("call") and (ent.get("conn") or ent.get("source_type") == "plugin")
+                and ent.get("effect") != "read" and send_receipt.is_send_tool(name)):
+            ent["call"] = send_receipt.wrap(ent["call"], name)
+    return route
+
+
+def _hub_account() -> str:
+    """The account this hub call runs for when it is NOT the owner's: its id. "" for the owner, for a turn that names
+    no account (a customer bot's) and for a call no turn stands behind, which all keep the rules they always had. A
+    turn stamped with nobody gives identity.NO_ACCOUNT, which holds no connection.
+    Read from the turn the server bound (turn_context), never from a header the caller wrote."""
+    return identity.turn_account(turn_context.current())
+
+
+def _account_level(who, conn) -> str:
+    """The level `who` (from `_hub_account`) holds on a connection, "" when it holds none (access.py)."""
+    return access.connection_level(who, (conn or {}).get("id"), connector=(conn or {}).get("connector_id") or "")
+
+
+_NOT_GRANTED = ("Tài khoản của bạn chưa được cấp kết nối này. Nhờ chủ máy cấp quyền ở phần quản lý người dùng.",
+                "This connection is not granted to your account. Ask the owner to grant it in user management.")
+
+
 def _guard(ent, fn, mode):
     """Bọc 1 route entry MCP thành async call có kiểm quyền + audit."""
     conn = ent["conn"]
@@ -516,15 +551,32 @@ def _guard(ent, fn, mode):
                                                   {"url": (ent.get("spec") or {}).get("url") or conn.get("url")})
 
     async def _call(args):
-        cls = mcp_catalog.classify(connector, tool, args)
-        ok, why = mcp_catalog.allowed(connector, conn.get("perm"), mode, tool, args)
+        # An account that is not the owner is checked again on every call, not only when the list was built: a level
+        # taken back or an account locked a moment ago must already hold here. It is capped at the level it was
+        # granted, and a tool nothing declares counts as a write for it.
+        who = _hub_account()
+        # `strict` is passed on only for such an account, so the owner's calls are made exactly as before.
+        perm, strict, whose = conn.get("perm"), (), {}
+        if who:
+            whose = {"user_id": who}
+            granted = _account_level(who, conn)
+            if not granted:
+                why = localefmt.chu(*_NOT_GRANTED)
+                _audit_append({"ts": datetime.now().isoformat(timespec="seconds"), "conn_id": conn["id"],
+                               "connector": conn.get("connector_id"), "label": conn.get("label"),
+                               "tool": tool, "mode": mode, "cls": "", "ok": False, "ms": 0, "err": why[:200],
+                               "args_keys": sorted((args or {}).keys()), **whose, **team_gate.audit_fields()})
+                return "ERROR: " + why
+            perm, strict = mcp_catalog.stricter(perm, granted), ("write",)
+        cls = mcp_catalog.classify(connector, tool, args, *strict)
+        ok, why = mcp_catalog.allowed(connector, perm, mode, tool, args, *strict)
         gated_ask = False
         if mode == team_gate.HUB_MODE and cls != "read":
             # 0.207.0: a gated Team step. Anything that is not a read is an outside action (review: a custom
             # connector's `send_email` is classed `write`, which `auto` would allow). The connection itself must allow
             # it at full; then only the owner's approval of this exact call for this step lets it through
             # (team_gate.py). No live gate means refused.
-            full_ok, full_why = mcp_catalog.allowed(connector, conn.get("perm"), "full", tool, args)
+            full_ok, full_why = mcp_catalog.allowed(connector, perm, "full", tool, args, *strict)
             ok, why, gated_ask = (False, full_why, False) if not full_ok else (False, "", True)
         if (ok or gated_ask) and not _rate_ok(conn["id"], connector):
             ok, gated_ask = False, False
@@ -539,7 +591,8 @@ def _guard(ent, fn, mode):
             _audit_append({"ts": datetime.now().isoformat(timespec="seconds"), "conn_id": conn["id"],
                            "connector": conn.get("connector_id"), "label": conn.get("label"),
                            "tool": tool, "mode": mode, "cls": cls, "ok": False, "ms": 0,
-                           "err": why[:200], "args_keys": sorted((args or {}).keys()), **team_gate.audit_fields()})
+                           "err": why[:200], "args_keys": sorted((args or {}).keys()), **whose,
+                           **team_gate.audit_fields()})
             return "ERROR: " + why
         t0 = time.time()
 
@@ -569,7 +622,7 @@ def _guard(ent, fn, mode):
                        "tool": tool, "mode": mode, "cls": cls,
                        "ok": not str(result).startswith("ERROR:"), "ms": int((time.time() - t0) * 1000),
                        "err": str(result)[:200] if str(result).startswith("ERROR:") else "",
-                       "args_keys": sorted((args or {}).keys()), **team_gate.audit_fields()})
+                       "args_keys": sorted((args or {}).keys()), **whose, **team_gate.audit_fields()})
         if cls == "read" and not str(result).startswith("ERROR:"):
             # Owner, 28/11/2026: a product photo a POS search returns to a dedicated bot's turn may be sent to that chat
             # (bot_images.py). Reads only (a send echoes what it sent), never a link that was in the arguments.
@@ -625,8 +678,12 @@ def _ambient_enabled():
 
 
 def _ambient_prefix(name):
-    """Tiền tố tool native Claude sinh cho 1 MCP server (vd 'Google Drive' → 'Google_Drive')."""
-    return re.sub(r"[^0-9A-Za-z]+", "_", str(name or "")).strip("_") or "mcp"
+    """Tiền tố tool native Claude sinh cho 1 MCP server (vd 'Google Drive' → 'Google_Drive').
+
+    Claude Code keeps "-" in tool names (`mcp__claude-code-remote__*`), so a plugin server
+    `plugin:small-business:hubspot` is `mcp__plugin_small-business_hubspot__*`. Turning "-" into "_" as well named
+    a tool that does not exist (2026-12-14)."""
+    return re.sub(r"[^0-9A-Za-z_-]+", "_", str(name or "")).strip("_") or "mcp"
 
 
 def _ambient_refresh():
@@ -806,6 +863,10 @@ def _match_ambient(ambient, query):
     named_apps = tool_finder.apps_in(q)
     for s in ambient:
         name = str(s.get("name") or "")
+        # A plugin server is matched by its own last part ("plugin:small-business:hubspot" -> "hubspot"): the plugin
+        # and category words ("plugin", "small", "business", "design"...) would match half of all requests.
+        if name.startswith("plugin:"):
+            name = name.rsplit(":", 1)[-1]
         nwords = set(_WORD_RE.findall(name.lower()))
         if (name.lower() and name.lower() in q) or (nwords & terms) or _amb_prefix(s).lower() in q:
             out.append(s)
@@ -916,11 +977,32 @@ def _vung_nhan_file():
     Mọi file người dùng đưa vào khung chat dashboard đều rơi xuống đây trước khi engine đọc:
     kéo-thả, dán ảnh, và cả dán một đoạn văn dài (app.js tự cắt thành `van-ban-dan-*.txt`).
     Thư mục này nằm NGOÀI vault, nên nó vô hình với `_safe_path`.
+
+    A2 (2026-12-15): this is the whole folder; what one turn may read of it is `_own_upload`.
     """
     try:
         return (Path(STATE_DIR) / ".staging").resolve()
     except Exception:
         return None
+
+
+def _own_upload(path) -> bool:
+    """Is `path` a file of the upload area that belongs to the account this turn runs for (staging_area.py): the
+    owner's turn reads the folder itself but never `accounts/`, an account's turn only `accounts/<its id>`."""
+    stage = _vung_nhan_file()
+    return bool(stage) and staging_area.holds(stage, _hub_account(), path)
+
+
+def owner_upload(path) -> bool:
+    """`_own_upload`, and only on the owner's own turn (dashboard, the owner's Telegram): a tool that is not built per
+    chat (a plugin such as uneti_describe_image) asks here before it opens a file of the chat upload area. A customer
+    bot's turn, a background job and a call with no turn behind it get False, as `_safe_read_path` without
+    `cho_phep_staging` does (2026-12-16)."""
+    try:
+        turn = turn_context.current() or {}
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(turn.get("la_chu")) and not _hub_account() and _own_upload(path)
 
 
 def _safe_read_path(vault_root, p, cho_phep_staging=False, workspace_root=None):
@@ -948,17 +1030,19 @@ def _safe_read_path(vault_root, p, cho_phep_staging=False, workspace_root=None):
         loi = e
     if cho_phep_staging:
         stage = _vung_nhan_file()
+        own = staging_area.area(stage, _hub_account()) if stage else None
         raw = str(p or "").strip().replace("\\", "/")
-        if stage and raw:
+        if own and raw:
             q = Path(raw)
             # Đường dẫn tuyệt đối của CHÍNH máy này (ca thường gặp), rồi tới tên file trần -
             # đủ cho ca engine cầm đường dẫn của một máy khác (Docker) mà tên file vẫn đúng.
-            for ung_vien in ([q] if q.is_absolute() else [stage / q]) + [stage / q.name]:
+            # A bare name or a relative path is looked up in this turn's own part of the area (A2).
+            for ung_vien in ([q] if q.is_absolute() else [own / q]) + [own / q.name]:
                 try:
                     t = ung_vien.resolve()
                 except OSError:
                     continue
-                if (t == stage or stage in t.parents) and t.is_file():
+                if _own_upload(t):
                     return t
     if loi:
         raise loi
@@ -982,21 +1066,26 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
     out = [{"ghi_chu": ("Kết nối là của CẢ UNETI AI, dùng chung cho MỌI brain. Không có chuyện "
                         "'gắn nguồn vào brain' - đừng bao giờ nói vậy. Nguồn có mặt ở danh sách "
                         "này mà không thấy tool của nó thì xem trang_thai: đang TẮT (bật lại ở "
-                        "trang Kết nối) hoặc đang HỎNG lúc dò (bảo người dùng bấm Kiểm tra ở "
-                        "trang Kết nối). Sai ở nguồn, không phải ở brain.")}]
+                        "trang Ứng dụng) hoặc đang HỎNG lúc dò (bảo người dùng bấm Kiểm tra ở "
+                        "trang Ứng dụng). Sai ở nguồn, không phải ở brain.")}]
+    who = _hub_account()
     for c in mcp_store.list_connections():
         con = mcp_catalog.get(c.get("connector_id")) or {}
+        level = _account_level(who, c) if who else ""
+        if who and not level:
+            continue        # an account that is not the owner only learns of the connections it was granted
         rec = {"connector": con.get("name") or c.get("connector_id"), "label": c.get("label"),
-               "namespace": c.get("slug"), "perm": c.get("perm"), "enabled": c.get("enabled"),
+               "namespace": c.get("slug"), "perm": mcp_catalog.stricter(c.get("perm"), level) if who else c.get("perm"),
+               "enabled": c.get("enabled"),
                "is_default": c.get("is_default"), "transport": c.get("transport"),
                "source": "uneti_hub"}
         sk = suc_khoe.get(c.get("id")) or {}
         if not c.get("enabled"):
-            rec["trang_thai"] = "ĐANG TẮT - bật lại ở trang Kết nối là mọi brain dùng được ngay."
+            rec["trang_thai"] = "ĐANG TẮT - bật lại ở trang Ứng dụng là mọi brain dùng được ngay."
         elif c.get("id") in bo_qua:
             rec["trang_thai"] = ("KHÔNG DÒ ĐƯỢC lúc này nên tool của nguồn này đang vắng. Nói "
                                  "thẳng là nguồn đang hỏng/không nối được, bảo người dùng bấm "
-                                 "Kiểm tra ở trang Kết nối. " + (sk.get("message") or ""))
+                                 "Kiểm tra ở trang Ứng dụng. " + (sk.get("message") or ""))
         elif sk:
             rec["trang_thai"] = "ổn" if sk.get("ok") else f"lỗi: {sk.get('message') or sk.get('kind')}"
         # Tool bị mức quyền GIẤU khỏi danh sách. Không kể ra thì model tưởng nguồn này không
@@ -1007,17 +1096,22 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
             rec["tool_bi_an_do_quyen"] = sorted(h["tools"])[:15]
             rec["cach_mo"] = (f"Các tool này CÓ THẬT nhưng bị ẩn vì kết nối đang ở mức "
                               f"'{h.get('perm')}'. Muốn dùng thì bảo user tự nâng mức ở trang "
-                              "Kết nối - UNETI AI KHÔNG tự nâng quyền.")
+                              "Ứng dụng - UNETI AI KHÔNG tự nâng quyền.")
+            if who:
+                rec["cach_mo"] = (f"These tools EXIST but are hidden because this account was granted only "
+                                  f"'{h.get('perm')}' on this connection. To use them, ask the owner to grant a "
+                                  "higher level. UNETI AI never raises a level by itself.")
         out.append(rec)
     # Connector đấu vào TÀI KHOẢN Claude (Drive/Gmail/lịch...): engine Claude đã có sẵn dưới dạng
     # tool native mcp__<server>__* → chỉ model gọi THẲNG, KHÔNG bọc qua uneti_run_tool/hub.
-    kind = _ambient_kind(include_ambient)
+    # The connectors of the owner's Claude account are not another account's to hear about.
+    kind = "" if who else _ambient_kind(include_ambient)
     if kind:
         for s in _ambient_for(kind):
             out.append({"connector": s["name"], "label": s["name"], "source": s.get("source") or "claude_account",
                         "goi_the_nao": f"Đã có sẵn trong danh sách tool: {_amb_tools(s)} "
                                        "- GỌI THẲNG, không qua uneti_run_tool."})
-    elif owner_chat:
+    elif owner_chat and not who:
         # 0.228.0: an engine with no Claude account (Anthropic API, OpenAI API...) never gets these connectors. Not
         # listing them let the model answer "there is no such tool" with no way forward (customer report 2026-10-19,
         # browser control through a Composio connector added on claude.ai). Name them and the two real fixes.
@@ -1027,7 +1121,7 @@ def _connections_json(include_ambient=False, hidden=None, bo_qua=None, owner_cha
                         "dung_duoc_o_luot_nay": False,
                         "ly_do": ("Kết nối này gắn với TÀI KHOẢN Claude của chủ, chỉ có khi model chat là Claude "
                                   "Code. Model đang chạy bằng API key nên không gọi được. Nói đúng lý do đó, rồi "
-                                  "chỉ hai cách: nối nguồn này ở trang Kết nối của UNETI AI (mọi model đều dùng "
+                                  "chỉ hai cách: nối nguồn này ở trang Ứng dụng của UNETI AI (mọi model đều dùng "
                                   "được), hoặc đổi model chat sang Claude Code.")})
     # Compact: a model reads this list on every engine; indent=1 made a sample list of six connections 17% longer.
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
@@ -1078,6 +1172,55 @@ def _rel_trong_goc(p, vault_root, workspace_root):
     return None
 
 
+# Folders of a brain whose files the owner's own turns load as facts or instructions: memory/MEMORY.md goes into every
+# prompt, skills are listed there and copied for Claude Code (which has a shell), agents and workflows run as written.
+# A turn of an account that is not the owner reads them but never writes them (2026-12-15).
+_ACCOUNT_READ_ONLY = frozenset({"memory", "skills", "agents", "workflows", ".agents"})
+# Instruction files a coding engine loads from its working folder or a folder above it, at any depth: Claude Code reads
+# CLAUDE.md and CLAUDE.local.md, Codex AGENTS.md and AGENTS.override.md, Antigravity GEMINI.md, Grok GROK.md. The owner's
+# own chat runs in the brain with a shell, so an account never writes any of them (2026-12-15).
+_ACCOUNT_INSTRUCTION_FILES = frozenset({"claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
+                                        "grok.md"})
+
+
+def _account_write_refusal(p, vault_root, workspace_root) -> str:
+    """Refusal text when the turn of an account that is not the owner writes into a brain it may only read, or where
+    the owner's turns take instructions from (`_ACCOUNT_READ_ONLY`, and every protected path), "" otherwise and for
+    every other turn."""
+    who = _hub_account()
+    if not who:
+        return ""
+    # D11 (2026-12-15): opening a brain gives reading only. The account writes only where the provider says it may
+    # (access.brain_writable), asked by the brain's name the chat stamped on the turn (member_chat.brain_name), at
+    # every write so a grant taken back holds at once. A turn with no such name writes nothing.
+    brain = str((turn_context.current() or {}).get("brain_name") or "")
+    if not (brain and access.brain_writable(who, brain)):
+        return ("ERROR: this brain is read-only for this account: it may read the brain's files but not write them. "
+                "Put the content in your answer instead. The owner can give this account a brain it may write in.")
+    # The grant is asked by the turn's brain, so the write must land in that same brain: a hub call that names another
+    # vault (the X-Uneti-Vault header) is refused rather than written under the turn's grant.
+    stamped = str((turn_context.current() or {}).get("brain") or "")
+    try:
+        same = bool(stamped) and Path(stamped).resolve() == Path(vault_root).resolve()
+    except Exception:  # noqa: BLE001
+        same = False
+    if not same:
+        return ("ERROR: this account may write only in the brain its chat is in. "
+                "Put the content in your answer instead.")
+    rel = _rel_trong_goc(p, vault_root, workspace_root)
+    parts = [x.rstrip(". ").casefold() for x in Path(str(rel)).parts if x not in ("", ".")] if rel is not None else []
+    # A ':' in a name is refused too: on NTFS `CLAUDE.local.md::$DATA` writes CLAUDE.local.md itself.
+    if (rel is not None and not (parts and parts[0] in _ACCOUNT_READ_ONLY)
+            and not (parts and parts[-1] in _ACCOUNT_INSTRUCTION_FILES) and not any(":" in x for x in parts)
+            and not team_gate.protected_rel(rel)):
+        return ""
+    return (f"ERROR: this account cannot write '{rel if rel is not None else p}'. memory/, skills/, agents/, workflows/, "
+            "instruction files (CLAUDE.md, CLAUDE.local.md, AGENTS.md, AGENTS.override.md, GEMINI.md, GROK.md) and the "
+            "folders that hold code (plugins/, UNETI/, .git, .claude) are kept by the owner: the owner's own "
+            "turns load them as facts and instructions. Write somewhere else in the brain (for example notes/ or "
+            "drafts/), or put the content in your answer.")
+
+
 def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     """Refusal text when a run below Full access, or any customer bot, writes a file that runs or configures code.
 
@@ -1087,6 +1230,9 @@ def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     text, could plant one of these and climb to Full access. Full-access owner runs keep writing them as before (the
     owner's own chat already has a shell). A gated Team step keeps its approval path below, so it is not refused here.
     """
+    refused = _account_write_refusal(p, vault_root, workspace_root)
+    if refused:
+        return refused
     if mode == team_gate.HUB_MODE:
         return ""
     duoi_full = mcp_catalog.effective_perm("full", mode) != "full"
@@ -1884,7 +2030,7 @@ def _hidden_hint(hidden, only_ns=None):
     if not parts:
         return ""
     return ("Đang bị mức quyền của kết nối ẩn khỏi danh sách - " + "; ".join(parts)
-            + ". Các tool này CÓ THẬT: bảo user nâng mức quyền ở trang Kết nối rồi làm lại, "
+            + ". Các tool này CÓ THẬT: bảo user nâng mức quyền ở trang Ứng dụng rồi làm lại, "
               "ĐỪNG kết luận là nguồn không làm được hay kết nối hỏng.")
 
 
@@ -2269,19 +2415,30 @@ def _scope_tools(tools, route, allowlist):
 
 async def discover_all(mode="full", vault_root=None, include_plugins=True, include_ambient=False,
                        force_refresh=False, force_lazy=False, staging=False, workspace_root=None,
-                       coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None):
+                       coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True):
     """(tools_spec, route) for one mode: the shared, cached list (`_discover_all_cached`). See there for the
     arguments."""
+    if _hub_account():
+        # The turn of an account that is not the owner always gets a customer bot's list, whatever its caller passed:
+        # no coding folder (so no terminal and no run_command), no browser, and no writes into plugins/, UNETI/ (loops,
+        # scripts), .git or .claude (`_ghi_vung_bao_ve`). It reads its own uploads (A2, 2026-12-15): only its part of
+        # the chat upload area, `_own_upload`. Read from the turn the server bound, so no header and no caller can
+        # widen it.
+        for_bot, staging, workspace_root, coding_ctx_cua_phien = True, True, None, None
     return await _discover_all_cached(
         mode, vault_root, include_plugins, include_ambient, force_refresh=force_refresh, force_lazy=force_lazy,
         staging=staging, workspace_root=workspace_root, coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,
-        tool_allowlist=tool_allowlist)
+        tool_allowlist=tool_allowlist, use_pins=use_pins)
 
 
 async def _discover_all_cached(mode="full", vault_root=None, include_plugins=True, include_ambient=False,
                                force_refresh=False, force_lazy=False, staging=False, workspace_root=None,
-                               coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None):
+                               coding_ctx_cua_phien=None, for_bot=False, tool_allowlist=None, use_pins=True):
     """(tools_spec, route) đầy đủ cho 1 mode. route entries ĐÃ bọc quyền + audit.
+    use_pins=False (UNETI AI Gate, 2026-12-13): no pinned tools (tool_pins) in this list, and no call through it is
+    counted. Pins follow what the brain itself calls, so they name single accounts (one Zalo account out of three)
+    and do not belong in the list a system-wide door gives to an outside AI. Every tool is still reached through the
+    tool search, as before.
     include_plugins=False: bỏ nhóm tool plugin - dùng khi engine SDK đã đấu plugin
     IN-PROCESS (header X-Uneti-No-Plugins) để model không thấy tool trùng chức năng.
     include_ambient=True (đường engine Claude, header X-Uneti-Engine=claude): uneti_connections +
@@ -2319,14 +2476,23 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # The brain's pinned tools (tool_pins) are part of the list, so they are part of the key: when the pins change
     # (at most once a day) the next turn builds a new list and the old entry ages out. The session id stays LAST,
     # `bo_cache_phien` reads it there.
-    pins_key = tool_pins.key(vault_root, bot=for_bot)
-    pins = tool_pins.pinned(pins_key)
+    # use_pins=False: an empty counter key, so nothing is counted, and None in the pins slot, so this list never
+    # shares a cache entry with a brain that simply has no pins yet (that entry's route still counts calls).
+    pins_key = tool_pins.key(vault_root, bot=for_bot) if use_pins else ""
+    pins = tool_pins.pinned(pins_key) if use_pins else None
+    # An account that is not the owner gets its own list: only the connections it was granted, each at its level.
+    # The connectors of the owner's Claude account are never part of it.
+    who = _hub_account()
+    if who:
+        include_ambient = False
     key = (mode, str(vault_root or ""), bool(include_plugins), _ambient_kind(include_ambient),
            bool(force_lazy), lang, bool(staging), _ten_goc(workspace_root), _quyen_ctx, bool(for_bot),
            pins, str(_sid_ctx or ""))
     if tool_allowlist is not None:
         tool_allowlist = tuple(sorted(set(tool_allowlist)))
         key = key[:-1] + (tool_allowlist,) + key[-1:]
+    if who:
+        key = key[:-1] + ("account:" + who,) + key[-1:]      # the owner's keys stay as they were
     from improvement_task_skill_scope import current, ScopeUnavailable
     task_scope = current(vault_root or '')
     cache = task_scope._hub_cache if task_scope is not None else _cache
@@ -2349,7 +2515,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
                                                force_refresh=True, force_lazy=force_lazy, staging=staging,
                                                workspace_root=workspace_root,
                                                coding_ctx_cua_phien=coding_ctx_cua_phien, for_bot=for_bot,
-                                               tool_allowlist=tool_allowlist)
+                                               tool_allowlist=tool_allowlist, use_pins=use_pins)
                 except Exception as e:  # noqa: BLE001 - the next caller simply dials again
                     print(f"[hub] background refresh failed: {type(e).__name__}: {e}", file=sys.stderr)
                 finally:
@@ -2374,6 +2540,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # gets no tool of that browser connection at all: whoever drives it browses as the owner.
     import browser_login
     owner_browser = for_bot and browser_login.in_use()
+    levels = {}          # conn_id -> the level `who` holds on it ("" = none), asked once per connection
     for t in raw_tools:
         raw = raw_route.get(t["fn"])
         if not raw:
@@ -2381,11 +2548,18 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         if owner_browser and browser_login.is_browser_spec(raw.get("spec")):
             continue
         conn = raw["conn"]
+        if who:
+            if conn["id"] not in levels:
+                levels[conn["id"]] = _account_level(who, conn)
+            if not levels[conn["id"]]:
+                continue     # not granted: for this account the connection is not there, not even as a hidden tool
         connector = mcp_catalog.with_server_read_only(mcp_catalog.get(conn.get("connector_id")),
                                                       {"url": (raw.get("spec") or {}).get("url") or conn.get("url")})
         # A gated Team step (0.207.0) lists like full: an outside action must be callable so the gate can stop it and
         # turn it into an approval request, and run it once approved. The call itself is still capped (`_guard`).
         eff = mcp_catalog.effective_perm(conn.get("perm"), "full" if mode == team_gate.HUB_MODE else mode)
+        if who:
+            eff = mcp_catalog.stricter(eff, levels[conn["id"]])
         # Tool ĐA HÀNH ĐỘNG (schema có tham số arg_rules.param, vd action của Pancake) → coi là
         # "read" lúc LIST để còn liệt kê được; chặn thật lúc call (đã có args). Tool thường →
         # phân loại tĩnh theo tool_meta/heuristic.
@@ -2396,7 +2570,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         theo_lenh = mcp_catalog.call_rule(connector, raw["tool"]) is not None
         multiplexed = bool(rules.get("param") and rules["param"] in props) or theo_lenh
         cls = ("read" if multiplexed and not theo_lenh
-               else mcp_catalog.classify(connector, raw["tool"], None))
+               else mcp_catalog.classify(connector, raw["tool"], None, *(("write",) if who else ())))
         # Lọc lúc LIST: readonly ẩn tool ghi/nguy hiểm tĩnh; safe ẩn tool nguy hiểm tĩnh.
         if (eff == "readonly" and cls in ("write", "danger")) or (eff == "safe" and cls == "danger"):
             h = hidden.setdefault(conn["id"], {"perm": eff, "ns": conn.get("namespace"), "tools": []})
@@ -2428,11 +2602,11 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         q_entry["full_route"] = query_route      # every route behind the tool search too (job_recipes.replay)
         tools_spec.append(q_spec)
         route[q_spec["fn"]] = q_entry
-        # uneti_code: a read-only script that chains several reads and returns only what it prints (code_mode.py).
-        # Same reach as uneti_query (declared reads only, through the guarded routes), but it runs code the model
-        # wrote, so never for a customer bot.
+        # uneti_code: a script that chains several reads and returns only what it prints (code_mode.py). Same reach
+        # as uneti_query (declared reads, through the guarded routes) plus capped writes through a custom API
+        # connection with Full access; it runs code the model wrote, so never for a customer bot.
         if code_mode.enabled() and not for_bot:
-            c_spec, c_entry = code_mode.build(query_route, str(vault_root or ""))
+            c_spec, c_entry = code_mode.build(query_route, str(vault_root or ""), mode)
             tools_spec.append(c_spec)
             route[c_spec["fn"]] = c_entry
     # uneti_scout: a read-only run on the background model that returns only its findings (scout.py). Never for a
@@ -2449,12 +2623,22 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         r_spec, r_entry = agent_recall.build(vault_root, mode)
         tools_spec.append(r_spec)
         route[r_spec["fn"]] = r_entry
+    # uneti_wiki (2026-12-03): searches the brain's wiki/ and sources/ (wiki_recall.py) so a question about the wiki
+    # no longer reads wiki/index.md and whole pages. Read-only; never for a customer bot (it reads the owner's brain).
+    # Not a core tool: the query-wiki skill names it, and the tool search finds it.
+    if vault_root and wiki_recall.tool_available() and not for_bot:
+        w_spec, w_entry = wiki_recall.build(vault_root, STATE_DIR)
+        tools_spec.append(w_spec)
+        route[w_spec["fn"]] = w_entry
 
     # PLUGIN: tool do plugin đăng ký (bundled + vault) → mọi engine, tôn trọng min_mode.
     # Trùng tên tool đã có (MCP/builtin) → BỎ QUA (không cho plugin shadow tool lõi).
     try:
         import plugins_host
-        if include_plugins:
+        # An account that is not the owner gets no plugin tool yet: reminders, loops, team jobs and the like do not
+        # record who made them, so their later runs would act with the owner's reach. The confined chat of such an
+        # account opens the ones that are safe for it (plugins_host also refuses the call itself).
+        if include_plugins and not who:
             p_tools, p_route = await asyncio.to_thread(plugins_host.plugin_tools, mode, vault_root)
             for t in p_tools:
                 fn = t["fn"]
@@ -2474,8 +2658,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     except Exception as e:
         print(f"[hub] plugin host lỗi: {type(e).__name__}: {e}", file=sys.stderr)
 
-    # Owner-only tools leave a bot's list BEFORE the lazy tier, or `uneti_run_tool` would still dispatch them.
-    if for_bot:
+    # Owner-only tools leave a bot's list BEFORE the lazy tier, or `uneti_run_tool` would still dispatch them. The
+    # same goes for an account that is not the owner.
+    if for_bot or who:
         tools_spec = [t for t in tools_spec if t.get("fn") not in OWNER_ONLY_TOOLS]
         for fn in OWNER_ONLY_TOOLS:
             route.pop(fn, None)
@@ -2486,6 +2671,7 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     for fn, ent in route.items():
         if ent.get("conn") and ent.get("tool") and ent.get("call"):
             ent["call"] = _shaped_call(ent["call"], ent, fn, str(vault_root or ""))
+    add_send_receipts(route)
     inventory_tools = list(tools_spec)
     inventory_route = dict(route)
     query_route.update(route)
@@ -2619,8 +2805,11 @@ def invalidate_cache():
                 continue
             # A session still in its first package download is closed as soon as its handshake
             # is over, not now: killing it mid-install leaves a half-installed npx folder that npx
-            # reuses forever. The new credentials or the disabled state apply right after.
-            mcp_client.pool.invalidate(c["id"], defer_if_starting=True)
+            # reuses forever. One in the middle of a tool call is closed when the call is over:
+            # closing kills its process tree, and with it a message half sent (a Zalo connection
+            # signed in again while its bot sends). The new credentials or the disabled state
+            # apply right after.
+            mcp_client.pool.invalidate(c["id"], defer_if_starting=True, defer_if_busy=True)
     except Exception:
         pass
 
@@ -2756,6 +2945,10 @@ def last_used_brain() -> str:
     return _brain_dang_mo()[0] or ""
 
 
+# resolve_vault's source when the header named a folder the turn's account may not use as a brain.
+REFUSED = "refused"
+
+
 def resolve_vault(raw_vault):
     """(vault_root, nguồn, header_hỏng) cho một lượt gọi hub.
 
@@ -2766,9 +2959,13 @@ def resolve_vault(raw_vault):
     """
     raw = (raw_vault or "").strip()
     header_hong = ""
+    # brain_scope.py: the turn of another account than the owner uses only a brain of the list, named in the header
+    # or not.
+    who = _hub_account()
+    refused = False
     if raw:
         # Ba cách đọc, nguyên văn trước: đường dẫn ASCII như cũ; dạng mã hoá phần trăm (Codex
-        # gửi brain tên có dấu như vậy, xem `ma_hoa_vault`); và UTF-8 thô mà Starlette đã giải
+        # gửi brain tên có dấu như vậy, xem `encode_vault_header`); và UTF-8 thô mà Starlette đã giải
         # thành latin-1, trường hợp một client khác gửi thẳng byte UTF-8 trong header.
         ung = [raw, unquote(raw)]
         try:
@@ -2779,11 +2976,24 @@ def resolve_vault(raw_vault):
             try:
                 p = Path(thu).expanduser().resolve()
                 if p.is_dir() and not vault_header_refused(p):
+                    # brain_scope.py: a folder outside the brain list is recorded, and refused to anyone but the
+                    # owner. The folder as written, so a brain of the list that is a link to another drive stays listed.
+                    written = Path(thu).expanduser()
+                    brain_scope.note(written, _brains_dir(), ("refused:" if who else "") + "hub:vault-header",
+                                     identity.turn_user(turn_context.current()))
+                    if not brain_scope.usable(written, _brains_dir(), who):
+                        refused = True
+                        continue
                     return str(p), "header", ""
             except Exception:
                 pass
         header_hong = raw
+        if refused:
+            # A folder named on purpose and refused: no other brain in its place, which would be a silent swap.
+            return None, REFUSED, header_hong
     root, nguon = _brain_dang_mo()
+    if root and not brain_scope.usable(root, _brains_dir(), who):
+        root = ""
     return (root or None), (nguon if root else ""), header_hong
 
 
@@ -2865,9 +3075,13 @@ def _gate_take_brain(name, arguments, spec, bound):
     return args, (wanted.strip() if bound else "")
 
 
-def _chan_doan_thieu_brain(header_hong):
+def _chan_doan_thieu_brain(header_hong, refused=False):
     """Phần đuôi gắn vào lỗi khi hub không suy ra nổi brain nào. Phải nêu ĐÍCH DANH thứ còn
     thiếu và ai gây ra nó, vì đứng từ phía client thì lỗi gốc nói y như một lỗi cấu hình máy."""
+    if refused:
+        # Another account's turn named a folder outside the brain list. Said without telling whether it exists.
+        return ("\n\n(The X-Uneti-Vault header names a folder this account may not use as a brain. Only brains in the "
+                "brain list can be used. Use one of those, or ask the owner.)")
     dau = ""
     if header_hong:
         dau = (f"Header X-Uneti-Vault có gửi nhưng trỏ vào \"{header_hong}\", đường dẫn này "
@@ -2910,10 +3124,13 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
                 "prompts/list": "prompts"}[method]
         return {"jsonrpc": "2.0", "id": mid, "result": {khoa: []}}
     if method == "tools/list":
+        # UNETI AI Gate (2026-12-13): no pinned tools. They follow what the brain calls most, so an outside AI saw one
+        # Zalo account's tools (zalo-<account>__...) listed as if they were the system's own. See `_discover_all_cached`.
         tools, listed_route = await discover_all(mode, vault_root=vault_root, include_plugins=include_plugins,
                                                  include_ambient=include_ambient,
-                                                 for_bot=for_bot, **({"tool_allowlist": tool_allowlist}
-                                                                    if tool_allowlist is not None else {}))
+                                                 for_bot=for_bot, use_pins=gate is None,
+                                                 **({"tool_allowlist": tool_allowlist}
+                                                    if tool_allowlist is not None else {}))
         if gate is not None:
             # UNETI AI Gate (0.440.0): bốn tool chat CHỈ có ở cửa cho AI bên ngoài (chat_bridge.py).
             # #1726: every brain-bound tool also shows the optional `brain` argument there (gate_brain.py).
@@ -2943,7 +3160,9 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
                     "content": [{"type": "text", "text": result}],
                     "isError": result.startswith("ERROR:"),
                 }}
+        # The same list tools/list gave: through the Gate no pins, and its calls do not feed the brain's pin counter.
         discover_kw = dict(include_plugins=include_plugins, include_ambient=include_ambient, for_bot=for_bot,
+                           use_pins=gate is None,
                            **({"tool_allowlist": tool_allowlist} if tool_allowlist is not None else {}))
         arguments = params.get("arguments") or {}
         tools, route = await discover_all(mode, vault_root=vault_root, **discover_kw)
@@ -2988,7 +3207,7 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
         elif not vault_root and result.startswith("ERROR:"):
             # Không suy ra nổi brain: chỉ gắn chẩn đoán vào LỖI, để tool không cần brain
             # (POS, Gmail...) không phải gánh một đoạn văn không liên quan.
-            result += _chan_doan_thieu_brain(vault_header_hong)
+            result += _chan_doan_thieu_brain(vault_header_hong, vault_nguon == REFUSED)
         return {"jsonrpc": "2.0", "id": mid, "result": {
             "content": [{"type": "text", "text": result}],
             "isError": result.startswith("ERROR:"),
@@ -3001,8 +3220,17 @@ async def handle_http(request):
     auth = request.headers.get("authorization") or ""
     # compare_digest: /hub/mcp là endpoint public (không cookie), token là lớp auth duy nhất
     # → so sánh hằng-thời-gian chống dò theo timing.
+    own_key = ""
     if not _secrets.compare_digest(auth, f"Bearer {hub_token()}"):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
+        # A turn's own key (turn_context.issue_key) also opens the hub, for that turn alone. It is what the engine of
+        # an account that is not the owner is handed in place of the install's token: every call it makes is then
+        # tied to the account the server bound to that turn, and the key dies with the turn.
+        own_key = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+        # Only the key of a turn that runs for such an account opens the hub. The owner's and a customer bot's turn
+        # keys are handed around more freely (Codex puts one in its command line) and must stay worth nothing alone.
+        _for = identity.turn_account(turn_context.resolve_key(own_key)) if own_key else ""
+        if not _for or _for == identity.NO_ACCOUNT:
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
     mode = (request.headers.get("x-uneti-mode") or "full").strip().lower()
     # Engine SDK đấu plugin in-process gửi header này để hub bỏ nhóm plugin (tránh tool trùng)
     include_plugins = (request.headers.get("x-uneti-no-plugins") or "").strip() != "1"
@@ -3036,7 +3264,7 @@ async def handle_http(request):
     # that turn issued; the header names nobody by itself, so a forged or stale key is just None.
     # ALWAYS bind, even to None: this request must never inherit a turn from whatever context
     # the server happens to run it in.
-    turn_key = request.headers.get(turn_context.HEADER.lower())
+    turn_key = own_key or request.headers.get(turn_context.HEADER.lower())
     tok = turn_context.bind(turn_context.resolve_key(turn_key))
     # The same key names this turn's record of repeated results (tool_result_reuse, CLI engines).
     reuse_tok = tool_result_reuse.HUB_TURN.set(tool_result_reuse.turn_id_for_key(turn_key))
@@ -3081,8 +3309,8 @@ async def tra_loi_jsonrpc(request, mode, include_plugins=True, include_ambient=F
     """
     vault_root, vault_nguon, vault_header_hong = resolve_vault(raw_vault)
     if gate is not None and vault_nguon != "header":
-        # UNETI AI Gate (#1726): the default brain the owner picked for the Gate beats "the brain used last". None picked
-        # (or the picked brain is gone): today's fallback stays as it was.
+        # UNETI AI Gate (#1726): the owner's default (starred) brain beats "the brain used last". The starred brain's
+        # folder missing: the brain used last stays the fallback.
         import gate_brain
         fixed = await asyncio.to_thread(gate_brain.default_brain)
         if fixed:
@@ -3129,14 +3357,15 @@ def _has_connections():
         return False
 
 
-def claude_config_path(mode="full", vault_root=None, bot=False):
+def claude_config_path(mode="full", vault_root=None, bot=False, bearer=None):
     """Ghi file --mcp-config 1 entry 'uneti'. 0 connection bật → None (giữ hành vi cũ:
     không config → Claude dùng MCP sẵn của máy).
 
     `vault_root` gắn thêm header X-Uneti-Vault, tức hub cấp CẢ nhóm tool file
     (uneti_read_file/uneti_write_file/uneti_use_skill) và khoá chúng vào đúng brain đó qua
-    `_safe_path`. Mặc định KHÔNG gắn, và đó là chủ ý: engine Claude bình thường đã có Read/
-    Write native nên thêm nhóm này chỉ tạo hai bộ tool trùng chức năng.
+    `_safe_path`. Since 2026-12-02 (issue 2058) `_apply_mcp` always passes the run's brain when it knows it: without
+    the header the hub still offered the file tools, but on the brain guessed from the most recent chat, so a
+    scheduled job could read and write in another brain.
 
     Chỗ cần nó là đường Claude bị CHẶN tool native - bot chuyên trách ở mức Được ghi/Toàn
     quyền. Bot không được chạm Read/Write của Claude Code (nó nhận đường dẫn tuyệt đối, trèo
@@ -3147,24 +3376,28 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
 
     File tách riêng theo brain (hậu tố băm) vì đây là file DÙNG CHUNG cho mọi phiên: hai bot
     hai brain chạy cùng lúc mà ghi chung một file là brain nọ đọc header của brain kia.
+
+    `bearer` (2026-12-15): the key of ONE turn (turn_context.issue_key) of an account that is not the owner, sent in
+    place of the install's hub token, so the engine of that turn holds nothing that outlives it. The file is that
+    turn's own (named after the key) and is written even with no connection, because the turn's file tools come only
+    from the hub. The caller removes it when the turn ends.
     """
     mode = (mode or "full").strip().lower()
     # The "read_docs" bot level needs no connection at all: its tools come from the bot's own brain.
-    if not _has_connections() and mode != chatbot_doc_tools.MODE:
+    if not bearer and not _has_connections() and mode != chatbot_doc_tools.MODE:
         return None
-    headers = {"Authorization": f"Bearer {hub_token()}", "X-Uneti-Mode": mode,
+    headers = {"Authorization": f"Bearer {bearer or hub_token()}", "X-Uneti-Mode": mode,
                "X-Uneti-Engine": "claude"}
     hau_to = ""
     if vault_root:
-        try:
-            vault = str(Path(vault_root).expanduser().resolve())
-        except Exception:
-            vault = str(vault_root)
-        headers["X-Uneti-Vault"] = vault
+        vault = resolved_vault_path(vault_root)
+        headers["X-Uneti-Vault"] = encode_vault_header(vault)
         hau_to = "_" + hashlib.sha1(vault.encode("utf-8")).hexdigest()[:10]
     if bot:
         headers["X-Uneti-Bot"] = "1"
         hau_to += "_bot"
+    if bearer:
+        hau_to += "_turn_" + hashlib.sha256(str(bearer).encode("utf-8")).hexdigest()[:16]
     p = STATE_DIR / f".mcp_hub_{mode}{hau_to}.json"
     # X-Uneti-Engine=claude: báo hub đây là engine Claude (có tool native mcp__* của connector
     # tài khoản Claude) → uneti_connections/lazy search kèm gợi ý ambient. Codex/engine API không gắn.
@@ -3178,7 +3411,7 @@ def claude_config_path(mode="full", vault_root=None, bot=False):
     return str(p)
 
 
-def antigravity_config_path(mode="full", vault_root=None):
+def antigravity_config_path(mode="full", vault_root=None, bot=False):
     """File mcp_config RIÊNG cho một lượt `agy`, tách theo brain (hậu tố băm như Claude).
 
     Chỉ có tác dụng nếu bản `agy` trên máy khai một cờ nhận file cấu hình - `AntigravityCLI.
@@ -3188,18 +3421,21 @@ def antigravity_config_path(mode="full", vault_root=None):
     thứ tương đương, và nó nằm sẵn đó cho ngày cờ kia có thật.
 
     Hình dạng entry lấy từ `antigravity_cli.hub_entry` - KHÔNG viết tay `httpUrl` như bên Gemini.
+
+    `bot=True` (2026-12-13, Bàn với Agent) adds X-Uneti-Bot: 1, as `claude_config_path(bot=True)` does, in a file of
+    its own (suffix `_bot`).
     """
     mode = (mode or "full").strip().lower()
     headers = {"Authorization": f"Bearer {hub_token()}", "X-Uneti-Mode": mode,
                "X-Uneti-Engine": "antigravity"}
     hau_to = ""
     if vault_root:
-        try:
-            vault = str(Path(vault_root).expanduser().resolve())
-        except Exception:
-            vault = str(vault_root)
-        headers["X-Uneti-Vault"] = vault
+        vault = resolved_vault_path(vault_root)
+        headers["X-Uneti-Vault"] = encode_vault_header(vault)
         hau_to = "_" + hashlib.sha1(vault.encode("utf-8")).hexdigest()[:10]
+    if bot:
+        headers["X-Uneti-Bot"] = "1"
+        hau_to += "_bot"
     try:
         import antigravity_cli
         entry = antigravity_cli.hub_entry(hub_url(), headers)
@@ -3310,11 +3546,29 @@ def codex_profile(mode="full"):
 CODEX_VAULT_KEY = "mcp_servers.uneti.http_headers.X-Uneti-Vault"
 
 
-def ma_hoa_vault(vault: str) -> str:
-    """Giá trị header CHỈ được là ASCII: rmcp-client dựng header bằng `HeaderValue::from_str`,
-    hàm này từ chối ký tự ngoài ASCII, và brain tên tiếng Việt ("Ngọc Thu Phạm") thì đường
-    dẫn có dấu. Mã hoá phần trăm; hub thử nguyên văn trước rồi mới giải mã (`resolve_vault`)."""
+def encode_vault_header(vault: str) -> str:
+    """An X-Uneti-Vault value must be ASCII: HTTP header values are, and every engine's client refuses anything else
+    (rmcp-client in Codex builds it with `HeaderValue::from_str`; Claude Code drops the whole uneti MCP server). A brain
+    with an accented name ("Ngọc Thu Phạm") has a non-ASCII path, so it is percent-encoded; the hub tries the value
+    as is first and then decodes it (`resolve_vault`). An ASCII path is returned unchanged."""
     return vault if vault.isascii() else quote(vault, safe="/:\\ ")
+
+
+def resolved_vault_path(vault_root) -> str:
+    """The brain folder as an absolute path, or the value as given when it cannot be resolved."""
+    try:
+        return str(Path(vault_root).expanduser().resolve())
+    except Exception:
+        return str(vault_root)
+
+
+def vault_header_value(vault_root) -> str:
+    """The X-Uneti-Vault value for a brain folder: resolved, then encoded (`encode_vault_header`).
+
+    Every place that writes the header goes through here. Issue #2116: only the Codex override encoded it, so on a
+    brain with an accented name Claude Code, Grok and Antigravity got a raw non-ASCII header and lost every hub tool.
+    """
+    return encode_vault_header(resolved_vault_path(vault_root))
 
 
 def codex_vault_override(vault_root):
@@ -3325,11 +3579,7 @@ def codex_vault_override(vault_root):
     """
     if not vault_root:
         return None
-    try:
-        vault = str(Path(vault_root).expanduser().resolve())
-    except Exception:
-        vault = str(vault_root)
-    return f"{CODEX_VAULT_KEY}={_toml_str(ma_hoa_vault(vault))}"
+    return f"{CODEX_VAULT_KEY}={_toml_str(vault_header_value(vault_root))}"
 
 
 CODEX_MODE_KEY = "mcp_servers.uneti.http_headers.X-Uneti-Mode"
@@ -3529,6 +3779,19 @@ def chan_doan_loi(err, conn_id=""):
                 " Bấm Đăng nhập lại và tick chọn đầy đủ các quyền. Nếu vừa cập nhật UNETI AI thì"
                 " BẮT BUỘC đăng nhập lại: token cũ chỉ mang những quyền xin ở bản trước, xoá"
                 " kết nối rồi tạo lại cũng không thêm được quyền mới." + REVOKE_HINT)
+    if "api key not valid" in low or "api_key_invalid" in low:
+        # A Google API key (Maps and other key-based Google servers), not an OAuth sign-in: signing in again does nothing.
+        return localefmt.chu(
+            "Google từ chối API key này: key gõ sai, đã bị xoá hoặc thuộc project khác. Copy lại key ở trang"
+            " Credentials của Google Cloud rồi dán vào.",
+            "Google turned this API key down: it is mistyped, deleted, or belongs to another project. Copy the key"
+            " again from the Credentials page in Google Cloud and paste it.")
+    if "api_key_service_blocked" in low or ("requests to this api" in low and "are blocked" in low):
+        return localefmt.chu(
+            "API key này đã bị giới hạn mà chưa cho phép API cần dùng. Vào Credentials, bấm vào key > API"
+            " restrictions, thêm đúng API của dịch vụ này rồi Save.",
+            "This API key is restricted and does not allow the API this service needs. In Credentials open the key >"
+            " API restrictions, add this service's API and Save.")
     if ("missing required authentication credential" in low or "unauthenticated" in low
             or "invalid_grant" in low or "invalid_token" in low):
         return "Phiên đăng nhập hỏng hoặc hết hạn. Bấm Đăng nhập lại để lấy token mới."
@@ -3570,14 +3833,14 @@ async def validate_connection(conn_id):
     #
     # Connector `internal` (Substack, Botcake) KHÔNG đi lối này dù cũng không có url/command:
     # nó có module Python thật để gọi, nên phải DIAL THẬT. Trả "ổn" theo tool_meta cho nó là
-    # nút Test nói dối - đúng cái đã xảy ra: trang Kết nối xanh, mà hộp công cụ trống rỗng.
+    # nút Test nói dối - đúng cái đã xảy ra: trang Ứng dụng xanh, mà hộp công cụ trống rỗng.
     if not mcp_client.co_server_de_dial(conn):
         tm = (conn.get("connector") or {}).get("tool_meta") or {}
         n = len((tm.get("read") or []) + (tm.get("write") or []) + (tm.get("danger") or []))
         return {"ok": True, "label": "", "tools": n, "error": ""}
     # Soát scope TRƯỚC khi dial: tool validate chỉ chạm một góc nhỏ của dịch vụ (Lịch dùng
     # list_calendars, chỉ cần scope danh sách lịch) nên token thiếu quyền vẫn cho Test màu xanh,
-    # rồi user mới vỡ ra lúc nhờ tìm giờ trống. Kiểm tại đây thì báo đúng bệnh ngay từ trang Kết nối.
+    # rồi user mới vỡ ra lúc nhờ tìm giờ trống. Kiểm tại đây thì báo đúng bệnh ngay từ trang Ứng dụng.
     if conn.get("auth") == "oauth":
         try:
             import oauth_mcp
@@ -3602,11 +3865,12 @@ async def validate_connection(conn_id):
         spec["headers"].update(await mcp_client._oauth_headers(conn))
         tools = await mcp_client.pool.list_tools(spec, fresh=True)   # the Test button reaches the server
     except Exception as e:
-        if conn.get("connector_id") == "composio":
+        if conn.get("connector_id") in ("composio", "zalo"):
             import connect_health
             kind, msg = connect_health.classify_error(f"{type(e).__name__}: {e}", conn)
             if kind == "auth":
-                return {"ok": False, "label": "", "tools": 0, "error": msg}
+                # A personal Zalo account signed out: the fix is a new QR scan, never a key or URL to check.
+                return {"ok": False, "label": "", "tools": 0, "error": connect_health.shown(msg)}
         # Kèm nội dung lỗi thật: chỉ tên loại (vd "ValueError") thì không lần ra manh mối.
         # Giữ ĐUÔI chứ không giữ đầu: traceback Python để nguyên nhân ở dòng CUỐI, mà một
         # dòng "File .../.cache/uv/..." đã ~135 ký tự nên cắt [:160] từ đầu là NUỐT đúng
@@ -3631,10 +3895,20 @@ async def validate_connection(conn_id):
                          + "). " + goi_y}
     label = ""
     val = (conn.get("connector") or {}).get("validate")
+    listed = {str(t.get("name")) for t in tools or [] if isinstance(t, dict) and t.get("name")}
+    if val and val.get("tool") and listed and val["tool"] not in listed:
+        # The server renamed or dropped the tool the card checks with. Calling it would fail with "tool not found" and
+        # blame the owner's key, and the Connect flow deletes a connection whose check fails: a good key could no
+        # longer be added at all. The tool list answered, so connect, and say so in the log for the catalog fix.
+        print(f"[hub validate] {conn.get('label') or conn_id}: tool {val['tool']} is not listed, check skipped",
+              file=sys.stderr)
+        val = None
     if val and val.get("tool"):
         res = await mcp_client.pool.call_tool(spec, val["tool"], val.get("args") or {})
         if str(res).startswith("ERROR:"):
-            return {"ok": False, "label": "", "tools": len(tools),
+            # `stage`: the server answered and the real call turned the key down, as opposed to not reaching the
+            # server at all. connect_health.note_key_check keeps only this kind of failure on the status light.
+            return {"ok": False, "label": "", "tools": len(tools), "stage": "validate",
                     "error": _friendly_tool_error(str(res)[7:], conn_id)}
         label = _extract_label(str(res), val.get("label_paths"))
     return {"ok": True, "label": label, "tools": len(tools), "error": ""}

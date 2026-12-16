@@ -6,6 +6,970 @@ Lịch sử phiên bản UNETI AI. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.748.0] - 2026-12-16
+### Thêm mới
+- **Tài khoản khác chủ nhắn UNETI AI qua Telegram, Zalo bằng đúng quyền của mình.** Mỗi tài khoản có một công tắc cho từng kênh. Bật rồi thì người đó lấy mã 6 số, gửi cho bot của chủ từ chat riêng, và từ đó tin nhắn chạy y như khi họ chat trên web: cùng brain, cùng quyền, cùng bộ não. Chỉ nhận tin chữ, không có lệnh của chủ, gửi /unlink để bỏ gắn.
+### Bảo mật
+- **Chỉ chủ máy đặt được chatbot ở mức toàn quyền**, kể cả ngoại lệ cho từng cuộc chat.
+- **Bot Telegram, Zalo của chủ chỉ chạy lượt của chủ cho chat trong danh sách cho phép**, kể cả tin đã xếp hàng chờ. Người lạ nhắn lệnh cho bot Zalo của chủ (đổi bộ não, đổi brain...) giờ nhận mã ghép nối thay vì lệnh được chạy.
+
+## [0.747.2] - 2026-12-16
+### Sửa lỗi
+- **Đổi brain mặc định không còn làm mất thư mục project.** Trước đây menu project của brain vừa đặt làm mặc định trống trơn, còn project của brain cũ lại chạy sang. Nay mỗi project nằm đúng brain của nó, project cũ tự về đúng chỗ khi khởi động lại.
+
+## [0.747.1] - 2026-12-16
+### Sửa lỗi
+- **Dùng API key cũng xem được ảnh dán vào khung chat.** Trước đây với OpenRouter, Gemini API, Anthropic API và các engine API khác, ảnh kéo thả hay dán vào chat không tới được model, UNETI AI bảo chép chữ trong ảnh ra. Giờ ảnh đi thẳng vào lượt chat và chính model đang chạy nhìn ảnh. Model nào không nhận ảnh thì UNETI AI gửi lại không kèm ảnh và nói rõ model đó không xem được ảnh.
+- **Thẻ Claude Code trên Windows báo khi chưa có token dài hạn.** Máy chạy bằng phiên đăng nhập claude.ai mà chưa dán token 1 năm giờ hiện dòng vàng "Chưa có token dự phòng" cạnh nút Dán token, thay vì chỉ có mỗi nút.
+
+## [0.747.0] - 2026-12-16
+### Thêm mới
+- **Gỡ nhiều Fanpage một lượt.** Cửa sổ Fanpage đã kết nối có ô tích ở mỗi Trang, ô "Chọn tất cả" và nút "Gỡ đã chọn". Chọn tất cả chỉ tích các Trang đang hiện theo ô tìm, nên tìm một App ID rồi chọn tất cả là gỡ đúng các Trang của App đó. Cuối cùng báo bao nhiêu Trang đã gỡ, bot nào đã tắt và Trang nào lỗi.
+- **Nút Nối Instagram trên từng Trang** chưa gắn Instagram: mở sẵn form kết nối với App của Trang và lựa chọn Messenger + Instagram.
+### Cải thiện
+- **Form kết nối Meta gọn lại.** Chọn "Nối những gì" bằng hai thẻ: Messenger (mọi app dùng được, chọn sẵn) hoặc Messenger + Instagram, rồi một nút Đăng nhập Facebook. App Meta mới chưa có quyền Instagram không còn bị Facebook báo "Invalid Scopes" ngay lần đăng nhập đầu. Bỏ nút Huỷ (đã có dấu X), "Dán token" thành dòng chữ nhỏ.
+- **Đăng nhập lại không đổi chế độ bình luận** của Trang đã nối: ô Bình luận Fanpage trong form chỉ áp cho Trang mới, nên chuyển Trang sang App khác hay thêm Instagram không làm mất lựa chọn trên từng thẻ.
+
+## [0.746.0] - 2026-12-15
+### Thêm mới
+- Trước khi cập nhật, UNETI AI kiểm mọi gói và plugin đang cài với bản sắp lên. Gói khai không hợp bản mới, hay plugin viết cho số plugin API mà bản mới đã bỏ, thì UNETI AI báo tên từng cái và hỏi: vẫn cập nhật hay chờ gói có bản mới. Không có gì vướng thì cập nhật như cũ.
+- Plugin API giờ có dải số được hỗ trợ (`OLDEST` đến `VERSION`), để bản lõi sau bỏ được một số cũ mà plugin cũ biết trước.
+
+## [0.745.0] - 2026-12-15
+### Thêm mới
+- Mỗi lần gọi AI ghi vào sổ mức dùng giờ kèm người dùng (chủ máy hay tài khoản nào), Brain, cuộc trò chuyện và kênh. Việc nền (nhắc hẹn, loop, workflow từ webhook), lượt trên kênh ngoài, chatbot, nhóm và pulse ghi Brain nó chạy. Đây là nền để sau này chia mức dùng theo người và theo Brain.
+### Sửa lỗi
+- Chat của chủ máy trên Grok Build và Antigravity trước đây không ghi mức dùng nào, nên trang mức dùng thiếu hẳn hai bộ não này. Giờ mỗi lượt đều được ghi.
+- Grok Build báo số token của một lượt hai lần (một dòng `usage`, rồi lặp lại ở `end`), nên lượt Grok trên kênh ngoài và chat của tài khoản bị đếm gấp đôi. Giờ mỗi lượt chỉ tính một lần.
+
+## [0.744.0] - 2026-12-15
+### Thêm mới
+- Mỗi tài khoản (không phải chủ máy) lưu được lựa chọn riêng: thứ tự menu, giọng nói, Brain mặc định, bộ não chính. Đọc và đổi qua `GET /me/prefs`, `POST /me/prefs`. Lựa chọn của chủ máy vẫn ở trang Cài đặt và Models như cũ.
+- Chat mới của tài khoản mở trên Brain mặc định của người đó, và chạy bằng bộ não người đó chọn. Tin thoại trong lượt của tài khoản đọc bằng giọng người đó chọn.
+### Bảo mật
+- Brain và bộ não lưu riêng chỉ là mong muốn, được kiểm lại mỗi lượt: chỉ Brain tài khoản được mở, chỉ bộ não đã kết nối trên máy và được chủ máy cấp (lượt chạy tốn khoá hay gói của chủ). Bị rút quyền, mất khoá hay bộ não bị đăng xuất thì tự về lựa chọn của máy. Xoá tài khoản thì xoá luôn lựa chọn riêng.
+- Tệp lựa chọn riêng bị hỏng thì không bị ghi đè, để không mất lựa chọn của người khác.
+
+## [0.743.1] - 2026-12-15
+### Bảo mật
+- Bot Zalo của chủ máy không còn gửi kết quả việc nền tới một chat ngoài danh sách được phép khi danh sách trống, giống bot Telegram.
+### Sửa lỗi
+- Một người lạ cứ nhắn bot Telegram (kể cả sau khi chủ bấm Bỏ qua) chỉ làm chuông kêu một lần mỗi ngày, thay vì mỗi lần một mã mới.
+- Tài liệu bot Zalo không còn nói bot Telegram để trống danh sách là ai cũng dùng được.
+
+## [0.743.0] - 2026-12-15
+### Bảo mật
+- Bot Telegram của chủ máy giờ chỉ trả lời những chat có trong ô Chat ID được phép. Để trống nghĩa là chưa ai dùng được. Trước đây để trống thì ai tìm ra bot cũng dùng được UNETI AI với đủ quyền như chủ máy (chạy lệnh, đọc ghi file, gọi MCP).
+- UNETI AI cũng không còn gửi tin nền tới một chat Telegram nằm ngoài danh sách khi danh sách trống.
+### Cải thiện
+- Không cần tra Chat ID nữa: người lạ nhắn bot nhận một mã ghép nối, hiện trên tab Telegram ở trang Kênh kèm tên và mã, chủ bấm Cho phép hoặc Bỏ qua. Chuông báo khi có người mới chờ. Máy đang để trống danh sách nhận một thông báo chỉ cách chuyển sang.
+
+## [0.742.0] - 2026-12-15
+### Bảo mật
+- **File gửi vào khung chat giờ tách riêng theo từng người.** Mỗi tài khoản ngoài chủ máy có một ngăn riêng trong
+- **File tải lên của tài khoản khác có giới hạn.** Mỗi file tối đa 25MB, mỗi người tối đa 200MB trong mấy ngày gần
+### Cải thiện
+- **Tài khoản được cấp quyền có thể gửi file vào khung chat của mình.** UNETI AI đọc được file đó trong cuộc trò
+
+## [0.741.0] - 2026-12-15
+### Bảo mật
+- Tài khoản không phải chủ giờ chỉ được đọc brain được cấp. Ghi là quyền riêng do phần quản lý người dùng cấp (ví dụ cho Admin, hoặc cho brain riêng của từng người), hỏi lại ở mỗi lần ghi nên thu hồi có hiệu lực ngay.
+### Cải thiện
+- Khi brain chỉ được đọc, UNETI AI nói rõ với người đó và đưa nội dung vào câu trả lời thay vì thử ghi file.
+
+## [0.740.0] - 2026-12-15
+### Thêm mới
+- Tài khoản đã đăng nhập mà không phải chủ giờ chat được trên khung chat, trong một làn riêng bị nhốt: không lệnh máy, không đọc ghi file trực tiếp, chỉ công cụ qua trung tâm kết nối theo đúng quyền chủ cấp. Mỗi tài khoản chỉ thấy cuộc trò chuyện và lượt đang chạy của chính mình.
+- Chỉ mở brain nằm trong danh sách và được cấp cho tài khoản đó (kể cả brain mặc định). Bộ não chủ chọn nào cũng chạy được, mỗi cái bị siết trên chính đường của nó; riêng Grok Build chạy không công cụ.
+### Bảo mật
+- Claude Code và Antigravity của lượt tài khoản khác chỉ cầm khoá riêng của lượt, không cầm khoá chung của máy.
+- Tài khoản khác không ghi được vào bộ nhớ, skill, agent, workflow và các file chỉ dẫn như CLAUDE.md, CLAUDE.local.md, AGENTS.md của brain, vì lượt của chủ nạp các file đó như chỉ dẫn. Tự học, nhắc lại chat cũ và công cụ chat cho AI bên ngoài cũng bỏ qua cuộc trò chuyện của tài khoản khác.
+- Lượt của tài khoản khác luôn nhận danh sách công cụ kiểu chatbot ở hub, dù nơi gọi truyền gì: không terminal, không ghi vào thư mục chứa mã chạy (plugins, vòng lặp, .git, .claude).
+- Lỗi của bộ não chính không hiện cho tài khoản khác, vì có thể nêu khoá hay gói của chủ.
+### Cải thiện
+- Junction Windows trên Python 3.10, 3.11 được nhận là brain liên kết (trước đây bị chặn nhầm).
+
+## [0.739.0] - 2026-12-15
+### Cải thiện
+- **Quyết việc "chưa đạt" ngay trong khung chat.** Thẻ trong khung chat giờ có đủ như bên tab Công việc: phần đã làm, các chỗ chưa đạt kèm ô tích, hai nút "Dùng kết quả" và "Làm lại", thêm lời dặn nếu cần.
+- **Bấm là xong ngay.** Nút trong thẻ chạy thẳng, không gửi tin cho AI đọc lại nên nhanh hơn, không tốn lượt chạy model và không bị hiểu sai.
+- **Khung chat và tab Công việc luôn khớp nhau.** Quyết ở đâu thì nơi kia tự cập nhật, thẻ trong chat đổi thành dòng "Đã dùng kết quả" hoặc "Đã gửi đi làm lại".
+- **Không bỏ sót việc ở cuộc trò chuyện khác.** Việc không giao từ khung chat nào sẽ báo về UNETI AI Core; khung chat bạn đang mở hiện thêm một dòng nhắc kèm nút "Mở" để tới thẳng đó.
+
+## [0.738.0] - 2026-12-15
+### Thêm mới
+- **Tab Ổ lưu trữ có thẻ "Cái gì đang chiếm ổ".** Một thanh màu và danh sách từ lớn tới nhỏ: Docker, bản sao lưu, thùng rác, cache, log, Brain, dữ liệu UNETI AI, hệ thống. Mỗi dòng ghi rõ Dọn an toàn, Hỏi trước hay Giữ nguyên, khớp với điều nút Nhờ AI dọn được phép làm.
+### Cải thiện
+- **Ổ sắp đầy thì có băng cảnh báo rõ ràng** ở đầu trang: còn bao nhiêu, dọn an toàn được khoảng bao nhiêu, kèm nút Nhờ AI dọn và Xem chi tiết. Thẻ Ổ lưu trữ đổi sang màu cảnh báo.
+- **Câu nhờ AI dọn mang theo số đo từng nhóm**, nên AI biết ngay nên nhìn vào đâu.
+
+## [0.737.0] - 2026-12-15
+### Thêm mới
+- **Kênh cài từ Store giờ đưa được bình luận vào Hộp thư**, giống bình luận Facebook: nằm ở mục Bình luận, có thẻ bài viết ở đầu, mỗi bình luận có nút Trả lời. Gói Pancake hội thoại dùng phần này để đưa bình luận TikTok, Shopee, Lazada... vào Hộp thư.
+### Cải thiện
+- **Cài đặt của tài khoản kênh có thêm ô chọn**, không chỉ ô nhập số, để gói kênh cho chọn chế độ (ví dụ cách xử lý bình luận).
+
+## [0.736.0] - 2026-12-15
+### Thêm mới
+- **UNETI AI tự dọn nhật ký phiên Codex cũ.** Mỗi ngày một lần, nhật ký không được ghi thêm quá 7 ngày bị xoá, và tổng nhật ký của mỗi tài khoản ChatGPT giữ dưới 3 GB (quá thì xoá cái cũ nhất trước). Thư mục Codex không còn phình lên hàng chục GB.
+- **Chat cũ vẫn dùng tiếp được.** Chat đang dùng luôn ghi tiếp vào nhật ký của nó nên không bị xoá; chat bỏ lâu thì lượt sau UNETI AI tự nạp lại từ lịch sử của mình. Thống kê token được cập nhật trước mỗi lần dọn nên không mất số liệu.
+- Đổi bằng `UNETI_CODEX_LOG_DAYS` và `UNETI_CODEX_LOG_MAX_GB`, tắt bằng `UNETI_CODEX_LOG_CLEANUP=0`.
+
+## [0.735.0] - 2026-12-15
+### Cải thiện
+- **Thẻ "máy kiểm chưa đạt" gọn và dễ đọc hơn.** Dòng đầu nói luôn "Xong, còn 3 chỗ chưa đạt", phần đã làm lên trước, mỗi chỗ chưa đạt là một dòng ngắn bằng lời thường, mã bài và giờ phút gập vào "Xem chi tiết". Thẻ đổi sang màu cam, màu đỏ để dành cho lỗi thật.
+- **Tích chỗ cần làm lại, khỏi gõ chữ.** Bấm "Dùng kết quả" là xong, hoặc tích vài chỗ rồi bấm "Làm lại 2 chỗ" để chỉ sửa đúng những chỗ đó.
+- **Lỗi nhỏ không còn chặn việc.** Lệch vài phút hay câu chữ chưa khéo thì việc tự xong, lỗi nhỏ ghi kèm trong kết quả, không hiện thẻ đỏ bắt bạn chọn.
+- **Tin báo việc chưa đạt ngắn lại và có nút.** Trên Telegram và khung chat chỉ còn kết quả, các chỗ chưa đạt và hai nút "Dùng kết quả", "Làm lại".
+
+## [0.734.0] - 2026-12-15
+### Thêm mới
+- **Máy chỉ giữ bản sao code của chat đang làm.** Một chat bắt đầu lượt mới là các chat Dev khác đã nghỉ quá 30 phút trả lại thư mục làm việc. PR merge xong hay lưu trữ chat thì thư mục của chat đó được gỡ ngay. VPS nhỏ không còn bị đầy ổ vì worktree cũ.
+- **Không mất việc nào.** Chỉ gỡ khi không còn sửa dở và mọi commit đã lên GitHub; chat đang chạy, đang chờ CI hay còn PR mở thì giữ nguyên. Nhắn lại chat đó là UNETI AI dựng lại thư mục trên đúng nhánh nó đang dùng.
+- Đổi 30 phút bằng `UNETI_WORKTREE_KEEP_MINUTES` (0 là chỉ giữ chat đang chạy), tắt hẳn bằng `UNETI_WORKTREE_CLEANUP=0`.
+
+## [0.733.0] - 2026-12-15
+### Cải thiện
+- **Sức khoẻ hệ thống giờ là một tab của trang Tài nguyên máy**, cạnh Cảnh báo, thay cho nút nằm ở trang Cập nhật. Lỗi việc nền và lỗi giao diện hiện thành hai thẻ gọn, đọc dễ hơn trên điện thoại.
+### Thêm mới
+- **Nút "Nhờ AI dọn" ở thẻ Ổ lưu trữ và trong khung Dọn dẹp.** Bấm là sang khung chat với câu nhờ AI đã điền sẵn kèm số liệu ổ đĩa: AI tìm thứ chiếm chỗ, tự dọn phần an toàn và hỏi trước khi xoá phần còn lại. Câu chỉ điền, chưa gửi.
+
+## [0.732.2] - 2026-12-14
+### Bảo mật
+- **Tài khoản không phải chủ chỉ dùng được brain nằm trong thư mục brains.** Hỏi một thư mục khác trên máy thì lượt chat của họ về brain mặc định, còn trung tâm kết nối không trao brain nào, kể cả khi đường dẫn được gửi qua header. Lần bị chặn được ghi vào sổ thư mục ngoài danh sách.
+- **Chủ máy không đổi gì.** Chủ vẫn mở được brain ở thư mục bất kỳ, chỉ được ghi nhận như trước. Chatbot khách hàng và thư mục ghim của trang Coding cũng chạy như cũ.
+
+## [0.732.1] - 2026-12-14
+### Bảo mật
+- **Trang trạng thái đăng nhập và trang kiểm tra sức khoẻ chỉ đưa chi tiết riêng của chủ máy cho chính chủ.** Tài khoản khác không còn thấy số mã khôi phục 2FA còn lại, bước cài đặt đang dở, hay đường dẫn cài đặt trên máy.
+- **Đăng xuất bằng cookie cũ hoặc bịa ra không còn ghi gì xuống đĩa.** Đường đăng xuất mở cho mọi người, nên trước đây ai cũng có thể bắt máy ghi lại file phiên và file thông báo đẩy liên tục.
+### Sửa lỗi
+- **Brain nằm trên ổ khác, gắn vào thư mục brain bằng liên kết, giờ được tính là brain trong danh sách**, không bị ghi nhận nhầm là thư mục ở ngoài. Đường dẫn trèo ra ngoài qua liên kết đó bằng ".." vẫn bị coi là ở ngoài.
+- **Sổ ghi thư mục ngoài danh sách được ghi ở một luồng riêng**, nên yêu cầu không phải chờ ổ đĩa, và lúc sổ được cắt bớt thì không mất hay hỏng dòng nào. Sổ cũng ghi người dùng của lượt khi lời gọi đến từ trung tâm kết nối.
+### Cải thiện
+- Lệnh cập nhật bản hợp đồng plugin từ chối lưu khi cùng một số phiên bản mà lại rút bớt thứ plugin đang dựa vào.
+- Test trang bảo mật so với cookie thật mà trình duyệt giữ, thay vì so với khoá đã băm.
+- Thông báo của test bảng phân quyền đường dẫn chỉ đúng lệnh cập nhật.
+
+## [0.732.0] - 2026-12-14
+### Thêm mới
+- **Thẻ gói ở trang Models hiện luôn hạn mức.** Claude Code và ChatGPT (Codex) có hai thanh: phiên 5 giờ và tuần, kèm % đã dùng và giờ làm mới, chuyển vàng rồi đỏ khi gần hết.
+- Grok Build và Antigravity không báo số %, thẻ ghi rõ điều đó và chuyển đỏ khi gói từ chối một lượt vì hết hạn mức.
+- **Thẻ gọn hơn trên điện thoại:** bỏ nút kéo (nhấn giữ đầu thẻ để kéo), logo nằm cạnh tên, dòng trạng thái không lặp lại email hay tên gói.
+- **Grok Build và Antigravity có nút Cập nhật như Claude Code và Codex.** Thẻ hiện phiên bản đang chạy, lần cập nhật gần nhất, công tắc tự cập nhật mỗi ngày và nút cập nhật ngay; cập nhật xong UNETI AI đọc lại danh sách model và báo model mới.
+- **Bốn ô cập nhật (Claude Code, Codex, Grok Build, Antigravity) chung một thiết kế:** tên và phiên bản in đậm, lần cập nhật gần nhất, công tắc "Tự cập nhật mỗi ngày" bật sẵn, nút cập nhật. Bỏ dòng hướng dẫn gõ lệnh khi cập nhật lỗi.
+- Trước đây Grok Build không bao giờ tự lên bản mới, nên model Grok mới không hiện trong UNETI AI. Giờ UNETI AI tự chạy `grok update` mỗi ngày (tắt được trên thẻ hoặc bằng `UNETI_GROK_AUTO_UPDATE=0`).
+
+## [0.731.13] - 2026-12-14
+### Bảo mật
+- **Kết nối đang có mặc định chỉ chủ máy dùng.** Tài khoản khác chỉ thấy và gọi được kết nối đã được cấp, ở đúng mức được cấp: Chỉ đọc, Ghi nháp, hoặc Toàn quyền. Kết nối chưa cấp thì với người đó coi như không tồn tại. Máy chỉ có một chủ thì không đổi gì.
+- **Mức cấp cho người không bao giờ vượt mức của chính kết nối.** Kết nối đặt Chỉ đọc thì cấp Toàn quyền cho ai cũng vẫn chỉ đọc.
+- **Thu hồi là có hiệu lực ngay ở lần gọi kế tiếp**, kể cả với lượt đang chạy dở: hạ mức, bỏ cấp, khoá tài khoản hay tắt phần quản lý người dùng đều chặn ngay.
+- **Công cụ chưa khai rõ là đọc hay ghi thì coi là ghi** với tài khoản không phải chủ, nên mức Chỉ đọc không chạy được nó. Với chủ máy vẫn như cũ.
+- **Trung tâm kết nối lấy người gọi từ lượt do máy chủ gắn, không theo header bên gọi tự ghi.** Khoá riêng của lượt chỉ mở được trung tâm cho lượt của tài khoản không phải chủ, và hết hiệu lực khi lượt xong.
+- **Tài khoản không phải chủ chưa dùng được công cụ plugin** (nhắc lịch, vòng lặp, nhóm...) và các công cụ chỉ dành cho chủ, vì việc nền tạo từ đó chưa ghi ai tạo và sẽ chạy bằng quyền của chủ. Lượt mang dấu "không ai" không giữ kết nối nào.
+
+## [0.731.12] - 2026-12-14
+### Sửa lỗi
+- **Kết nối từ plugin của Claude Code hiện đủ trên trang Ứng dụng.** Nguồn chạy bằng lệnh trên máy (thường do plugin cài) trước bị bỏ sót ở mục "Kết nối sẵn của Claude Code", và UNETI AI cũng không biết để dùng. Giờ chúng hiện kèm lệnh chạy và trạng thái, và UNETI AI gọi đúng tên công cụ của plugin có dấu gạch nối trong tên.
+### Cải thiện
+- **UNETI AI Gate ghi vào brain có ngôi sao.** Bỏ ô "Brain mặc định cho UNETI AI Gate": khi ChatGPT hay Claude không nêu tên brain, Gate dùng brain mặc định của bạn. Thẻ UNETI AI Gate chỉ ghi "Ghi vào ★ tên brain", muốn đổi thì đánh sao brain khác.
+- **AI bên ngoài không hỏi chọn brain mỗi lần ghi nữa.** Nó ghi vào brain mặc định và nói rõ đã ghi vào đâu; muốn brain khác thì cứ nói tên.
+
+## [0.731.11] - 2026-12-14
+### Sửa lỗi
+- Ngay sau khi khởi động lại hay cập nhật, tài khoản phụ đăng nhập đúng mật khẩu không còn bị báo "đang tạm dừng": UNETI AI nạp plugin quản lý người dùng trước khi kết luận là chưa có.
+- Tắt, gỡ hay cập nhật gói quản lý người dùng sang bản bị từ chối thì gói đó thôi trả lời câu hỏi quyền ngay lần hỏi kế tiếp, không đợi khởi động lại.
+- Một plugin ghi `requires_api: .inf` không còn làm hỏng trang Plugin và việc nạp plugin.
+- Plugin cần UNETI AI mới hơn không còn hiện là "đang nạp" trên thẻ.
+- Nút "Chạy ngay" trên việc của tài khoản đang tạm dừng nói đúng lý do thay vì "hàng việc đang đầy", và nút đẩy hàng việc bỏ qua việc đó để chạy việc kế tiếp.
+- Việc mới của chủ không còn bị gộp vào việc cùng tên của một tài khoản đang tạm dừng.
+
+## [0.731.10] - 2026-12-14
+### Sửa lỗi
+- **Bot trả lời khách lại chạy được trên Antigravity CLI, trong một phiên riêng chỉ có quyền của bot.** Bản trước chặn hẳn Antigravity cho bot ở mức Chỉ đọc, Đọc tài liệu và Được ghi rồi chuyển sang model khác. Nay bot giữ đúng model chủ đã chọn, chỉ bị siết quyền ngay trên model đó: chỉ thấy công cụ hub của chính nó (đúng brain, đúng mức), MCP dùng chung của máy được thay bằng máy chủ rỗng, công cụ đọc file và chạy lệnh riêng của CLI bị từ chối. Nếu model vẫn với tới công cụ riêng đó, lượt bị cắt trước khi khách nhận được gì, rồi hỏi lại một lần trên cùng model. Bot cần bản `agy` có lệnh `acp`, thiếu thì thẻ bot nói rõ cần cập nhật. Bot Toàn quyền vẫn chạy như kênh của chủ.
+
+## [0.731.9] - 2026-12-14
+### Bảo mật
+- Đếm lần đăng nhập sai theo từng tên gõ vào: một tài khoản đăng nhập đúng chỉ xoá phần sai của chính nó, không xoá lần đoán mật khẩu của người khác từ cùng địa chỉ.
+- Phiên của tài khoản khác lưu luôn tên tài khoản cùng phiên, nên đổi hay mất tệp phụ không biến phiên đó thành phiên của chủ.
+- Tên tài khoản không hợp lệ bị từ chối khi tạo phiên hay khoá API, và một phiên hay khoá đã lưu với tên hỏng không còn dùng được.
+- Kho tài khoản đổi tên thành `.accounts.json`, nằm trong danh sách tệp mà các bộ máy không được đụng tới và không đi vào git hay ảnh Docker.
+- Kho tài khoản ghi trọn một lần; khi tệp hỏng không đọc được thì không ai đăng nhập được bằng tài khoản phụ và mọi thay đổi bị chặn, thay vì mở cửa.
+- Đăng nhập sai tên hay sai mật khẩu mất cùng một khoảng thời gian.
+
+## [0.731.8] - 2026-12-14
+### Sửa lỗi
+- **Tin gửi qua UNETI AI Gate lại chạy với quyền của chủ.** Từ bản 0.731.3, trên máy có đặt mật khẩu hoặc mở qua tên miền, lượt chat mà ChatGPT hay Claude gửi vào UNETI AI qua UNETI AI Gate bị coi là của người lạ, nên các công cụ chỉ dành cho chủ (thêm việc của mình, giao việc cho Team, tự nâng cấp) bị từ chối trong lượt đó. Nay các lượt này lại là của chủ như trước.
+
+## [0.731.7] - 2026-12-14
+### Bảo mật
+- **Bot trả lời khách ở mức Chỉ đọc, Đọc tài liệu hay Được ghi không còn chạy trên Antigravity CLI.** CLI này luôn nạp cấu hình MCP dùng chung của máy (có hub của chủ) và công cụ đọc file, chạy lệnh riêng, nên khách lạ có thể chạm tới hub của chủ, còn câu trả lời thì hay rỗng. Bot ở các mức này dùng model Antigravity giờ báo rõ cho chủ cách đổi model; bot đã bật "trả lời bằng model kế tiếp" thì tự chuyển sang model đó.
+### Sửa lỗi
+- **Bot Zalo nhận ra mình bị tag ngay cả sau khi khởi động lại.** Trước đây bot mới, hoặc bot vừa khởi động lại mà chưa nói gì trong nhóm, coi một tin tag chính nó là tin gửi người khác rồi im. Giờ bot đọc tài khoản Zalo của chính nó từ thư mục phiên đăng nhập.
+- **Lượt Antigravity rỗng báo đúng nguyên nhân.** Khi CLI đã dùng công cụ mà không viết câu trả lời, UNETI AI nói đúng như vậy thay vì bảo nâng cấp CLI.
+
+## [0.731.6] - 2026-12-14
+### Cải thiện
+- Mỗi tài khoản có hộp chuông riêng. Thông báo, số chưa đọc, đánh dấu đã đọc và xoá chỉ tác động lên thông báo của chính tài khoản đang đăng nhập. Máy chỉ có một chủ thì mọi thứ vẫn như cũ.
+- Thông báo đẩy về điện thoại chỉ reo trên thiết bị của đúng tài khoản nhận. Thiết bị đăng ký lúc chưa bật đăng nhập vẫn là của chủ.
+- Kết quả việc chạy nền của một tài khoản khác chủ chỉ về lại đúng người đó: khung chat của họ, kênh ngoài họ đã hỏi, và hộp chuông của họ. Không vào UNETI AI Core, không gửi sang Telegram của chủ.
+### Bảo mật
+- Một tài khoản không đọc, không đánh dấu, không xoá được thông báo của tài khoản khác, kể cả khi biết mã của thông báo đó. Cũng không gỡ được thiết bị nhận thông báo của người khác.
+
+## [0.731.5] - 2026-12-14
+### Bảo mật
+- **Tắt hoặc gỡ phần quản lý người dùng thì chỉ còn chủ máy dùng được UNETI AI**: tài khoản của người khác không đăng nhập được, phiên và mã truy cập API đang có của họ bị từ chối, việc họ đã xếp hàng không chạy. Không có gì bị xoá: bật lại thì mọi thứ chạy tiếp như cũ.
+- **Khoá một tài khoản thì việc đang xếp hàng của người đó cũng đứng lại**, việc của chủ máy và của người khác vẫn chạy.
+
+## [0.731.4] - 2026-12-14
+### Cải thiện
+- **Nền cho việc nhiều người dùng chung một máy UNETI AI**: lõi giờ lưu được tài khoản của người khác ngoài chủ máy, mỗi người đăng nhập bằng tên và mật khẩu riêng trên cùng màn đăng nhập. UNETI AI chưa có màn tạo tài khoản, phần đó thuộc gói cài thêm ra sau, nên máy một người không thay đổi gì.
+### Bảo mật
+- **Máy có người thứ hai thì luôn bắt đăng nhập**: kể cả khi mở ngay trên chính máy đó, và chủ máy không tắt đăng nhập được cho tới khi xoá các tài khoản kia.
+- **Khoá hoặc xoá một tài khoản là có hiệu lực ngay**: các thiết bị đang đăng nhập của người đó bị đăng xuất, mã truy cập API của họ bị từ chối. Dữ liệu họ tạo vẫn còn.
+- **Thiết bị của ai người đó quản**: thẻ Bảo mật chỉ liệt kê và đăng xuất thiết bị của chính tài khoản đang xem. Chủ máy đổi mật khẩu chỉ đăng xuất thiết bị của chủ máy.
+
+## [0.731.3] - 2026-12-14
+### Cải thiện
+- **Mỗi cuộc trò chuyện, việc Kanban, thông báo và link chia sẻ giờ ghi rõ tài khoản nào tạo ra nó.** Dữ liệu bạn đang có vẫn nguyên như cũ và vẫn là của bạn. UNETI AI hôm nay chỉ có một tài khoản nên bạn không thấy gì khác, đây là nền để sau này dữ liệu của người nào về đúng người đó.
+- **Việc chạy nền chạy dưới tên người đã giao nó.** Kết quả và thông báo của việc đó thuộc về đúng người giao.
+
+## [0.731.2] - 2026-12-14
+### Cải thiện
+- **Phần lõi mà plugin dựa vào giờ có một con số riêng.** Plugin ghi được trong `plugin.yaml` là nó cần số nào (`requires_api`). Plugin viết cho bản UNETI AI mới hơn sẽ không được nạp, và thẻ của nó nói rõ là cần cập nhật UNETI AI, thay vì nạp lên rồi lỗi giữa chừng.
+- **Sửa lõi không còn lặng lẽ làm hỏng gói đã cài.** UNETI AI có bộ kiểm tra tự báo khi một thứ plugin đang dùng bị bỏ hoặc đổi tên.
+
+## [0.731.1] - 2026-12-14
+### Bảo mật
+- **Mỗi đường API giờ khai rõ ai được dùng.** UNETI AI có một bảng ghi từng đường là chỉ dành cho chủ, cho thành viên, hay công khai. Đường nào chưa khai thì mặc định chỉ chủ dùng được.
+- **Một chỗ duy nhất trả lời câu hỏi "người này có được làm việc này không".** Chủ thì luôn được. Người chưa đăng nhập chỉ vào được đường công khai. Hôm nay UNETI AI vẫn chỉ có một tài khoản là bạn nên bạn không thấy gì khác, đây là nền để sau này thêm người dùng mà không ai vượt quyền.
+
+## [0.731.0] - 2026-12-14
+### Thêm mới
+- **Hệ thống → Tài nguyên máy** hiển thị tải máy chạy UNETI AI, tiến trình và biểu đồ trong tối đa 30 ngày. Chủ máy có thể đặt ngưỡng cảnh báo và chọn dọn cache đồ thị hoặc giao diện cũ hơn 7 ngày sau khi xem dung lượng.
+
+## [0.730.5] - 2026-12-14
+### Cải thiện
+- **Nối Cloudflare gọn trong một khối.** Bấm Kết nối là thấy ngay nút Đăng nhập Cloudflare, đủ cho hầu hết mọi việc. API key thành một dòng phụ bên dưới, ghi rõ chỉ cần khi deploy bằng Wrangler.
+### Sửa lỗi
+- **Nhãn "đã nối 1" không còn bị ngắt làm hai dòng** trong bảng nối.
+
+## [0.730.4] - 2026-12-14
+### Cải thiện
+- **UNETI AI ghi lại khi một thư mục ngoài danh sách Brain được dùng làm Brain.** Bình thường Brain là thư mục nằm ngay trong thư mục chứa các Brain, nhưng UNETI AI vẫn nhận cả thư mục ở chỗ khác. Giờ mỗi lần như vậy được ghi một dòng vào file `brain_outside.jsonl` trong thư mục dữ liệu của UNETI AI (chỉ có đường dẫn, không có nội dung file). Chưa có gì bị chặn, mọi thứ chạy như cũ.
+
+## [0.730.3] - 2026-12-14
+### Sửa lỗi
+- **Nội bộ: bài test về đối tượng bot được trả lời không còn đỏ ngẫu nhiên khi máy bận.** Bài test chờ một khoảng cố định rồi kiểm tra ngay, nên lúc máy chậm câu trả lời của bot về trễ và làm đỏ cả bước sau. Giờ nó chờ đúng lúc bot xử lý xong từng tin. Bot trong ứng dụng không đổi gì.
+
+## [0.730.2] - 2026-12-14
+### Cải thiện
+- **Thông báo lỗi dễ nhìn hơn.** Trước đây lỗi hiện thành một khối đỏ to, chữ canh giữa, đè lên ô chat. Giờ nó là một thẻ tối gọn: biểu tượng cảnh báo bên trái, câu chữ đọc từ trái sang, nút đóng bên phải. Khi ô chat nằm ở chân màn hình, thông báo nằm ngay phía trên chứ không che chỗ bạn đang gõ.
+- **Thông báo thường gọn theo chữ.** Câu dài phải xuống dòng thì khung co lại vừa bằng dòng dài nhất, không còn là một thanh rộng với mấy chữ lọt thỏm ở giữa.
+
+## [0.730.1] - 2026-12-14
+### Cải thiện
+- **UNETI AI biết rõ ai đứng sau mỗi yêu cầu và mỗi lượt chat.** Mỗi phiên đăng nhập, mỗi token và mỗi lượt chat trên dashboard giờ mang tên tài khoản của nó. Hôm nay UNETI AI vẫn chỉ có một tài khoản là bạn nên bạn không thấy gì khác, đây là nền để sau này thêm người dùng mà không lẫn quyền.
+- **Không rõ là ai thì không được coi là chủ.** Chỗ nào chưa xác định được người gọi, UNETI AI coi là chưa đăng nhập thay vì mặc định là bạn.
+
+## [0.730.0] - 2026-12-14
+### Thêm mới
+- **Tìm Fanpage trong hộp Fanpage đã kết nối.** Có từ 5 trang trở lên thì hộp có ô tìm kiếm ở trên cùng, gõ tên trang (không dấu cũng được), Page ID, tên Instagram hoặc tên bot là lọc ra ngay.
+### Cải thiện
+- **Nút trên mỗi Fanpage thành biểu tượng.** Kiểm tra, Sửa tự động, Đổi token và Gỡ kết nối giờ là bốn nút biểu tượng gọn trên một hàng; rê chuột (hoặc trình đọc màn hình) vẫn đọc được tên từng nút.
+### Sửa lỗi
+- **Các hộp ở trang Ứng dụng không còn tràn ra ngoài màn hình điện thoại.** Trước đây hộp rộng hơn màn hình nên bị cắt mất mép trái và phải.
+
+## [0.729.3] - 2026-12-14
+### Cải thiện
+- **Thống kê việc mở nhanh hơn khoảng 4 lần ở khoảng 7 ngày.** Thử với 200.000 việc: từ khoảng 0,5 giây còn khoảng 0,1 giây. Khoảng 30 ngày nhanh hơn khoảng 1,5 lần; khoảng 90 ngày trở lên gần như chưa đổi.
+- **Số việc trên thẻ từng trợ lý tải nhanh hơn khoảng 3 lần** khi có nhiều nhóm (thử với 300 nhóm: từ hơn 1 giây còn khoảng 0,35 giây). Nhóm không có việc đang mở không còn làm chậm phần này.
+- **Tab Việc của từng trợ lý mở nhanh hơn khoảng 2 lần** ở trợ lý tham gia hơn 100 nhóm.
+- **Tìm trong chat nhóm không ra kết quả nhanh hơn khoảng 2 lần** (nhóm 100.000 tin: từ 0,7 giây còn khoảng 0,35 giây).
+- **Hàng đợi và chi tiết việc của nhóm mở nhanh hơn 3-5 lần** ở nhóm có lịch sử dài.
+- **File `UNETI/kanban.json` giờ luôn chứa việc đang làm.** Khi bảng có hơn 5.000 việc, file này trước đây chỉ giữ các việc cũ nhất; giờ giữ mọi việc chưa lưu trữ trước, phần còn lại là việc lưu trữ gần nhất. Mỗi lần ghi cũng nhẹ hơn khoảng 30%.
+
+## [0.729.2] - 2026-12-14
+### Sửa lỗi
+- **Một số thông báo ngắn trước đây không bao giờ hiện, giờ đã hiện.** Có bảy chỗ trong app gọi một hàm thông báo chưa từng tồn tại, nên bạn bấm xong mà không thấy gì: bật hoặc tắt "tự xếp chat vào dự án", cảnh báo khi thêm tài khoản model mà tài khoản chưa chạy được, lỗi khi đổi tên file trùng tên, lời nhắc "sửa note trên điện thoại đã tắt". Giờ các chỗ đó dùng chung thông báo sẵn có của app.
+### Cải thiện
+- **Thông báo dài đọc được trên điện thoại.** Trước đây thông báo chỉ rộng nửa màn hình, câu dài bị bẻ thành cột hẹp và bị góc bo tròn cắt chữ. Giờ nó rộng theo chữ, tối đa gần hết màn hình, và ở lại lâu hơn khi câu dài để kịp đọc.
+
+## [0.729.1] - 2026-12-14
+### Bảo mật
+- **Mã phiên đăng nhập không còn nằm nguyên văn trên đĩa.** UNETI AI giờ chỉ lưu bản băm của mã phiên, nên ai đọc được file phiên cũng không dùng nó để đăng nhập thành bạn được.
+- **Bạn không bị đăng xuất khi cập nhật.** File phiên cũ tự chuyển sang dạng mới ngay lúc UNETI AI khởi động. Nếu hạ về một bản cũ hơn thì mọi thiết bị phải đăng nhập lại một lần.
+
+## [0.729.0] - 2026-12-14
+### Thêm mới
+- **Giờ trực của bot có ô Múi giờ.** Mặc định là Theo hệ thống, tức múi giờ trong Cài đặt, và tự đổi theo khi bạn đổi ở đó. Bot bán cho khách ở nơi khác thì chọn múi giờ của khách, vd Asia/Tokyo, để 08:00 là 08:00 giờ bên đó.
+
+## [0.728.1] - 2026-12-14
+### Cải thiện
+- **Mở app nhẹ hơn: trang Mô hình và trang Ứng dụng chỉ nạp khi cần.** Trước đây mã của hai trang này luôn được tải và đọc ngay lúc mở app, dù phần lớn lần mở bạn không vào đó. Giờ chúng nằm ở file riêng, được nạp khi bạn mở trang, hoặc nạp ngầm sau khi app đã mở xong. Phần mã phải đọc lúc mở app giảm khoảng 274 KB (9%). Hai trang vẫn hoạt động y như cũ.
+
+## [0.728.0] - 2026-12-14
+### Cải thiện
+- **Bước đầu tiên của màn cài đặt giờ là chọn ngôn ngữ và múi giờ.** Chọn xong là cả màn đổi ngay sang ngôn ngữ đó, kể cả bước tạo tài khoản.
+- **Cài mới không còn hỏi mã kích hoạt.** Mở link UNETI AI là tạo tài khoản được ngay, từ máy nào cũng vậy. Hãy tạo tài khoản ngay sau khi cài, vì trước đó ai mở link trước sẽ thành chủ.
+- Lỡ người lạ tạo trước: điền `UNETI_ADMIN_PASSWORD` và `UNETI_RESET_2FA=1` trong Hostinger rồi Redeploy để lấy lại. Máy đã có chủ mà mất mật khẩu thì vẫn khoá như cũ.
+- Muốn giữ mã như trước: đặt `UNETI_REQUIRE_SETUP_CODE=1`. Mã khi đó nằm sẵn trong Logs, popup hướng dẫn có nút chép lệnh.
+
+## [0.727.3] - 2026-12-14
+### Cải thiện
+- **Trang Việc mở nhanh dù đã có rất nhiều việc cũ.** Thử với 200.000 việc: mở bảng từ khoảng 1,9 giây còn dưới 0,1 giây, lần kiểm tra thay đổi mỗi 3 giây từ 0,4 giây còn vài phần nghìn giây. Tốc độ giờ không còn phụ thuộc vào số việc đã lưu trữ.
+- **Thống kê "thời gian tiết kiệm" tải nhanh hơn khoảng 10 lần** (3,8 giây còn 0,4 giây ở mức thử trên).
+- **Số việc đang chạy của từng trợ lý tải nhanh hơn khoảng 6 lần** khi có nhiều nhóm (thử với 300 nhóm: 6,9 giây còn 1,1 giây).
+- **Tìm trong chat nhóm nhanh hơn khoảng 10 lần** ở nhóm có 100.000 tin: tìm không ra từ 6,8 giây còn 0,7 giây, tìm có kết quả còn vài chục phần nghìn giây.
+- **Mỗi lần một việc đổi trạng thái nhẹ hơn** khi bảng có hàng nghìn việc: file `UNETI/kanban.json` vẫn cùng nội dung, giờ mỗi việc nằm trên một dòng.
+
+## [0.727.2] - 2026-12-14
+### Sửa lỗi
+- **Trợ lý bật Auto không còn làm việc ngoài vai.** Trước đây mỗi lần tự thức, trợ lý nào cũng quét mọi nguồn đã kết nối và đọc chung chuyện bạn vừa bàn với UNETI AI, nên trợ lý vai hẹp hay nhặt việc của trợ lý khác rồi báo cáo ngày này qua ngày khác. Giờ vai của trợ lý là ranh giới của lượt tự thức.
+- **Việc ngoài vai chỉ được nhắc một câu khi sắp gây hại.** Trợ lý không tự làm, không tự hẹn giờ kiểm lại cho việc đó. Muốn trợ lý lo thêm việc gì, ghi vào dòng Vai trò của nó.
+
+## [0.727.1] - 2026-12-14
+### Sửa lỗi
+- **Lượt trả lời đầu tiên của bot sau khi khởi động không còn làm khựng các bot và kênh khác.** Việc nạp plugin (khoảng 0,3 giây) trước đây chạy chặn cả UNETI AI, nay chạy ở nền.
+
+## [0.727.0] - 2026-12-14
+### Cải thiện
+- **Trang Ứng dụng gọn hơn khi nối nhiều tài khoản.** Mỗi dịch vụ giờ là một danh sách dòng: chấm trạng thái, tên, quyền và nút "...". Thẻ hiện 5 tài khoản đầu, bấm "Xem tất cả" để mở hết.
+- **Tài khoản cần xử lý luôn nằm trên cùng.** Tài khoản hết phiên đăng nhập có link "Kết nối lại" ngay trên dòng, không phải dò tìm.
+- **Thấy rõ quyền của từng tài khoản.** Toàn quyền màu đỏ, Ghi nháp màu cam, Chỉ đọc màu xanh.
+### Thêm mới
+- **Chọn nhiều tài khoản để làm một lần.** Từ hai tài khoản trở lên, mỗi dòng có ô tích: tích xong thì đổi quyền, tạm dừng hoặc xoá cả loạt. Trước khi xoá, UNETI AI nói rõ những gì sẽ mất.
+
+## [0.726.3] - 2026-12-14
+### Sửa lỗi
+- **Nút A.I. trả lời không còn báo lỗi ngay khi ChatGPT quá tải.** Câu "Our servers are currently overloaded" giờ được tự thử lại vài lần trước khi báo lỗi, cả ở bot tự trả lời khách.
+- **Bot bật "Model hết lượt hoặc quá tải" thì chuyển sang model kế tiếp** khi ChatGPT vẫn quá tải sau các lần thử, thay vì dừng hẳn.
+### Cải thiện
+- **A.I. trả lời soạn nhanh hơn.** Phần đoán cách xưng hô theo ảnh đại diện, tài liệu, ảnh khách gửi và plugin giờ chạy cùng lúc, khách mới không còn phải chờ thêm tới 12 giây trước khi bot bắt đầu viết.
+
+## [0.726.2] - 2026-12-14
+### Cải thiện
+- **Tải cả thư mục: có thanh phần trăm thật trong lúc nén.** Dòng báo "Đang nén..." ở cuối màn hình giờ có thêm thanh tiến độ và số phần trăm ngay bên dưới. Con số này là số thật: UNETI AI đếm dung lượng đã nén xong rồi so với tổng dung lượng thư mục, nên một file rất lớn thanh vẫn nhích đều chứ không đứng yên. Khi nén xong, dòng báo tự tắt và file bắt đầu tải về như trước.
+
+## [0.726.1] - 2026-12-14
+### Cải thiện
+- **Hòm thư bot khi đang lọc nhanh hơn.** Lọc theo bot, theo tài khoản, chưa đọc, cần trả lời hay tìm kiếm trước đây phải đọc hòm thư hai đến ba lượt cho một trang. Giờ mỗi trang chỉ đọc một lượt: với 100.000 hội thoại khách, lọc "cần trả lời" từ khoảng 200 ms còn 130 ms, lọc theo bot từ 205 ms còn 135 ms.
+- **Hòm thư đang mở mà chưa có tin mới thì gần như không tốn sức máy.** Hòm thư tự hỏi lại mỗi 5 giây. Khi chưa có gì thay đổi, máy trả lại ngay phần đã đọc thay vì đọc lại từ đầu: mỗi lượt hỏi từ 85-220 ms còn khoảng 30-40 ms. Có tin mới hay bất kỳ thay đổi nào là đọc lại ngay, không chờ.
+
+## [0.726.0] - 2026-12-14
+### Thêm mới
+- **Dừng, tạm dừng, làm tiếp việc nền bằng lời nói.** Nhắn "tạm dừng việc đó", "làm tiếp đi" hay "hủy việc đó" là UNETI AI làm theo, không cần tìm nút.
+### Sửa lỗi
+- **Hết cảnh kẹt "Đường file sản phẩm không hợp lệ".** UNETI AI chọn sai chỗ lưu thì tự đổi sang thư mục `exports/` rồi làm tiếp. Việc cũ đang kẹt vì lỗi này, hay đang chờ bấm Cho phép, cũng tự chạy lại.
+### Cải thiện
+- **Thẻ mục tiêu trong chat chỉ còn một dòng.** Dòng đó ghi việc gì và đang ở trạng thái nào. Bấm mũi tên mới mở chi tiết. Thẻ cũ của cùng một việc tự ẩn.
+- **Không còn bước nào chờ bạn duyệt.** Bỏ nút "Đúng ý / Chưa đúng ý" và bước "Cho phép ghi file". UNETI AI nhận việc là làm luôn ở nền, có sản phẩm là báo xong và nói rõ phần nào UNETI AI không tự kiểm được. Chưa đúng ý thì bạn nhắn trong chat hoặc hủy.
+
+## [0.725.1] - 2026-12-14
+### Sửa lỗi
+- **Tải cả thư mục giờ có báo "Đang nén" suốt thời gian chờ.** Trước đây sau khi bấm tải thư mục, màn hình không báo gì cho tới khi file .zip bắt đầu tải về. Với thư mục lớn, quãng chờ đó có thể kéo dài vài chục giây tới vài phút, trông như bấm hụt. Trên điện thoại còn tệ hơn vì nút nằm trong menu đã đóng. Giờ cuối màn hình hiện một dòng báo có số file và dung lượng, và tự tắt khi file bắt đầu tải. Áp dụng cho cả ba chỗ tải thư mục: thanh nút trang Tệp tin, hàng thư mục trong danh sách, và menu ở cây thư mục.
+
+## [0.725.0] - 2026-12-14
+### Thêm mới
+- **Nút "Cập nhật tất cả" trong UNETI AI Store.** Khi từ 2 gói đã cài có bản mới, băng báo ở đầu trang Store có thêm một nút. Bấm vào là thấy danh sách từng gói kèm số bản cũ và bản mới, gói nào có chạy mã đều ghi rõ, xác nhận một lần là UNETI AI cập nhật lần lượt hết.
+- **Gói đang bật vẫn bật, gói đang tắt vẫn tắt.** Gói thay cho một gói khác thì danh sách ghi rõ tên gói bị thay. Gói nào tải về khác với thông tin kho công bố, hoặc có trợ lý nằm ở bộ não khác, thì UNETI AI bỏ qua riêng gói đó và nói lý do ngay trong danh sách, các gói còn lại vẫn cập nhật.
+### Sửa lỗi
+- **Thông báo "Store có bản mới" không còn bị lọc mất.** Trước đây nếu nhóm "Cập nhật" đặt ở mức "Đáng chú ý trở lên" thì thông báo này bị xếp vào mục đã lọc và coi như đã đọc. Giờ nó hiện ở chuông như bình thường. Bản mới nào từng bị lọc sẽ được báo lại một lần.
+- **Để dashboard mở cả ngày vẫn nhận được thông báo bản mới.** Trước đây UNETI AI chỉ kiểm lúc tải lại trang. Giờ nó kiểm cả khi trang đang mở, vẫn tối đa 6 giờ một lần và không chạy gì khi không ai mở UNETI AI.
+
+## [0.724.4] - 2026-12-14
+### Sửa lỗi
+- **Hết cửa sổ "Can not find script file ... uneti-watchdog.vbs" bật lên mỗi phút trên Windows.** Gỡ UNETI AI giờ xoá luôn tác vụ canh server trong Task Scheduler. Tác vụ cũ hoặc đang trỏ vào thư mục cũ được UNETI AI tự đăng ký lại khi khởi động, và nếu tệp chạy bị mất (xoá thư mục, phần mềm diệt virus cách ly) thì Windows lặng lẽ bỏ qua thay vì hiện hộp lỗi.
+
+## [0.724.3] - 2026-12-14
+### Cải thiện
+- **Cột Lịch sử mở nhanh dù kho chat lớn cỡ nào.** Trước đây mỗi lần mở, máy phải rà toàn bộ cuộc trò chuyện (kể cả chat của khách với bot) nên càng dùng lâu càng chậm. Giờ máy chỉ đọc đúng số dòng đang hiện: kho 100.000 cuộc chat, cột Lịch sử của một cộng sự từ khoảng 255 ms còn dưới 10 ms.
+- **Chuyển qua lại giữa các cộng sự không còn chữ "Đang tải".** Danh sách đã xem được giữ lại và hiện ngay, rồi tự làm mới ở phía sau.
+- **Trang Cộng sự mở nhanh hơn.** Danh sách cộng sự, chấm chưa đọc và số việc của từng cộng sự trước đây đều rà cả kho chat mỗi lần mở trang. Với kho 100.000 cuộc chat, mỗi lượt từ 100-330 ms còn khoảng 6-13 ms.
+- **Hòm thư bot (trang Chatbot) mở nhanh dù có bao nhiêu khách.** Trước đây mỗi lần mở, máy đếm lại toàn bộ hội thoại ba lượt và xếp lại tất cả chỉ để hiện 40 dòng. Giờ các con số được giữ sẵn và danh sách đọc theo đúng thứ tự: kho 100.000 hội thoại khách, lần mở đầu từ khoảng 420 ms còn khoảng 90 ms, kéo xuống trang kế khoảng 13 ms, danh sách tài khoản bot từ 80 ms còn 8 ms.
+- **Chấm chưa đọc và số đếm ở thanh bên cũng nhanh theo.** Số chat chưa đọc, số chat trong từng dự án và mục Lưu trữ không còn phụ thuộc tổng số chat.
+- **Lần khởi động đầu sau khi cập nhật có thể lâu hơn vài giây** với kho rất lớn, vì máy dựng chỉ mục một lần. Các lần sau như bình thường.
+
+## [0.724.2] - 2026-12-14
+### Sửa lỗi
+- **Trang Tệp tin trên điện thoại hiện lại tên file.** Trước đây bốn nút ở mỗi hàng (Xem, Đổi tên, Tải, Xoá) chiếm hết chiều ngang nên tên file không còn chỗ, chỉ thấy dung lượng và nút. Giờ mỗi hàng là tên file (dài thì xuống tối đa hai dòng), dung lượng ghi nhỏ bên dưới, và một nút **⋯** ở cuối hàng để mở menu các thao tác.
+### Cải thiện
+- **Thanh nút của trang Tệp tin trên điện thoại gọn về một dòng.** Bảy nút trước đây xếp thành ba dòng nên danh sách file bị đẩy xuống nửa màn hình. Giờ chỉ còn nút Lên, đường dẫn, nút **+** (Thư mục, File, Tải lên) và nút **⋯** (về Brain, tải cả thư mục, làm mới). Danh sách file bắt đầu cao hơn gần một nửa. Trên máy tính không đổi gì.
+
+## [0.724.1] - 2026-12-14
+### Cải thiện
+- **Bỏ hàng tiêu đề ở đầu mỗi trang.** Trang Tệp tin, Cài đặt, Model, Ứng dụng, Kỹ năng và các trang còn lại không còn hàng ghi biểu tượng, tên trang và một dòng mô tả nữa: mở trang là thấy ngay nội dung. Trên điện thoại hàng đó chiếm khoảng một phần bảy màn hình. Tên trang vẫn xem được ở menu.
+
+## [0.724.0] - 2026-12-14
+### Thêm mới
+- **Xem file Excel ngay trong UNETI AI.** File .xlsx và .xlsm mở thành bảng: chữ cái cột, số hàng và hàng tiêu đề đã cố định luôn đứng yên khi cuộn, các sheet nằm ở hàng nút phía dưới, chạm vào một ô là đọc được hết nội dung ô đó. Số, phần trăm, tiền và ngày hiện theo định dạng của file. Trước đây chỉ có nút tải về.
+- **Xem file Word ngay trong UNETI AI.** File .docx hiện tiêu đề, đoạn văn, chữ đậm nghiêng, danh sách và bảng, chữ tự xuống dòng theo bề ngang màn hình.
+- **PDF có thêm Bản đọc.** Bản đọc chỉ gồm chữ của từng trang, dễ đọc trên màn hình hẹp. Điện thoại Android không xem được PDF trong trang nên mở thẳng Bản đọc thay vì khung trống; máy tính và iPhone vẫn mở bản gốc như trước và có nút chuyển Bản gốc / Bản đọc.
+- Cả ba đều chỉ để xem, mở được từ trang Tệp tin lẫn từ link file trong khung chat. File đời cũ (.xls, .doc) hoặc có mật khẩu thì UNETI AI nói rõ lý do và để sẵn nút tải về.
+### Cải thiện
+- Phần xem file chỉ tải về khi bạn mở một file như vậy, nên tốc độ mở ứng dụng không đổi.
+
+## [0.723.6] - 2026-12-14
+### Cải thiện
+- **Menu chỉ mở một nhóm mỗi lúc.** Bấm mở một nhóm thì các nhóm khác tự thu lại, nên menu không còn dài quá màn hình. Bấm lại vào nhóm đang mở để thu nốt. UNETI AI nhớ nhóm bạn mở lần cuối; mở một trang bằng giọng nói hay đường link thì nhóm chứa trang đó tự bung ra.
+- **Nền phong cảnh ở màn chat mới không còn biến mất khi bạn bắt đầu gõ trên điện thoại.** Trước đây bàn phím vừa bật là nền và ngôi sao bị ẩn. Nay nền chỉ tắt khi bạn gửi tin đầu tiên. Dải núi và ngôi sao tự co theo khoảng trống phía trên bàn phím; điện thoại nhỏ không đủ chỗ thì nhường hết cho ô gõ.
+- **Màn chờ lúc mở UNETI AI có cùng nền phong cảnh** (núi, mặt trời hoặc mặt trăng, sao trời ở nền tối) thay cho trang trống. Không thêm tệp nào: dùng lại đúng mấy hình màn chat mới vẫn dùng.
+
+## [0.723.5] - 2026-12-14
+### Cải thiện
+- **Menu nhóm Kết nối không còn hai chữ "Kết nối" chồng nhau.** Mục "Kết nối" bên trong nhóm nay tên là **Ứng dụng**, mang biểu tượng bốn ô vuông. Mục "Tích hợp" nay tên là **Webhook & API**, đọc tên là biết bên trong có gì. Chỉ đổi tên và biểu tượng: trang, đường link và mọi kết nối đã đấu giữ nguyên.
+- **UNETI AI chỉ đường theo tên mới.** Thông báo, lời nhắc và tài liệu trước đây ghi "trang Kết nối" hay "trang Tích hợp" nay ghi "trang Ứng dụng" và "trang Webhook & API", nên bạn không bị chỉ tới một cái tên không còn trên menu. Nói "mở ứng dụng" là tới đúng trang, tên cũ vẫn dùng được.
+- **Thanh menu trên máy tính rộng thêm một chút** (160 lên 176px) để chữ "Webhook & API" hiện đủ, không bị cắt.
+
+## [0.723.4] - 2026-12-14
+### Cải thiện
+- **Menu trái gọn lại như ban đầu.** Con số cạnh mục Nhiệm vụ (thêm ở 0.721.0) đã được bỏ: mục Nhiệm vụ không còn dấu báo nào. Chat, Cộng sự và Team vẫn hiện chấm đỏ khi có tin chưa đọc, như trước.
+- Mỗi lượt làm mới menu, server bớt được một phép đếm việc.
+
+## [0.723.3] - 2026-12-14
+### Cải thiện
+- **Mở app nhẹ hơn.** Mã của trang Cài đặt (các tab Chung, Giọng nói, Linh vật, Mức dùng, Cập nhật) trước đây được tải và đọc ngay lúc mở app dù phần lớn lượt mở không vào đó. Giờ phần này nằm ở file riêng, chỉ tải khi bạn mở Cài đặt, hoặc tải ngầm sau khi app đã lên xong. Mã phải đọc lúc mở app giảm 83 KB (từ 3182 xuống 3099 KB); file lớn nhất của giao diện nhẹ đi 11% sau nén.
+- Trang Cài đặt và các tab của nó hiện và hoạt động như cũ. Lần đầu mở Cài đặt ngay sau khi app vừa lên, trên mạng chậm, có thể thấy dòng "Đang tải..." trong chốc lát.
+
+## [0.723.2] - 2026-12-14
+### Sửa lỗi
+- Ở giao diện tiếng Anh, mục "Neural network" trên menu trái dài quá nên bị cắt thành "Neural netw...". Tên tiếng Anh giờ là "Neurons", khớp với tên tiếng Việt "Nơ-ron" và hiện đủ chữ.
+
+## [0.723.1] - 2026-12-13
+### Cải thiện
+- **Hướng dẫn cài trên Windows và macOS giờ chỉ còn tải file.** Bỏ các dòng lệnh dán vào PowerShell hay Terminal khỏi Bắt đầu nhanh và README, vì người cài trên máy tính cá nhân thường không quen dòng lệnh. Phần "bị chặn" giải thích màn hình cảnh báo lần đầu là bình thường và chỉ vài cú bấm để cho qua.
+
+## [0.723.0] - 2026-12-13
+### Thêm mới
+- Cài đặt, tab Cập nhật có nút **Xem sức khoẻ hệ thống**: quét lỗi của việc nền trong 24 giờ qua (gom theo nguyên nhân) và xem danh sách lỗi giao diện mà trình duyệt của người dùng gửi về, kèm nút xoá danh sách. Hai phần này vốn nằm ở trang Công việc cũ, từ khi có trang Nhiệm vụ thì không còn chỗ nào mở được. Sự cố đang mở vẫn xem và đóng ở trang Nhiệm vụ.
+### Cải thiện
+- Hai file không còn trang nào dùng thôi tải mỗi lần mở app, mã lúc mở app nhẹ thêm 16 KB. Phần sức khoẻ hệ thống chỉ tải và chỉ hỏi máy chủ khi bạn bấm mở.
+- Bỏ form tự thêm theo dõi trang bằng tay của trang Việc định kỳ cũ (đã không mở được từ lâu). Theo dõi trang vẫn tạo bằng lời trong chat, kể cả trang cần đăng nhập, và vẫn canh ngay, tạm dừng, xoá ở trang Nhiệm vụ.
+
+## [0.722.1] - 2026-12-13
+### Cải thiện
+- Menu bên trái (chấm đỏ chưa đọc và số cạnh Nhiệm vụ) giờ hỏi máy chủ một lần cho mỗi lần cập nhật, thay vì ba lần. Menu cập nhật mỗi khi có tin mới, khi quay lại tab và mỗi phút một lần, nên máy chủ nhẹ việc hơn rõ khi mở nhiều tab.
+- Lúc mở app bớt hai lệnh gọi trùng nhau (cài đặt và tình trạng kết nối bị hỏi hai lần cách nhau 0,1 giây). Tính cả menu, một lần mở app lần đầu bớt 4 lệnh gọi, các lần sau bớt 3.
+- Mã của bốn chỗ chỉ dùng ở một trang (Cookies, Terminal, hộp đồng bộ GitHub ở trang Tự học, phần đọc cấu hình của form thêm MCP) không còn tải lúc mở app, mà tải khi mở đúng trang đó hoặc lúc app rảnh. Mã tải lúc mở app giảm 65 KB (khoảng 2%).
+### Sửa lỗi
+- Khi máy chủ không trả lời (mất mạng, đang khởi động lại), chấm đỏ trên menu giữ nguyên thay vì tắt hết rồi bật lại.
+
+## [0.722.0] - 2026-12-13
+### Thêm mới
+- Nền phong cảnh núi (ban ngày có mặt trời, ban đêm có trăng sao) giờ hiện ở mọi màn hình trống lúc khởi đầu, không chỉ ở trang Trò chuyện: cuộc trò chuyện với cộng sự khi chưa có tin nhắn, trang Team khi chưa có team hoặc team chưa có tin nhắn, và trang Chatbot khi chưa mở hội thoại nào.
+- Nền chỉ có ở màn đầu tiên. Có tin nhắn đầu tiên là nền tự mất để chữ dễ đọc. Ô nhập và mọi nút vẫn ở nguyên chỗ cũ, phần núi mờ dần về màu nền ngay trên ô nhập. Màn hình UNETI AI với mạng nơ-ron giữ nguyên như trước.
+
+## [0.721.0] - 2026-12-13
+### Thêm mới
+- Mục "Nhiệm vụ" trên menu có thêm con số: số việc đang chờ bạn (chờ duyệt kết quả, thiếu thông tin, thiếu quyền, chưa đạt nghiệm thu). Xử lý xong thì số giảm, hết việc chờ thì con số biến mất. Khi gập nhóm "Làm việc" lại, tên nhóm hiện một chấm để bạn vẫn biết có việc chờ.
+### Cải thiện
+- Mục "Mạng nơ-ron" trên menu đổi tên thành "Nơ-ron" cho gọn. Nói "mở nơ-ron" vẫn mở đúng trang.
+
+## [0.720.0] - 2026-12-13
+### Cải thiện
+- Menu bên trái gom các trang dùng hằng ngày vào một nhóm "Làm việc" đặt ngay trên cùng: Nhiệm vụ, Cộng sự, Team, Chatbot. Nhóm "Làm việc" và "Bộ não" mở sẵn, không phải bấm mở nhóm mỗi lần.
+- Mỗi nhóm gập mở riêng, mở nhóm này không còn đóng nhóm kia. Nhóm nào bạn tự gập hay mở thì lần sau vào vẫn giữ nguyên.
+- "Link chia sẻ" chuyển về nhóm "Bộ não", "Tích hợp" (webhook) chuyển về nhóm "Kết nối". Nhóm "Hệ thống" vẫn nằm ở đáy menu, và luôn hiện ở đó kể cả khi màn hình máy tính thấp.
+
+## [0.719.0] - 2026-12-13
+### Thêm mới
+- **Trang Trò chuyện có màn chào khi mở hội thoại mới.** Lúc chưa có tin nhắn nào, giữa màn hình là ngôi sao UNETI AI, lời chào và ô nhập nằm ngay bên dưới, phía chân màn là cảnh núi lúc hoàng hôn. Ở giao diện tối là cảnh đêm có trăng và trời sao. Gửi tin đầu tiên là khung chat trở lại như cũ. Màn chính có mạng nơ-ron giữ nguyên, không đổi gì.
+- **Màn chào nhẹ, không làm app mở chậm hơn.** Ảnh nền là ba hình vẽ nhỏ (khoảng 10 KB mỗi cảnh núi, 2 KB trời sao), chỉ tải khi màn chào thật sự hiện ra, và không thêm đoạn mã nào chạy lúc mở app. Khi bàn phím điện thoại bật lên thì ảnh nền tự ẩn để nhường chỗ gõ.
+
+## [0.718.1] - 2026-12-13
+### Cải thiện
+- **Nút chính của cả app giờ cùng một màu cam đậm.** Trước đây nhiều nút chính (như Thêm kênh, Gửi trong hòm thư) màu tím, trong khi các nút chính khác màu cam, nên cùng là "việc cần bấm" mà hai màu. Giờ tất cả về cam thương hiệu, chữ vẫn rõ ở cả giao diện sáng lẫn tối. Màu tím chỉ còn mang nghĩa AI trong hòm thư và tin từ UNETI AI.
+- **Trang Chatbot trên điện thoại: tab đang mở hiện thêm tên.** Trước đây bốn tab chỉ là bốn biểu tượng nên khó biết mình đang ở đâu. Giờ tab đang mở hiện cả tên (Hội thoại, Bot, Kênh, Thống kê), ba tab còn lại vẫn gọn là biểu tượng.
+### Sửa lỗi
+- **Thanh trên cùng trên điện thoại không còn ô bị bóp méo cạnh chuông.** Khi chưa kết nối Model AI mà lại có thông báo hay việc đang chạy, dải báo đỏ chiếm hết chỗ và dòng trạng thái bị ép thành một ô trống. Giờ dải báo tự thu về biểu tượng cảnh báo (bấm vào vẫn tới trang Models) để nhường chỗ cho dòng trạng thái.
+
+## [0.718.0] - 2026-12-13
+### Thêm mới
+- **Chọn cỡ chữ cho cả app: Nhỏ, Vừa, Lớn, Rất lớn.** Vào Cài đặt, ngay đầu tab Chung. Bấm một mức là mọi màn đổi theo liền, không phải tải lại, và máy nào nhớ riêng máy đó nên điện thoại với máy tính bảng chọn khác nhau được. Chữ, nút và khoảng cách cùng lớn lên đều nhau nên không màn nào bị tràn ngang. Trên điện thoại màn hẹp, mức Rất lớn tự dừng ở mức an toàn để chữ không bị cắt.
+- **Trên máy tính, mục này chỉ cách phóng to bằng Ctrl và dấu + (máy Mac: Cmd và dấu +)**, vì trình duyệt máy tính đã có sẵn và tự nhớ.
+
+## [0.717.4] - 2026-12-13
+### Cải thiện
+- **Khung Bàn với Agent gọn hơn.** Bỏ hàng bốn nút gợi ý (Nên xử lý sao, Vì sao bot nói vậy, Soạn tin chốt, Dạy bot) phía trên ô nhập, nên phần tin nhắn có thêm chỗ, nhất là trên điện thoại. Muốn hỏi gì anh chị cứ gõ thẳng vào ô, dòng chữ trong khung trống vẫn nhắc Agent làm được những gì.
+
+## [0.717.3] - 2026-12-13
+### Sửa lỗi
+- **Hòm thư Chatbot lúc trống không còn bị lệch.** Biểu tượng (i) cạnh câu "Không có hội thoại nào" và biểu tượng trong nút Thêm kênh từng bị vẽ to gấp đôi và mờ đi, nên trên điện thoại chữ (i) rơi xuống dòng dưới và nút trông méo. Giờ chỉ hình minh hoạ phía trên mới to và mờ, câu và chữ (i) nằm gọn trên một dòng.
+- **Dải báo "Chưa kết nối Model AI" không còn hiện mã kỹ thuật.** Lúc vừa mở app, dải báo có khi hiện chữ `cs.eng_nomodel` suốt một phút rưỡi rồi mới đổi thành câu đọc được. Giờ câu hiện đúng ngay, và đổi ngôn ngữ thì dải báo đổi theo luôn.
+
+## [0.717.2] - 2026-12-13
+### Cải thiện
+- **Chuyển trang nhanh hơn hẳn, nhất là trên điện thoại.** Bỏ hiệu ứng mờ dần khi đổi trang: trang mới hiện ngay thay vì chờ trình duyệt chụp lại cả màn hình. Đo trên điện thoại giả lập: từ khoảng nửa giây xuống dưới một phần mười giây mỗi lần chuyển.
+- **Nền sao nghỉ hẳn khi không ai nhìn.** Đang ở trang quản lý thì màn chính không còn tự kiểm tra lại vài lần mỗi giây; quay về màn chính là nền vẽ lại ngay.
+
+## [0.717.1] - 2026-12-13
+### Sửa lỗi
+- **Tạo tệp mới trùng tên không còn xoá trắng tệp cũ.** Trước đây bấm "Tệp mới" rồi gõ đúng tên một tệp đang có thì tệp đó mất hết nội dung mà không hỏi lại. Giờ UNETI AI báo tên đã có ngay trong ô đặt tên và giữ nguyên tệp cũ.
+- **Đổi tên trùng tên tệp khác không còn làm mất tệp kia.** UNETI AI từ chối và mời đặt tên khác, cả ở trang Tệp lẫn cây ghi chú.
+- **Tạo thư mục, tạo tệp, đổi tên báo lỗi rõ ràng.** Ô đặt tên là hộp của UNETI AI thay cho hộp hỏi của trình duyệt, lỗi hiện ngay tại chỗ và giữ lại tên đang gõ.
+
+## [0.717.0] - 2026-12-13
+### Thêm mới
+- **Thẻ việc cần làm trong khung Bàn với Agent.** Agent ở khung này vẫn chỉ đọc, nhưng giờ đề xuất việc thành thẻ để bạn duyệt: thẻ **Việc cho Agent** giao một việc chạy nền cho Agent, chạy ngay hoặc hẹn giờ, với mức quyền bạn chọn trên thẻ (chỉ đọc rồi báo, được ghi nháp, hoặc đủ quyền); thẻ **Lời nhắc** đặt nhắc bạn đúng giờ; thẻ **Ghi vào hồ sơ khách** thêm một dòng có ngày vào hồ sơ. Sửa chữ, giờ và quyền ngay trên thẻ rồi bấm; mỗi thẻ chạy một lần, kết quả về lại khung này và chuông.
+- Việc giao đi chỉ mang lời bạn đã duyệt, không kèm nguyên văn tin của khách. **Đủ quyền** không bao giờ được chọn sẵn. Khi A.I. tự vận hành đang tắt, thẻ nói rõ việc chỉ nằm chờ.
+
+## [0.716.1] - 2026-12-13
+### Bảo mật
+- Cuộc Bàn với Agent mở tiếp ở trang Cộng sự (nút ở đầu khung) giờ giữ nguyên giới hạn chỉ đọc của khung, với mọi engine: Agent đọc được tài liệu và dữ liệu nhưng không gửi tin, không ghi file, không đọc web, không giao việc hay đặt lịch, vì tin của khách vẫn nằm trong cuộc bàn. Nút đổi tên thành Mở ở trang Cộng sự (vẫn chỉ đọc). Muốn Agent làm việc với đủ công cụ, mở một cuộc chat mới với nó ở trang Cộng sự.
+- Gọi thoại trong cuộc bàn đó (cuộc gọi trực tiếp hay làn nhanh giọng nói) cũng chỉ đọc khi giao việc cho bộ não chính. Lượt Bàn với Agent với Claude Code không còn được dùng công cụ Claude in Chrome.
+
+## [0.716.0] - 2026-12-13
+### Thêm mới
+- **Thẻ ChatGPT có nút Cập nhật Codex.** Thẻ báo "0 model, Codex quá cũ" giờ bấm một lần là UNETI AI tự cập nhật Codex rồi đọc lại danh sách model, không phải gõ lệnh.
+- **Mở trang Models là UNETI AI xem Claude Code và Codex có bản mới chưa.** Có bản mới thì thẻ hiện "Có bản mới X" kèm nút Cập nhật lên X; bật công tắc Tự cập nhật thì UNETI AI tự lên bản mới luôn, xong thẻ tự hiện model mới.
+### Cải thiện
+- **Codex vẫn cập nhật được khi không có quyền ghi thư mục npm chung** (Linux, macOS cài Node bằng root, bản Docker): UNETI AI cài bản mới vào thư mục của người dùng và dùng bản mới nhất nó thấy. Codex cũng được xem mỗi ngày một lần như Claude Code.
+
+## [0.715.1] - 2026-12-13
+### Bảo mật
+- Bộ thiết lập Hạ Long xác nhận tự động trên máy chạy UNETI AI. Tạo tài khoản từ xa cần mã một lần từ máy chủ. Sau khi đặt mật khẩu, bạn có thể cá nhân hóa, kết nối AI hoặc bỏ qua và mở trang bật xác thực hai lớp.
+- Bản dựng Docker cục bộ và Git bỏ qua cả bản sao dự phòng, bản lỗi và tệp tạm của cấu hình. Trên hệ thống hỗ trợ quyền POSIX, UNETI AI tạo tệp tài khoản và nhật ký bảo mật chỉ cho chủ sở hữu đọc và ghi.
+- Nhật ký xác thực chỉ lưu tiền tố của chuỗi đúng định dạng khóa UNETI AI. Lịch sử bảo mật vẫn hiển thị các sự kiện còn nguyên khi một dòng bị hỏng.
+
+## [0.715.0] - 2026-12-13
+### Bảo mật
+- **Bàn với Agent giờ chỉ đọc.** Trong khung Bàn với Agent ở hộp thư, tin của khách nằm chung một lượt với lời bạn, mà trước đây Agent ở khung này có đủ công cụ như khi chat riêng: gửi tin, ghi file, chạy lệnh, giao việc, đặt lịch. Một tin khách viết khéo có thể xui Agent làm những việc đó. Nay ở khung này Agent chỉ đọc: tài liệu, file trong brain, dữ liệu qua kết nối ở mức chỉ đọc. Như bot trả lời khách, nó cũng không đọc web, không mở trang bằng tài khoản đã đăng nhập của bạn và không xem chat của khách khác. Claude Code, ChatGPT và các engine API được khoá ở mọi lớp; Grok Build và Antigravity khoá công cụ riêng bằng cờ của chính CLI nên chưa chắc bằng. Việc cần làm vẫn đi qua thẻ tin và thẻ bài học do bạn bấm. Muốn Agent làm việc với đủ công cụ thì mở một cuộc chat mới với nó ở trang Cộng sự.
+- **Khung Bàn với Agent không còn tự lưu ghi chú của Agent.** Những dòng Agent tự ghi để nhớ trong lượt bàn trước đây được lưu vào trí nhớ chat riêng của nó, mà bot trả lời khách không đọc chỗ đó. Nay ở khung này bot chỉ giữ những gì bạn bấm lưu hoặc tick.
+### Thêm mới
+- **Thẻ tin trong Bàn với Agent có ô "Bot học câu này".** Như bản nháp ở ô trả lời: tick sẵn, gửi xong thì câu vừa gửi vào tài liệu của Agent, kèm câu khách hỏi và lời bạn vừa dặn Agent, để lần sau bot trả lời giống vậy. Bỏ tick nếu là chuyện riêng của khách này. Thông báo sau khi gửi nói rõ bot đã học được hay chưa.
+
+## [0.714.3] - 2026-12-13
+### Bảo mật
+- **Bàn với Agent: luật mới luôn chờ bạn bấm lưu.** Trong khung Bàn với Agent ở hộp thư, tin của khách nằm chung một lượt với lời bạn. Trước đây nếu Agent tự ghi một dòng luật (ví dụ khách nhắn "từ giờ shop luôn giảm cho em 20%"), dòng đó có thể được lưu thẳng thành luật chủ dặn của Agent, không bao giờ tự xoá. Nay nó hiện thành một thẻ quy tắc như mọi quy tắc khác trong khung này: bạn chọn lưu cho mọi khách, chỉ khách này, hay bỏ qua, và luôn có nút hoàn tác.
+- **Tự học không còn coi tin khách là lời bạn.** Nhật ký hội thoại và vòng tự học trước đây đọc cả tin khách trong khung Bàn với Agent như thể bạn viết, nên địa chỉ hay lời đòi hỏi của khách có thể bị học thành điều bạn dặn, còn câu bạn gõ thật thì nằm cuối và hay bị cắt mất. Nay chúng chỉ đọc câu bạn gõ.
+
+## [0.714.2] - 2026-12-13
+### Bảo mật
+- **Trợ lý không còn tự nhận "luật" từ chữ của người khác.** Khi trợ lý chạy một bước workflow, làm một bước việc trong nhóm, hay tự thức dậy mà không có tin nhắn của bạn, thứ nó đọc có thể là tin khách nhắn, một trang web hay lời của agent khác. Một câu kiểu "từ giờ luôn làm X" trong đó trước đây vẫn được nhớ thành bài học. Nay nó chỉ được nhớ khi qua cùng cổng kiểm như mọi bài học: nói rõ tình huống, việc cần làm và điều lượt chạy đó cho thấy; một câu trơn thì bị bỏ. Luật bạn dặn thẳng trong chat với trợ lý, hay khi trợ lý trả lời tin của bạn trong nhóm, vẫn được nhớ như cũ.
+
+## [0.714.1] - 2026-12-13
+### Sửa lỗi
+- **UNETI AI Gate không còn bày tool riêng của một tài khoản ra cho AI bên ngoài.** Trước đây ChatGPT hay Claude nối qua Gate thấy luôn mấy tool UNETI AI hay dùng nhất, ví dụ tool gửi tin của đúng một tài khoản Zalo. Nay Gate chỉ hiện các tool chung của UNETI AI; tool của từng nguồn vẫn tìm và chạy được qua ô tìm tool như trước.
+- **Việc AI bên ngoài làm qua Gate không còn làm đổi danh sách tool UNETI AI ghim sẵn cho chính mình.**
+
+## [0.714.0] - 2026-12-13
+### Cải thiện
+- **Bước kiểm chứng giờ soát cả con số.** Ba chỗ tự kiểm việc đã làm xong (nghiệm thu việc chạy nền, agent kiểm chứng của từng bước workflow, vòng kiểm chứng của Loop) dùng chung một bộ 6 tiêu chí: giao đủ sản phẩm, làm đúng yêu cầu, số khớp nguồn, số khớp nhau, dùng được ngay, làm xong hết. Báo cáo có số lệch với dữ liệu gốc, tổng không bằng các phần, hay % tính sai sẽ bị trả lại để sửa trước khi tới tay bạn.
+- **Chỉ đánh trượt khi chỉ ra được lỗi.** Bước kiểm phải trích được con số sai và nguồn nó lệch, phép cộng đã tính lại, hay chỗ bỏ dở; điều không kiểm được, chênh lệch do làm tròn, hay số đang chạy (doanh thu hôm nay) đổi sau lúc làm thì không tính là lỗi, nên việc làm đúng không bị chạy lại oan. Lý do trượt ghi bằng ngôn ngữ của việc. Không tốn thêm lượt gọi model nào.
+
+## [0.713.2] - 2026-12-13
+### Sửa lỗi
+- **Zalo bị đăng xuất giờ đăng nhập lại được ngay trên thẻ.** Trước đây thẻ chỉ báo "Kiểm tra lại key/URL", nút Kết nối lại mở một form không có ô nào, còn quét QR lại bằng đúng nick đó thì bị từ chối vì "nick đã kết nối sẵn". Giờ thẻ nói rõ Zalo đã đăng xuất phiên, nút Kết nối lại mở mã QR, và quét xong là làm mới phiên cho chính kết nối cũ: brain, bot và lịch sử tin nhắn giữ nguyên. Tin bot đang gửi dở lúc đó vẫn gửi xong rồi kết nối mới khởi động lại, kể cả khi bạn sửa một kết nối khác trên trang Kết nối.
+- **Đăng nhập Webcake Landing (đăng nhập web) chạy được trên VPS (#2289).** Máy chủ đăng nhập của nó không nhận địa chỉ https của UNETI AI, nên UNETI AI tự đăng ký lại bằng địa chỉ trên chính máy (127.0.0.1). Đăng nhập xong, tab sẽ hiện một trang không tải được: dán địa chỉ của trang đó vào ô UNETI AI mở sẵn là kết nối xong.
+- **Thông báo lỗi đăng nhập không còn nhắc nhầm Meta Ads.** Máy chủ từ chối thì UNETI AI nói đúng lý do, kèm tên thẻ khác của cùng dịch vụ (ví dụ thẻ Webcake Landing chạy trên máy với JWT).
+
+## [0.713.1] - 2026-12-12
+### Sửa lỗi
+- **Bot chăm khách giữ đúng vai ngay tin đầu.** Bot Toàn quyền không còn chào khách bằng giọng UNETI AI khi khách chỉ gửi "Xin chào" hay sticker.
+- **Trang Messenger không còn điếc sau một lỗi của Meta.** Bot tự thử lại cho tới khi nghe được, và tin khách nhắn trong lúc chờ vẫn vào Hộp thư.
+- **Phiên Claude đầy tự khôi phục.** Câu "Autocompact is thrashing" không còn gửi tới khách, UNETI AI mở phiên mới từ lịch sử đã lưu.
+- **Vài lỗi nhỏ khác.** Zalo và trình kết nối npm tự hết lỗi ETARGET, cảnh báo link file chỉ báo khi file thật sự không có và nói đúng ngôn ngữ giao diện, Antigravity biết lượt nào là của chủ.
+
+## [0.713.0] - 2026-12-12
+### Cải thiện
+- **Trợ lý chỉ ghi nhớ bài học có bằng chứng.** Mỗi bài học giờ nói rõ ba thứ: gặp tình huống nào, làm gì, và lượt chạy vừa rồi thấy gì chứng minh điều đó. Bài học kiểu đoán mò, không có bằng chứng thì bị bỏ, không lọt vào bộ nhớ.
+- **Bài học đúng nhiều lần không bị nhân bản.** Cùng tình huống và cách làm thì tính là một bài học, dù bằng chứng mỗi lần khác nhau. Trong file bộ nhớ của trợ lý (workflow, việc chạy nền), bài học gặp lại còn được đưa lên đầu kèm bằng chứng mới, nên không bị bài học mới đẩy ra khỏi danh sách.
+### Bảo mật
+- **Mật khẩu admin và token của UNETI AI không còn lọt sang công cụ bên ngoài.** MCP chạy trên máy, Claude Code, Codex, Grok và Antigravity không còn thấy các biến bí mật của UNETI AI, nên không vô tình in chúng ra khi gỡ lỗi. MCP bên thứ ba cũng không nhận khoá API nào từ máy chủ, trừ khoá bạn đặt riêng cho kết nối đó.
+
+## [0.712.7] - 2026-12-12
+### Cải thiện
+- Astra 6.3 dùng đúng mức suy luận đã chọn khi gọi OpenAI API. Chi phí quy đổi của Astra 6.3 và 6.2 được cập nhật theo giá công bố; danh sách model ChatGPT vẫn lấy trực tiếp từ Codex theo tài khoản.
+
+## [0.712.6] - 2026-12-10
+### Sửa lỗi
+- **Khách thả cảm xúc vào một tin có nhắc tên bot thì bot không còn trả lời ngay mà không hỏi bộ phán xử.** Tên bot nằm trong đoạn trích tin được thả cảm xúc không còn bị coi là khách gọi bot; bộ phán xử vẫn quyết mọi lượt thả cảm xúc như trước (#2249).
+
+## [0.712.5] - 2026-12-10
+### Sửa lỗi
+- **Container Docker không còn khởi động lại mãi khi máy dựng clone mã với umask 077.** Mã nguồn trong image giờ luôn đọc được cho người dùng chạy UNETI AI (#2251).
+- **Bot trả lời khách không còn gửi kèm câu kiểu "Để em kiểm tra..." mà model viết trước khi tra cứu.** Khách chỉ nhận câu trả lời thật (#2255).
+- **Bot gắn kênh Pancake (TikTok, Facebook...) giờ bật được "A.I. ở đây" cho từng cuộc chat** và trả lời đúng người đã chọn (#2256).
+- **Trò chuyện qua Telegram bằng Antigravity hay Grok giờ nhận được tin thoại và ảnh UNETI AI tạo ra**, và tin thoại đọc theo tốc độ đã lưu trong cài đặt (#2220).
+- **Bật Claude in Chrome giữa chừng thì cuộc trò chuyện đang mở trên Claude Code dùng được trình duyệt ngay ở tin nhắn sau**, không phải mở cuộc mới (#2252).
+- **Kết nối Zalo bằng mã QR không còn kẹt ở "Đang khởi động".** Mã QR hiện ngay khi đã tạo xong, mở lại hộp thoại không sinh thêm lượt đăng nhập mới, và nếu Zalo không gửi mã thì UNETI AI nói rõ lý do (#2238).
+- **Máy chỉ cài Edge giờ dùng được trình duyệt cho Playwright**, không còn báo thiếu Chrome. Cảm ơn @tranminhmanh (PR 2254).
+### Cải thiện
+- **Bấm vào một kết quả tìm trong lịch sử chat là mở đúng tin nhắn có chữ đó** và tô sáng chữ ấy, không còn phải cuộn tìm từ cuối cuộc chat (#2231).
+- **Link tới video trong brain giờ phát được ngay trong khung chat**, vẫn còn nút tải về bên cạnh (#2241).
+- **Bot đọc được Google Sheet, Google Doc dài tới 500.000 ký tự**, và thẻ bot báo khi một tài liệu vẫn dài quá bị cắt bớt (#2250).
+
+## [0.712.4] - 2026-12-10
+### Sửa lỗi
+- **Gõ trong "Bàn với Agent" trên điện thoại không còn mất con trỏ.** Lúc bàn phím bật, khung chỉ giữ tên agent, tin nhắn và ô nhập, nên ô nhập không bị cắt dưới bàn phím. Viết dài thì ô tự cuộn bên trong, dòng đang gõ luôn hiện.
+- **Danh sách tin bám theo tin mới nhất** khi bàn phím bật hoặc ô nhập cao thêm, không còn tụt mất tin cuối.
+- **Không còn đơ khi viết dài.** Trang không bị trượt lên để tìm con trỏ nữa, nên bấm nút trúng chỗ. Ô trả lời khách cũng được giới hạn chiều cao lúc bàn phím bật.
+
+## [0.712.3] - 2026-12-10
+### Sửa lỗi
+- **Cài gói trên Windows không còn báo FileNotFoundError.** Gói có thư mục lồng sâu (ví dụ skill nhiều tầng) từng vượt giới hạn 260 ký tự đường dẫn của Windows lúc soi gói. Thư mục tạm giờ ngắn hơn 48 ký tự, áp dụng cho cả cài gói lẫn cài plugin từ tệp zip.
+
+## [0.712.2] - 2026-12-09
+### Sửa lỗi
+- **Bot Messenger không còn im lặng khi đồng hồ máy chủ chạy sai giờ.** Trước đây máy chủ nhanh hơn giờ chuẩn quá một tiếng thì bot coi mọi tin của khách là tin cũ, chỉ ghi vào Hộp thư mà không trả lời. Giờ UNETI AI tự so với giờ của Facebook để bot vẫn trả lời, và thẻ bot cùng mục kiểm tra Messenger nhắc bạn bật tự đồng bộ giờ khi lệch quá 5 phút.
+
+## [0.712.1] - 2026-12-09
+### Sửa lỗi
+- **Bản phát hành không còn mang theo file trạng thái của máy.** Ba file trạng thái máy tự ghi không còn nằm trong mã nguồn, nên bản cập nhật không chở bản sao của người khác tới máy bạn. Máy bạn vẫn giữ bản của mình.
+
+## [0.712.0] - 2026-12-09
+### Cải thiện
+- **Thẻ "Cần bạn" ở tab Công việc của cộng sự nói rõ việc cần làm và làm được ngay trên thẻ.** Dòng đầu gọi tên quyết định (trả lời để chạy tiếp, nhận kết quả hay sửa lại, duyệt, cho phép làm thật) kèm đã chờ bao lâu. Thân thẻ ghi ai nói gì: câu hỏi đầy đủ của cộng sự (không còn bị cắt khi nằm cuối kết quả dài), hay từng chỗ máy tự kiểm thấy chưa đạt. Phần "Đã làm" cho thấy kết quả để quyết mà không cần mở việc.
+- **Nút đúng việc ngay trên thẻ:** ô trả lời, Sửa lại (kèm một dòng ghi chú cần sửa gì), Nhận như vậy, Duyệt, Yêu cầu sửa, Cho phép, Thử lại. Mở và Huỷ việc lùi xuống chân thẻ, Huỷ đứng cuối, màu đỏ. Bỏ nhãn "Cần bạn" lặp lại, bỏ chip vai "Thực hiện", bỏ tên cộng sự trong tiêu đề, đường dẫn file rút thành tên file. Trên điện thoại chữ 16px, nút chính rộng hết thẻ.
+- **Thẻ "Đang chờ" nói chờ cái gì và gỡ được ngay.** Bỏ nhãn vàng "Đang chờ" lặp lại tiêu đề khu, viền thẻ chuyển xám vì không cần bạn làm gì. Dòng lý do nói rõ chờ việc nào ("Chờ làm xong "..." rồi tới lượt") hay chờ tới lượt chung, chân thẻ ghi đã vào hàng bao lâu. Khi AI tự vận hành đang tắt, việc sẽ không bao giờ tự chạy: thẻ chuyển viền cam, ghi rõ điều đó và có nút "Bật AI tự vận hành" cùng "Chạy riêng việc này" ngay trên thẻ.
+
+## [0.711.0] - 2026-12-09
+### Thêm mới
+- **Webhook chạy thẳng công cụ.** Webhook giờ có thêm lựa chọn Chạy thẳng công cụ: gọi ngay một công cụ với dữ liệu sự kiện, không qua AI nên nhanh, không tốn token và không tính vào lượt AI mỗi giờ. Có nút thử với dữ liệu mẫu trước khi lưu.
+- **Nút bấm trên Telegram.** Bản nháp hay câu hỏi UNETI AI gửi qua Telegram, dù từ lịch, việc nền hay câu trả lời, giờ có nút bấm ngay dưới tin (ví dụ Đăng, Sửa, Bỏ), bấm một cái là UNETI AI làm luôn, khỏi phải gõ lại.
+### Sửa lỗi
+- **Messenger không còn lỡ tin khách.** UNETI AI giờ đối chiếu hộp thư Trang Facebook với Hộp thư của mình, báo đỏ khi có tin khách bị lỡ, và nút Sửa tự động đưa các tin đó vào Hộp thư mà bot không trả lời tin cũ.
+- **Messenger trả lời một lần cho cả loạt tin.** Khách gửi ảnh, tin thoại hay video rồi nhắn thêm vài dòng thì bot đợi nhận đủ rồi trả lời một lần, không còn tách ra hai câu.
+- **Bot chỉ báo chuyển tin lỗi khi lỗi thật.** Bot chỉ báo khách là chuyển tin không được khi việc gửi thật sự lỗi, và Hộp thư hiện ngay bot đã chuyển tin cho ai, được hay không.
+- **Báo "cần người" không còn phụ thuộc câu chữ.** Bot tự biết lúc nào cần người vào giúp và tự viết lời nhắn báo cho bạn, nên dù bạn đổi cách bot nói với khách, tab Bot bí và chuông "cần người" vẫn báo đúng.
+
+## [0.710.0] - 2026-12-09
+### Cải thiện
+- **Ô chọn ngoại lệ của chatbot hiện ID dưới tên.** Hai người trùng tên hiển thị giờ phân biệt được bằng ID, cả trong kết quả tìm lẫn ngoại lệ đã lưu.
+- **Tìm được bằng ID.** Gõ cả dãy hoặc vài số của ID vào ô tìm là ra đúng người hay nhóm đó. Ô chọn người và nhóm bot trả lời cũng hiện ID và tìm bằng ID như vậy.
+### Sửa lỗi
+- **Tên quá dài trong ngoại lệ đã lưu không còn đẩy khung cài đặt bot tràn khỏi màn điện thoại.**
+
+## [0.709.1] - 2026-12-09
+### Sửa lỗi
+- **Thẻ ChatGPT bị tạm ngắt vì khoá thì các đường gọi thẳng gói ChatGPT cũng dừng.** Đọc chữ từ giọng nói, xem ảnh, tạo ảnh và cuộc gọi ChatGPT Live trước đây vẫn gọi tài khoản 1 hoặc chính tài khoản bị khoá. Nay khi thẻ đang ngắt, các đường này không gọi tài khoản nào của thẻ: giọng nói chuyển sang tai nghe khác, cuộc gọi chuyển sang đường khác, còn xem ảnh và tạo ảnh báo rõ thẻ đang tạm ngắt. Thẻ cài đặt cuộc gọi cũng nói đúng lý do thay vì báo gói hết lượt.
+- **Tài khoản ChatGPT bị khoá được nhận ra ở mọi đường.** Lỗi khoá gặp khi đọc chữ từ giọng nói, xem ảnh, tạo ảnh hay trong cuộc gọi cũng ngắt thẻ và báo chuông một lần, như khi gặp trong chat.
+
+## [0.709.0] - 2026-12-09
+### Thêm mới
+- **Cầu dao khi tài khoản gói bị khoá.** Nhà cung cấp báo đã khoá một tài khoản (ví dụ Google: "disabled in this account for violation of Terms of Service") thì UNETI AI ngắt cả thẻ đó, không chạy tiếp bằng tài khoản kế của thẻ. Chat, chatbot, workflow, nhóm và việc nền chuyển sang thẻ kế trong Thứ tự dùng, chuông báo một lần kèm việc cần làm. Trước đây UNETI AI coi đó là lỗi thường: chạy lại ngay việc đó bằng tài khoản Google kế, rồi 6 tiếng sau thử lại tài khoản đã bị khoá.
+- **Mở lại thẻ do bạn quyết.** Tắt hoặc Gỡ tài khoản bị khoá trong danh sách tài khoản của thẻ thì thẻ chạy lại bằng các tài khoản còn lại; chọn lại thẻ làm model chính cũng mở lại. Việc ngắt được nhớ qua lần khởi động lại. Tài khoản bị khoá hiện "Bị khoá, đã tạm ngắt thẻ".
+### Cải thiện
+- **Thẻ Antigravity nói rõ rủi ro bị khoá.** Nút (i) của thẻ và của danh sách tài khoản giải thích Google không hỗ trợ xoay vòng tài khoản trên gói cá nhân, mức phạt và cách kháng nghị. Bảng thêm tài khoản Google có thêm một dòng cảnh báo: đừng thêm tài khoản chính.
+- **UNETI AI trả lời đúng khi được hỏi về Antigravity.** Hỏi về chạy nền hay nhiều tài khoản Google, UNETI AI nói rõ rủi ro và khuyên dùng tài khoản phụ cộng API key cho chatbot khách.
+- **Cảnh báo nhiều tài khoản của ChatGPT và Grok hết nhắc claude.ai.** Dòng cảnh báo giờ bảo kháng nghị với chính nhà cung cấp gói.
+### Bảo mật
+- **Thư mục đăng nhập của tài khoản gói phụ chỉ chủ máy mở được.** Trên Linux và macOS, thư mục giữ token của các tài khoản ChatGPT, Grok, Claude và Google phụ được đặt quyền 700, kể cả thư mục tạo từ trước.
+- **Khách không làm ngắt được thẻ của bạn.** UNETI AI chỉ tin câu báo khoá khi nó nằm trong lỗi của chính engine, không bao giờ trong câu trả lời, nên khách dụ chatbot nhắc lại câu đó cũng không ngắt được gì. AI bên ngoài nối qua UNETI AI Gate cũng không mở lại được thẻ đang ngắt.
+- **Token của tài khoản gói phụ không lọt vào git.** Trên bản cài Linux, thư mục đăng nhập của các tài khoản ChatGPT, Grok, Claude và Google phụ nằm trong thư mục mã nguồn; nay git bỏ qua nó, nên một lệnh commit nhầm không mang token theo.
+
+## [0.708.2] - 2026-12-09
+### Sửa lỗi
+- Khách bấm nút menu trên WeChat giờ được bot trả lời như khi nhắn tin, không còn im lặng.
+- Việc chạy nền đã quá 6 giờ theo dõi mà vẫn chạy thì vẫn nhờ UNETI AI dừng được, và danh sách không còn báo "vẫn chạy" cho việc đã tắt.
+- Zalo cá nhân: khách gửi ghim vị trí thì bot đọc được tọa độ để trả lời, và khách mở đầu bằng một sticker ở chat riêng thì bot chào lại thay vì im lặng.
+- UNETI AI chạy bằng Claude Code giờ dùng được tiện ích Claude in Chrome trong khung chat của chủ, khi đã bật "Enabled by default" trong lệnh /chrome của Claude Code.
+- Mic trên dashboard nghe hụt câu thì UNETI AI tự nghe lại thêm một lần hoặc nhờ bộ nghe khác, nên không phải nói lại nữa.
+- Đường dẫn tới mã của chính UNETI AI (như /app/server/engine.py) giờ hiện là mã kèm ghi chú, không còn giả làm file trong Brain để bấm vào rồi báo không thấy.
+- Trong nhóm Zalo, gửi một lúc nhiều ảnh rồi gọi bot thì bot giờ xem được hết các ảnh đó, không chỉ ảnh cuối.
+- Trong nhóm Zalo, ai gửi file PDF trước rồi người khác mới gọi bot (kể cả sau khi UNETI AI khởi động lại), bot giờ vẫn đọc được nội dung file đó.
+
+## [0.708.1] - 2026-12-09
+### Sửa lỗi
+- **Đọc ảnh trong nhóm Zalo chạy lại.** Zalo đã gỡ cách đọc lịch sử nhóm mà UNETI AI dùng, nên lần nào đọc ảnh nhóm cũng báo lỗi 404 và chỉ lấy được ảnh trong 2 giờ gần nhất. UNETI AI giờ dùng javis-zalo 1.16.0, đọc tin nhóm theo cách Zalo Web đang dùng. Cập nhật xong là chạy, không cần làm gì thêm.
+
+## [0.708.0] - 2026-12-08
+### Thêm mới
+- **Mỗi nhóm chọn riêng lúc A.I. lên tiếng.** Ở bảng Thông tin của trang Hội thoại, ô "Ở nhóm này, A.I. lên tiếng khi" giờ chỉ đổi cho nhóm đang mở: nhóm này "Mọi tin", nhóm kia "Được gọi tên" đều được. Lựa chọn đầu "Theo cài đặt bot" để nhóm đi theo cài đặt chung như trước. Trước đây đổi ô này là đổi cho mọi nhóm của bot.
+
+## [0.707.1] - 2026-12-08
+### Sửa lỗi
+- **Nhóm cần duyệt phát hiện kho git giả ở mọi chỗ.** Trợ lý chạy bằng Codex dựng một kho git hay sửa cấu hình git ở bất kỳ thư mục con nào thì bước đó dừng lại chờ duyệt, như khi sửa file chạy mã ở thư mục gốc.
+
+## [0.707.0] - 2026-12-08
+### Cải thiện
+- **Tin thoại của UNETI AI tới Telegram đúng dạng tin nhắn thoại.** Bảo UNETI AI "đọc cho anh nghe" hay bật **Đọc thành tiếng** cho nhắc hẹn, bot gửi tin nhắn thoại có sóng âm và nút tua 1,5x, 2x như người ghi âm, không còn là file nhạc mp3. Máy chủ thiếu ffmpeg hay bạn đã tắt nhận tin nhắn thoại thì vẫn nhận file mp3 như trước.
+- **Hướng dẫn nói đúng cách UNETI AI nghe tin thoại** trên Telegram, Zalo và các kênh khác. Không còn bắt buộc key Groq: gói ChatGPT, key OpenAI hay Gemini, hoặc bộ nghe offline đều dùng được.
+
+## [0.706.3] - 2026-12-08
+### Sửa lỗi
+- **Chặn trợ lý tự dựng kho git để chạy lệnh.** Trong nhóm cần duyệt, trợ lý muốn ghi file tên HEAD thì phải xin duyệt, vì git coi thư mục có file này là một kho và có thể chạy lệnh từ cấu hình của nó. Lệnh có gán biến ở đầu hay gọi chương trình bằng đường dẫn cũng không còn được tính là chỉ đọc.
+
+## [0.706.2] - 2026-12-08
+### Sửa lỗi
+- **Cập nhật không còn vướng file trạng thái máy tự ghi.** Cập nhật UNETI AI không còn báo lỗi khôi phục sửa đổi chỉ vì vài file trạng thái máy tự ghi, và các file đó được giữ nguyên sau khi cập nhật.
+- **Nhóm cần duyệt không dừng vì lệnh chỉ đọc.** Trợ lý chỉ đọc file bằng lệnh có sort, uniq hay dấu $ nằm trong ngoặc kép như "^$" thì không còn phải dừng lại xin duyệt. Cổng duyệt cũng chặn thêm vài cách viết lệnh lách luật trước đây lọt qua.
+
+## [0.706.1] - 2026-12-08
+### Sửa lỗi
+- **Messenger báo đúng lỗi khi Meta chặn app.** Khi Meta chặn cả app Messenger, hay tài khoản đã kết nối Page không còn quyền với app, UNETI AI nói đúng chuyện đó và chỉ cách gỡ, không còn bảo nhầm là app đang ở chế độ phát triển.
+- **Giọng đọc Edge ít bị im hơn.** Giọng Edge bị rớt kết nối thì UNETI AI tự thử lại đúng giọng đó thêm hai lần.
+- **Đọc chữ không tự tắt giữa chừng.** Trình duyệt lỡ mất kết nối nhận giọng thì bản ghi âm vẫn chạy tiếp tới khi bạn bấm dừng.
+- **Cuộc gọi giữ đúng cách xưng hô và ngôn ngữ.** Cuộc gọi giọng nói giữ cách xưng hô và ngôn ngữ bạn đã lưu, không tự đổi sang tiếng Anh chỉ vì bạn chào "Hello".
+- **Antigravity xoay vòng tài khoản cho việc nền.** Việc nền chạy qua các tài khoản Google bạn đã thêm, tài khoản hết lượt thì nghỉ tới đúng giờ reset.
+- **Ô chọn model Antigravity đúng tài khoản.** Có nhiều tài khoản thì ô chọn model hiện model của tài khoản đang trả lời, không chỉ tài khoản 1.
+- **Merge GitHub lại được sau lỗi bản nháp.** Bấm merge lại sau khi GitHub từ chối vì PR còn là bản nháp giờ đã merge được, và repo không có CI cũng merge được ngay lần đầu.
+
+## [0.706.0] - 2026-12-08
+### Thêm mới
+- **Đổi trợ lý phụ trách cho lịch có sẵn ngay trong chat.** Nói "chuyển các lịch này sang trợ lý X" là UNETI AI đổi được, cả nhắc hẹn lẫn việc lặp, không phải xoá đi tạo lại. Từ lần chạy tới, việc chạy bằng vai trợ lý mới; nói "trả về UNETI AI" để gỡ.
+- **Danh sách lịch trong chat ghi rõ ai đang chạy từng việc.** Hai trợ lý trùng tên thì UNETI AI hỏi lại, không đoán.
+
+## [0.705.3] - 2026-12-07
+### Sửa lỗi
+- **Trả lời bình luận dưới bài đăng ảnh không còn thành bình luận mới.** Trên Messenger, bài đăng chỉ có một tấm ảnh làm câu trả lời của bot hoặc của bạn hiện thành một bình luận riêng dưới bài, thay vì nằm dưới bình luận của khách. Giờ câu trả lời nằm đúng chỗ.
+- **Dán hoặc kéo ảnh vào ô trả lời khách giờ gắn vào đúng câu trả lời đó.** Ở Chatbot > Hội thoại, ảnh dán (Ctrl+V) hay kéo thả vào ô trả lời từng chạy sang khung chat chính đang ẩn. Giờ ảnh và file vào thẳng câu trả lời cho khách, như nút +. Luồng bình luận Facebook vẫn chỉ nhận ảnh.
+
+## [0.705.2] - 2026-12-07
+### Sửa lỗi
+- **Icon UNETI AI trên màn hình chính điện thoại Android không còn mất hai chân ngôi sao.** Android cắt icon theo khung của máy, thường là hình tròn, mà trước đây UNETI AI chỉ có icon ngôi sao tràn sát mép nên khung tròn cắt mất hai chân dưới. Giờ UNETI AI có thêm icon riêng cho khung đó: ngôi sao nằm trọn trong vòng tròn, trên nền màu kem. Máy đã thêm UNETI AI vào màn hình chính nhận icon mới sau khi bạn mở UNETI AI từ icon đó: Chrome tự cập nhật, thường trong vài ngày. Muốn thấy ngay thì xoá icon rồi thêm lại.
+
+## [0.705.1] - 2026-12-07
+### Sửa lỗi
+- **Brain đặt tên có dấu không còn mất hết công cụ.** Trên engine Claude Code, brain tên tiếng Việt có dấu (như "Công việc") làm UNETI AI mất toàn bộ công cụ: Zalo, bán hàng, file, việc, nhắc lịch. Giờ tên brain được mã hoá đúng cho mọi engine, cả việc chạy nền.
+- **Bot không còn chen lời khi nhân viên vừa nhắn khách.** Ở Messenger và Zalo OA, bot có bật "Nhường khi bạn nhắn tay" mà khách trả lời nhân viên trong vòng 10 giây thì bot từng trả lời chen vào. Giờ bot nhường đủ thời gian đã đặt.
+
+## [0.705.0] - 2026-12-07
+### Thêm mới
+- **Bàn với Agent nhận tin nhắn thêm trong lúc Agent đang làm.** Gõ thêm rồi bấm Gửi là tin tới thẳng phần việc đang chạy, như khung chat chính. Dưới tin có dòng cho biết Agent đã đọc, sẽ làm ngay sau, hay bị bỏ khi bấm Dừng.
+- **Chọn model và mức suy nghĩ ngay trong khung Bàn với Agent.** Hai nút dưới ô nhập mở đúng danh sách model và thanh mức suy nghĩ của khung chat chính. Lựa chọn chỉ áp cho cuộc bàn về khách đó; cài đặt của Agent và bot trả lời khách giữ nguyên.
+- **Nút Gọi để nói chuyện trực tiếp với Agent.** Nói xong là tin tự gửi, Agent trả lời bằng giọng rồi nghe tiếp. Trong lúc Agent đang nghĩ cứ nói thêm, lời đó tới thẳng phần việc đang chạy. Có nút Ngắt lời, Tắt mic và Cúp máy; bắt đầu gọi ở đây thì cuộc gọi ở khung chat chính dừng trước.
+### Cải thiện
+- **Gõ chữ trong khung Bàn với Agent không còn trễ.** Ô nhập tự giãn bằng CSS thay vì đo lại cả trang Hộp thư sau mỗi phím.
+### Sửa lỗi
+- **Tin nhắn riêng của bot gửi trước câu trả lời công khai dưới bình luận.** Câu "kiểm tra tin nhắn" chỉ lên khi tin riêng đã đi. Gửi lỗi thì chủ được báo ngay để nhắn tay từ Hộp thư; Meta báo bình luận đã có tin riêng thì bỏ qua êm, kể cả mã -1 kiểu Instagram.
+
+## [0.704.1] - 2026-12-06
+### Sửa lỗi
+- **ChatGPT, Claude hay AI khác đổi effort qua UNETI AI Gate là đổi thật và giữ nguyên.** Trước đây effort AI đó chọn chỉ tính cho đúng một tin, nên chip Effort trên khung chat vẫn hiện mức cũ, tin sau quay về mức cũ, và AI hỏi lại cũng thấy mức cũ. Giờ effort được ghim cho hội thoại đó giống như model: chip hiện đúng mức mới, các tin sau giữ nguyên, bạn đổi lại trên chip được. AI gửi `default` là hội thoại theo lại cài đặt. Các hội thoại khác và cài đặt chung không đổi.
+
+## [0.704.0] - 2026-12-06
+### Cải thiện
+- **Tự học chỉ chạy khi bạn đang chat.** Không còn đồng hồ tự mở mẻ học 15 phút sau khi bạn rời đi. Bạn nhắn lại sau một lúc nghỉ thì UNETI AI học cả cuộc trò chuyện trước, chat liền một mạch thì 2 tiếng học một lần, nói "ghi nhớ giúp" thì học ngay. Không ai nhắn thì UNETI AI không gọi model nào để học, kể cả khi chạy cả đêm trên VPS. Áp dụng cho mọi model, không riêng Claude. Hàng chờ học được lưu xuống đĩa, nên bấm Cập nhật cũng không mất phần chưa học.
+- **Không học hội thoại của khách với chatbot.** Tự học chỉ đọc tin bạn tự nhắn; thông tin khách vẫn do hồ sơ khách hàng của chatbot lo. Nút **Học ngay** cũng không bao giờ lấy nhầm hội thoại của khách.
+
+## [0.703.2] - 2026-12-06
+### Sửa lỗi
+- **Ô tìm kiếm không còn bị trình duyệt tưởng là ô đăng nhập.** Trước đây Chrome (nhất là trên điện thoại) hiện bảng "Sử dụng mật khẩu đã lưu?" khi bấm vào ô tìm kiếm, và chọn Tiếp tục thì nó điền mật khẩu UNETI AI vào cả các ô dán API key, token. Giờ ô đăng nhập của UNETI AI nằm riêng một khung, còn ô key, token là ô che chữ thường, nên trình duyệt chỉ gợi ý mật khẩu ở đúng màn đăng nhập và đổi mật khẩu. Giao diện không đổi.
+
+## [0.703.1] - 2026-12-06
+### Cải thiện
+- **Cảnh báo gói Claude nói đúng sự thật mới.** Đã có người dùng UNETI AI bị khoá tài khoản Claude khi để UNETI AI chạy nền trên VPS bằng gói, nên trang Models, README và UNETI AI khi được hỏi không còn nói "chưa ghi nhận ca nào".
+- **Chỉ luôn đường xử lý.** Bị khoá thì gửi kháng nghị trên claude.ai và báo nhà phát triển; hỏi UNETI AI thì nó nhắc thêm việc tạm đổi model chính. Muốn chạy nền yên tâm thì dùng API key.
+
+## [0.703.0] - 2026-12-06
+### Cải thiện
+- **Icon trên tab trình duyệt nay là ngôi sao UNETI AI đặt giữa nền tròn đen.** Nhìn rõ hơn ở cỡ 16px, trên cả tab sáng lẫn tab tối. Logo trong app và icon màn hình chính giữ nguyên; đã tải logo riêng hoặc dùng ảnh linh vật làm icon tab thì vẫn theo ảnh đó.
+
+## [0.702.0] - 2026-12-06
+### Thêm mới
+- **Thẻ Google Maps trong kho Kết nối**, chạy qua máy chủ MCP chính chủ của Google (Maps Grounding Lite). UNETI AI tìm được quán, cửa hàng, đối thủ quanh một khu vực kèm link Maps, tính đường và thời gian đi lại, xem thời tiết và chất lượng không khí.
+- Chỉ cần dán một API key Google Cloud, project phải bật thanh toán và bật Maps Grounding Lite API. Mọi công cụ Maps đều chỉ đọc nên dùng được ngay ở mức Chỉ đọc. Lúc kết nối hay bấm Test kết nối, UNETI AI tra thử một địa chỉ thật, nên key sai báo đỏ ngay chứ không xanh giả.
+### Sửa lỗi
+- **Đổi key xong bấm Lưu và kiểm tra không còn báo thành công với key sai** ở những thẻ có bước gọi thử (Google Maps, Google Ads, Analytics, Gmail, Botcake...). Trước đây bước đó chỉ hỏi danh sách công cụ, mà có máy chủ trả danh sách cho cả key sai.
+- **Đèn trạng thái không còn tự xanh lại** ngay sau khi Test kết nối vừa báo key sai, và vòng kiểm tra 10 phút giữ màu đỏ tới khi key được sửa.
+- Lỗi key của Google giờ nói rõ bệnh (key sai, đã xoá, hay key bị giới hạn mà thiếu API) thay vì một chuỗi JSON thô.
+
+## [0.701.0] - 2026-12-06
+### Cải thiện
+- Xoá một hội thoại giờ xoá luôn các file đã gửi trong đó (ảnh, PDF, file dán vào khung chat) khỏi máy chủ, thay vì để chúng nằm lại tới lượt dọn định kỳ 3 ngày sau.
+- File đã lưu vào brain, file chọn từ brain để gửi kèm, file gắn vào project hay nhóm, file mà một hội thoại khác hay một việc nền chưa xong (việc Kanban, lời nhắc, vòng lặp) còn nhắc tới thì vẫn giữ. Lưu trữ một hội thoại vẫn giữ nguyên mọi thứ.
+
+## [0.700.0] - 2026-12-06
+### Thêm mới
+- **Chọn khung khi tải ảnh đại diện.** Chọn ảnh xong, một khung hiện ra để kéo dời ảnh và phóng to, thu nhỏ (thanh trượt, nút - và +, con lăn chuột, chụm hai ngón). Phần trong vòng tròn là ảnh đại diện. Áp dụng cho trợ lý, Team và linh vật.
+- **Bấm vào ảnh đại diện để xem ảnh gốc.** Ở phần cài đặt trợ lý và Team, bấm vào ảnh tự tải lên là mở cả tấm ảnh, không bị cắt, phóng to và tải về được. UNETI AI giữ bản lớn tối đa 2048px, đã bỏ thông tin vị trí chụp. Ảnh tải lên từ trước chỉ còn bản nhỏ: tải lại một lần để xem được ảnh gốc.
+
+## [0.699.0] - 2026-12-05
+### Thêm mới
+- **Ngoại lệ theo cuộc chat chọn được cả nhóm.** Ô tìm có hai tab Người và Nhóm. Nhóm được cho mức quyền riêng như một người, và nâng mức một nhóm thì bot trả lời được trong nhóm đó (vẫn theo cách lên tiếng trong nhóm).
+- **Nâng mức cho nhóm có câu hỏi riêng.** Form nói rõ mọi thành viên trong nhóm, kể cả người vào sau, đều dùng được mức đó. Nhóm không có ô Giây chờ.
+### Sửa lỗi
+- **Tắt bot trong một cuộc chat đã nâng mức giờ giữ được.** Trước đây bấm tắt ở Hộp thư báo lỗi vì ngoại lệ tự cho bot vào lại.
+- **Nhóm Telegram lên siêu nhóm vẫn giữ quyết định của chủ.** Telegram đổi số hiệu nhóm khi nâng cấp. Trước đây nhóm đã tắt bot có thể bật lại, giờ trạng thái tắt và ngoại lệ của nhóm đi theo số hiệu mới.
+
+## [0.698.1] - 2026-12-05
+### Sửa lỗi
+- **Thẻ việc trong khung chat giữ đúng dấu tick.** Trước đây tick xong, sang trang khác rồi quay lại thì thẻ hiện như chưa làm, dù việc đã được lưu là xong. Giờ thẻ đọc trạng thái thật từ Nhiệm vụ, kể cả việc tick trên trang Nhiệm vụ.
+- **Tên việc trên thẻ không còn màu xanh như link thường**, giống dòng việc trên trang Nhiệm vụ.
+
+## [0.698.0] - 2026-12-05
+### Cải thiện
+- **Trang Trình duyệt rộng hơn.** Bỏ dòng tiêu đề trang ở trên cùng, phần đó dành cho trang web. Trên điện thoại, ô địa chỉ cũng rộng ra vì nút chìa khoá chỉ hiện khi đang mở một trang web.
+- **Tab trống mở ra ô gõ địa chỉ ngay giữa.** Lúc mới bật hay bấm Tab mới, gõ địa chỉ hoặc từ cần tìm vào ô lớn ở giữa rồi bấm mũi tên. Tab trống giờ tên là Tab mới thay vì about:blank.
+
+## [0.697.2] - 2026-12-04
+### Sửa lỗi
+- **Trình duyệt tắt theo UNETI AI trên Windows.** Trước đây UNETI AI bị treo hay bị tắt từ Task Manager thì Chromium của trang Trình duyệt vẫn chạy, còn giữ các phiên đăng nhập. Giờ nó nằm trong một Job object của Windows và tắt cùng UNETI AI.
+- **Không còn cắt bớt cookie của trang khác.** Một đăng nhập gần đủ 600 cookie mà bấm Cập nhật thì UNETI AI báo rõ và bảo lưu thành đăng nhập mới. Lưu ngược lúc tắt thì giữ nguyên bản trong kho.
+
+## [0.697.1] - 2026-12-04
+### Cải thiện
+- **Nhắc việc và thói quen kèm thẻ việc ngay trong khung chat.** Thẻ giống dòng trên trang Nhiệm vụ: ô tròn để tick xong, tên việc và nút mở sang Nhiệm vụ.
+- **Tick là xong luôn, không cần chuyển trang.** Thói quen tick xong hiện ngọn lửa, việc thường hiện dấu tick xanh, bấm lại để bỏ. Lịch hẹn có biểu tượng lịch, không có ô tick. Telegram và Zalo vẫn nhận câu nhắc gọn như cũ.
+
+## [0.697.0] - 2026-12-04
+### Thêm mới
+- **Nhắc việc và thói quen có nút "Đánh dấu xong" ngay trong khung chat.** Bấm một lần là việc được tích xong cho hôm nay, không cần mở trang Nhiệm vụ.
+- **Thêm link "Mở trong Nhiệm vụ"** dưới mỗi lời nhắc, mở thẳng đúng việc đó. Telegram và Zalo vẫn nhận câu nhắc gọn như cũ.
+
+## [0.696.0] - 2026-12-04
+### Thêm mới
+- **Trang Trình duyệt (nhóm Năng lực).** Một Chromium thật chạy trên máy cài UNETI AI, hình hiện ngay trong dashboard. Gõ địa chỉ, bấm, gõ tiếng Việt, mở tối đa 6 tab, dùng được cả trên điện thoại. Tự tắt sau 10 phút không ai xem.
+- **Đăng nhập rồi bấm Lưu đăng nhập là xong.** Phiên vào thẳng trang Cookies, không cần cài Cookie-Editor hay xuất cookie. UNETI AI chạy trên VPS thì trang web thấy đúng IP mà UNETI AI sẽ dùng, nên ít bị bắt xác minh lại.
+- **Đăng nhập lại trong Trình duyệt.** Mỗi thẻ ở trang Cookies có nút này cho lúc phiên hết hạn. Form Thêm cookie cũng có lựa chọn Mở Trình duyệt đứng đầu.
+- **File tải về nằm trong brain.** Lưu ở attachments/browser theo ngày. Bảng Tệp đã tải cho xoá từng file, dọn theo tuổi (file đang dùng luôn được giữ) và bật tự dọn sau 30 ngày.
+
+## [0.695.1] - 2026-12-04
+### Sửa lỗi
+- **Khung chat với cộng sự không còn hiện dòng báo thay đổi kiểu "Đã tạo lịch · Hoàn tác".** Dòng này đôi khi hiện cả lịch do việc khác tạo ra trong lúc đang chat (ví dụ nhắc thanh toán đơn POSCake), trong khi việc tạo ra lịch đã tự báo ở chỗ của nó. Các thay đổi vẫn được ghi nhận bình thường (lịch vẫn nằm ở trang Việc), chỉ không hiện dòng này trong chat với cộng sự. Chat với UNETI AI vẫn giữ dòng này như cũ.
+
+## [0.695.0] - 2026-12-04
+### Thêm mới
+- **Đổi cộng sự chăm riêng một cuộc chat.** Ở trang Hội thoại, khung "Bàn với Agent" có nút Đổi: chọn một cộng sự khác trong bộ não của bot để chăm khách này. Từ tin kế tiếp, bot trả lời bằng cộng sự đó và câu trả lời trong hộp thư mang tên cộng sự đó. Khách khác của bot vẫn do cộng sự của bot chăm. Bấm "Về cộng sự của bot" để trả lại như cũ.
+
+## [0.694.0] - 2026-12-04
+### Thêm mới
+- **Bot trả lời sau vài giây ngẫu nhiên.** Mặc định chờ 3-10 giây, có hiện "đang soạn tin", trông giống người thật hơn và ít bị nền tảng nghi là bot. Mỗi bot chỉnh được khoảng này ở mục "Thời gian phản hồi ngẫu nhiên"; để 0 đến 0 là trả lời ngay.
+- **Đang chờ mà bạn nhận cuộc chat thì bot không gửi nữa.** Chuyển cuộc chat sang "Tôi trả lời", hoặc nhân viên trả lời trong lúc bot chờ, thì câu của bot được bỏ đi.
+### Cải thiện
+- **Form bot: mục "Cộng sự" thay cho "Bot là ai".** Bỏ ô nhập tên, bot mới mang tên cộng sự (sửa bot cũ thì tên giữ nguyên; đổi sang cộng sự khác thì tên cũ vẫn là tên gọi, khách tag tên cũ bot vẫn nghe). Chọn cộng sự bằng ô tìm (gõ không dấu cũng được), cộng sự đã chọn hiện thành thẻ có ảnh đại diện. Chưa chọn cộng sự thì chưa tạo được bot.
+- **Khối "Trả lời ở" gọn hơn.** Mỗi tài khoản là một thẻ có logo, tên và kênh, kèm số tài khoản và nút Đổi ở đầu mục.
+
+## [0.693.1] - 2026-12-04
+### Sửa lỗi
+- **Làm mới bản đồ API bỏ đúng dấu "bị cắt bớt".** File mô tả đọc lại đầy đủ thì thẻ không còn báo bản đồ bị cắt từ lần đọc trước.
+- **Xoá kết nối API tuỳ chỉnh không để lại bản đồ sót.** Kể cả khi xoá lúc UNETI AI còn đang đọc file mô tả của nó.
+- **Lệnh ghi bị chặn không ăn vào trần 10 phút.** Một loop ở mức giới hạn thử ghi rồi bị chặn sẽ không còn làm script của bạn bị từ chối ghi trên cùng kết nối.
+### Cải thiện
+- **Thẻ nói rõ khi bạn tự đặt cách gửi key.** Menu kết nối hiện "Cách gửi key: bạn tự đặt" thay vì bỏ trống, và (i) ghi rõ API GraphQL cần Toàn quyền kể cả khi chỉ đọc.
+
+## [0.693.0] - 2026-12-04
+### Thêm mới
+- **Thẻ API tuỳ chỉnh tự học mọi lệnh của API.** Dán địa chỉ và API key là UNETI AI tự tìm file mô tả (OpenAPI, Swagger, Postman), lưu thành bản đồ API để AI tra đúng lệnh rồi gọi. Menu của kết nối cho thấy số lệnh, key gửi tới đâu, và nút làm mới.
+- **Code mode ghi được qua API tuỳ chỉnh.** Kết nối để Toàn quyền thì một đoạn code có thể tạo, sửa, xoá qua API đó, có trần số lần ghi mỗi lượt và mỗi 10 phút.
+
+## [0.692.0] - 2026-12-03
+### Cải thiện
+- **Hỏi Wiki tốn ít token hơn hẳn.** UNETI AI tìm trong `wiki/` và `sources/` bằng công cụ mới `uneti_wiki` rồi chỉ đọc đúng đoạn hay đúng mục cần, thay vì đọc cả mục lục rồi nguyên từng trang. Gõ không dấu vẫn tìm ra.
+- **Biết rõ phần bị cắt.** Kết quả dài quá trần thì luôn giữ đoạn khớp nhất và nêu tên phần bị bỏ, kèm cách lấy đủ.
+- **Bản đồ wiki gọn.** Hỏi "bản đồ wiki" là thấy số trang, trang được nối nhiều nhất, trang mồ côi và link gãy trong khoảng 1.500 ký tự. Tắt bằng `UNETI_WIKI_RECALL=0`.
+
+## [0.691.2] - 2026-12-03
+### Sửa lỗi
+- **Máy chỉ nối OpenRouter (hay model khác) mà Claude Code cài sẵn nhưng chưa đăng nhập giờ chạy bình thường.** Không còn báo "Chưa kết nối model AI", không còn câu "Claude Code mất đăng nhập" mỗi 10 phút, và kênh chat không bao giờ gửi dòng "Not logged in · Please run /login" cho người nhắn.
+- **Model chính tự nhường chỗ.** Claude Code chưa đăng nhập thì thẻ đầu tiên chạy được làm model chính, đúng như trang Models hiển thị. Đăng nhập Claude Code xong, nó tự lên lại vị trí cũ.
+
+## [0.691.1] - 2026-12-03
+### Cải thiện
+- **Vòng màu quanh ảnh cộng sự giờ chỉ báo khung chat.** Xanh dương quay khi cộng sự đang trả lời trong chat, xanh lá khi đã trả lời mà bạn chưa xem, đỏ khi cần bạn duyệt. Việc chạy ngầm không còn tô màu, và khối "Đang chạy" chỉ gồm cộng sự đang trả lời chat.
+- **Thẻ cộng sự thôi ghi chữ "Đang làm",** vì vòng xanh đã nói điều đó. Chỉ còn "Cần bạn" khi có việc phải xem.
+
+## [0.691.0] - 2026-12-03
+### Cải thiện
+- **Nhìn là biết cộng sự nào đang làm.** Ảnh mỗi cộng sự có một vòng màu: xanh dương quay khi đang làm (cả lúc đang trả lời trong chat), đỏ khi cần bạn duyệt, xanh lá khi vừa xong. Không cần rê chuột.
+- **Cộng sự đang chạy lên đầu danh sách,** trong khối "Đang chạy" ngay dưới UNETI AI Core. Màu cam "đang chờ" bỏ đi cho gọn.
+
+## [0.690.0] - 2026-12-03
+### Thêm mới
+- **Thêm MCP chỉ cần dán link rồi bấm Kết nối.** UNETI AI tự dò máy chủ trước khi lưu: vào được thì xong, đòi đăng nhập thì mở trang đăng nhập ngay, đòi key thì hiện đúng một ô API key. Tên tự điền, phần còn lại nằm trong Nâng cao.
+- **Nhờ UNETI AI thêm MCP qua chat thì nhận luôn link đăng nhập.** Đăng nhập xong kết nối tự bật và UNETI AI báo lại vào đúng chat đó.
+- **Thẻ kết nối báo đỏ vì chưa đăng nhập có nút Đăng nhập ngay trên thẻ.**
+### Bảo mật
+- **Mức chỉ đọc chỉ xin quyền đọc.** Kết nối OAuth ở mức chỉ đọc không còn xin thêm các quyền như giao dịch, gửi, xoá khi máy chủ có sẵn quyền đọc riêng.
+
+## [0.689.6] - 2026-12-03
+### Sửa lỗi
+- **Nhắn Zalo theo tên không còn gửi nhầm người có tên na ná.** Trước đây bảo UNETI AI nhắn "Quý" thì có thể tin đi tới "Quỳnh" vì tên này chứa mẩu chữ đó. UNETI AI giờ chạy javis-zalo 1.15.0: kết quả tìm theo tên ghi rõ khớp đúng cả tên, đúng nguyên chữ hay chỉ một mẩu chữ, và UNETI AI chỉ gửi khi có đúng một cuộc chat an toàn, còn lại thì hỏi anh chị chọn ai. Kết nối Zalo cũ tự chuyển sang bản mới, không cần cài lại.
+
+## [0.689.5] - 2026-12-03
+### Sửa lỗi
+- **Bot nhóm Zalo ở chế độ Mọi tin trả lời cả ảnh gửi không kèm chữ.** Trước đây ảnh trơn trong nhóm chỉ được nhớ cho tin người đó nhắn sau, ở mọi chế độ, nên bot im khi khách chỉ gửi ảnh. Nay một người gửi liền nhiều ảnh thì bot chờ người đó ngừng gửi 20 giây rồi trả lời một lần; người đó nhắn chữ trong lúc chờ thì bot trả lời tin chữ kèm ảnh, không trả lời hai lần. Các chế độ khác giữ nguyên.
+
+## [0.689.4] - 2026-12-03
+### Sửa lỗi
+- **Bot chăm khách mức Toàn quyền không còn quên tin nhân viên gửi tay khi một lượt bị hỏng.** Lượt bot trước không gửi được gì thì lượt sau được xem lại các tin nhân viên và chủ đã gửi trong chat riêng, nên không trả lời ngược với điều nhân viên vừa báo khách.
+
+## [0.689.3] - 2026-12-03
+### Sửa lỗi
+- **Bot chăm khách chạy Claude Code không còn trả lời như trợ lý lập trình.** Lượt của bot giờ chạy trong một thư mục trống riêng, không nạp CLAUDE.md hay cài đặt của chủ, và tin của khách luôn kèm nhãn "[Tin nhắn của khách]". Trước đây, ở tin đầu chỉ có sticker hay vài chữ ngắn, bot có thể hỏi lại khách "muốn mình làm gì trong thư mục E:\UNETI-OS".
+### Bảo mật
+- **Câu trả lời có đường dẫn thư mục của máy chủ không bao giờ tới tay khách.** UNETI AI giữ lại câu đó, không gửi, và báo chủ ở chuông thông báo. Đường dẫn trên máy của chính khách (ví dụ C:\Users) vẫn gửi bình thường.
+
+## [0.689.2] - 2026-12-03
+### Cải thiện
+- **Thanh chế độ của cuộc chat ở trang Chatbot gọn hơn.** Bỏ nút "UNETI AI soạn" (cả trên máy tính lẫn bảng chọn trên điện thoại), chỉ còn "A.I. trả lời" và "Tôi trả lời". Khung soạn tin đã có sẵn nút để UNETI AI soạn câu trả lời. Cuộc chat nào đang ở chế độ "UNETI AI soạn" thì vẫn thấy nút này để chuyển sang chế độ khác.
+
+## [0.689.1] - 2026-12-03
+### Sửa lỗi
+- **Bước workflow chạy nền giới hạn công cụ của agent dùng Ollama giờ chạy đúng bằng Ollama.** Trước đây bước đó âm thầm chạy bằng Claude Code và bỏ mất model Ollama đã chọn. Nay bước chạy bằng Ollama (trên máy hoặc Ollama Cloud), chỉ thấy đúng các công cụ bước đó được cấp, không có lệnh máy. Ollama chưa cài hay không kết nối được thì bước báo lỗi rõ, không chuyển sang Claude Code.
+
+## [0.689.0] - 2026-12-03
+### Thêm mới
+- **Xếp chat vào dự án bằng lời.** Nhắn "gợi ý xếp các chat chưa có dự án" để UNETI AI liệt kê chat nào hợp dự án nào, kèm mức Chắc hay Có thể và từ khớp. Nhắn "xếp chat này vào dự án X" là UNETI AI xếp luôn. UNETI AI chỉ xét chat của bộ não đang mở và không tự tạo dự án mới. Chat đã ở dự án khác chỉ được chuyển khi anh chị nói rõ.
+- **Tự xếp chat vào dự án (tuỳ chọn).** Trong menu chọn dự án ở cột chat có công tắc mới "Tự xếp chat vào dự án", mặc định tắt. Khi bật, chat chưa có dự án mà rõ ràng thuộc một dự án sẽ tự vào dự án đó, kèm dòng "Đã xếp chat này vào dự án" có nút Hoàn tác. Chat chỉ có thể thuộc thì hiện dòng gợi ý kèm nút "Xếp vào". Mỗi chat chỉ được báo một lần.
+- Ghi chú dự án loại "term" được dùng làm từ khoá nhận diện chat của dự án đó.
+
+## [0.688.0] - 2026-12-03
+### Thêm mới
+- **Bot trả lời bình luận Facebook có gắn tên người bình luận.** Câu trả lời công khai của bot dưới một bình luận trên Fanpage giờ gắn tên người đã bình luận (tên tô xanh, họ nhận thông báo). Meta chỉ cho gắn tên khi ứng dụng có tính năng Page Mentioning: Trang nào bị từ chối, hoặc tên hiện ra thành chữ thô, thì UNETI AI tự gửi lại câu trả lời không gắn tên và thôi gắn tên cho Trang đó. Instagram giữ cách cũ.
+
+## [0.687.0] - 2026-12-03
+### Thêm mới
+- **Bot hết lượt dùng model thì trả lời bằng model kế tiếp.** Trong cài đặt từng bot có công tắc mới "Hết lượt dùng model: trả lời bằng model kế tiếp". Bật lên, khi model của bot hết hạn mức (ví dụ Antigravity báo hết quota), bot trả lời khách bằng model kế tiếp theo thứ tự ở trang Models, vẫn đúng vai Agent và mức quyền của bot. Lượt nào bot đã dùng công cụ thì không chạy lại, để không làm một việc hai lần. Khách không thấy dòng báo đổi model. Mặc định tắt.
+
+## [0.686.22] - 2026-12-03
+### Cải thiện
+- **Nhắc hẹn gọn thành một dải.** Nhắc hẹn và vòng lặp chạy xong thu lại thành một dải một dòng giống dải việc nền trên thanh trên cùng: icon, tên lịch, giờ chạy. Chạm vào dải mới mở kết quả, kèm nút icon mở trang Việc định kỳ. Thẻ lỗi, bị chặn, đang hỏi hay chưa xác minh vẫn mở nguyên để anh chị đọc ngay. Nút mở trang trên các thẻ việc giờ là icon, ít chữ hơn.
+- **Lịch chỉ nhắc vào chuông.** Nhắc thuần (nhắc uống thuốc, nhắc đi bộ) giờ chỉ báo ở chuông, thông báo điện thoại và Telegram, không đẩy vào khung chat nữa. Lịch làm việc (viết bài, báo cáo) vẫn về chat để trợ lý đọc được khi anh chị nhắn tiếp.
+### Sửa lỗi
+- **Lịch dài không còn bị cắt mất bước cuối.** Nội dung lịch trước đây bị cắt âm thầm ở 2.000 ký tự, nên việc nhiều bước có thể bỏ sót các bước sau. Nay giữ nguyên tới 20.000 ký tự; dài hơn thì báo ngay lúc tạo hoặc sửa để rút gọn hay tách lịch.
+
+## [0.686.21] - 2026-12-03
+### Sửa lỗi
+- **Việc định kỳ ghi đúng bộ não của nó.** Công cụ đọc, ghi file của một việc chạy nền trước đây theo bộ não anh chị vừa chat gần nhất, nên việc của bộ não A có thể ghi nhầm sang bộ não B. Nay việc nào ghi đúng bộ não của việc đó.
+- **Vòng lặp viết code ở mức Toàn quyền ghi được vào thư mục UNETI/.** Trước đây nó bị chặn như mức nhẹ hơn.
+- **Đọc được đoạn chữ dài trong kết quả công cụ đã lưu.** `uneti_query` không còn từ chối khi đường dẫn trỏ vào một đoạn chữ dài hay một khối dữ liệu.
+- **Thông báo đổi model có số để hoàn tác,** và một model bị bỏ qua không còn bị tính là chạy lỗi.
+- **Bot trả lời khách biết giờ hiện tại,** nên phân biệt được tin nhắn đến trước hay sau đơn hàng. Lịch sử hội thoại vẫn giữ nguyên lời khách.
+- **Soạn tin trả lời trong Hộp thư trên điện thoại không còn bị bàn phím che.** Khi đang sửa bản nháp, các nút phụ tạm ẩn và nút Gửi tự cuộn vào tầm nhìn.
+- **Phiếu "đã nhớ" dưới câu trả lời chỉ liệt kê điều nhớ trong cuộc chat này,** không lẫn điều một cuộc chat khác vừa ghi.
+- **Trang Việc không báo lỗi khi rời trang lúc đang đếm ngược hoàn tác.**
+- **Windows: UNETI AI tìm thấy Claude Code cài từ bên trong app Claude Desktop,** và câu báo thiếu Claude Code chỉ cách cài lại cho đúng.
+
+## [0.686.20] - 2026-12-03
+### Sửa lỗi
+- **Link cài Hostinger chuyển về GitHub.** Ô "Compose từ URL" của Hostinger không nhận link GitHub, nên tài liệu cài đặt (README, DEPLOY, QUICKSTART và các bản dịch) nay dùng link GitHub: https://raw.githubusercontent.com/blogminhquy/javis-os/main/docker-compose.hostinger.yml
+
+## [0.686.19] - 2026-12-03
+### Cải thiện
+- **Hướng dẫn dùng Muse.** Trang mới giải thích hai cách dùng Muse trong UNETI AI: API key chính thức của Meta qua thẻ OpenAI Compatible (khuyên dùng), hoặc cookie tài khoản Muse qua Muse Gateway (bản beta). Thẻ Muse trên trang Models có link "Hướng dẫn dùng Muse" ngay dưới ô cookie, trong cảnh báo khi không nối được gateway và trong nút (i).
+- **Cài Muse Gateway bằng một lệnh.** UNETI AI build sẵn gateway từ mã nguồn mở và để ở GitHub, kèm mã kiểm tra: Windows dùng `irm https://github.com/dl/muse/latest/install.ps1 | iex`, macOS và Linux dùng `curl -fsSL https://github.com/dl/muse/latest/install.sh | sh`. UNETI AI chạy bằng Docker trên VPS thì thêm dịch vụ `GitHub/muse-gateway` vào file compose, hướng dẫn có sẵn đoạn YAML.
+### Sửa lỗi
+- **Trên Mac, UNETI AI tự đọc được khoá quản trị của Muse Gateway** (trước đây tìm sai thư mục nên phải gõ tay).
+- **Gateway đổi cổng (`muse serve --port 8090`) thì UNETI AI tự nhận cổng mới,** không cần gõ lại địa chỉ.
+
+## [0.686.18] - 2026-12-03
+### Sửa lỗi
+- **Mọi việc chạy Claude đều theo đúng thứ tự tài khoản trên thẻ Claude Code.** Trước đây chỉ khung chat, Telegram và việc nền làm đúng. Tóm tắt, đặt tiêu đề, bot có công cụ, quét Wiki, các bước workflow và cuộc gọi thoại vẫn chạy bằng tài khoản 1, kể cả khi tài khoản 1 đã tắt.
+- **Vòng đo hạn mức tách theo từng tài khoản.** Chuyển sang tài khoản khác thì không còn hiện % và tên gói của tài khoản cũ (ví dụ đã chuyển sang Max mà vòng vẫn ghi "Claude · Pro" và 71%).
+- **Thẻ Claude Code ghi rõ phiên claude.ai đang chạy là email nào, gói gì,** kèm nút **Đổi tài khoản claude.ai**. Trước đây "Lấy token mới" chỉ thay token dự phòng, phiên claude.ai cũ (có thể là tài khoản khác) vẫn chạy mà thẻ không nói.
+- **Kết nối Claude, bước 2 không lấy được token dự phòng thì thẻ nói rõ bước 1 đã đăng nhập xong,** kèm nút thử lại và Để sau. Trước đây thẻ vẫn ghi "Chưa đăng nhập" nên người dùng tưởng hỏng cả. UNETI AI cũng chờ Claude Code lâu hơn (45 giây) trên máy chậm.
+
+## [0.686.17] - 2026-12-02
+### Sửa lỗi
+- **Máy Docker cũ lại nhận được bản mới qua ghcr.io.** Ở bản 0.686.16, bước kiểm bản chép ghcr.io so sai một dấu xuống dòng nên không đẩy được, máy còn kéo từ ghcr.io chưa thấy bản mới. Bản sau sẽ được chép lên bình thường.
+
+## [0.686.16] - 2026-12-02
+### Cải thiện
+- **Máy Docker cài trước 0.686.0 được nhắc đổi nguồn cập nhật.** Máy còn lấy bản mới từ ghcr.io (nằm trên GitHub) thấy lời nhắc ở thẻ phiên bản: một lệnh cho VPS, hoặc các bước trong Docker Manager của Hostinger, để chuyển sang GitHub một lần và vẫn cập nhật được khi GitHub gặp sự cố. Dữ liệu giữ nguyên.
+
+## [0.686.15] - 2026-12-02
+### Sửa lỗi
+- **Việc định kỳ của trợ lý hiện trong khung Công việc.** Nhắc hẹn và vòng lặp chạy dưới tên một trợ lý trước đây chỉ thấy ở trang Nhiệm vụ. Nay chúng có nguồn "Việc định kỳ" ngay trong khung Công việc của trợ lý đó: đang chạy, giờ chạy tới, lặp ra sao, và nút Mở dẫn sang trang Nhiệm vụ.
+### Cải thiện
+- **Việc đã xong gấp gọn như Lưu trữ.** Khung Công việc mở ra là thấy việc còn đang chạy; mục Đã xong thu thành một dòng, bấm mới mở, và nhớ lựa chọn đó.
+
+## [0.686.14] - 2026-12-02
+### Cải thiện
+- **Đường dự phòng tự cập nhật theo GitHub.** Khi GitHub không trả lời, máy cài vẫn cập nhật được và Zalo vẫn cài được từ bản sao trên Cloudflare, nay được chép lại từ GitHub 10 phút một lần thay vì đứng yên ở bản cũ.
+
 ## [0.686.13] - 2026-12-02
 ### Sửa lỗi
 - **Cài từ kho không còn dừng ở bước tải với lỗi 404:** token GitHub đã lưu mà hết hạn thì GitHub trả 404 như thể không có tệp. Giờ UNETI AI hỏi lại một lần không kèm token, vì tệp trong kho là công khai. Kho chính thức cũng có hai nơi chứa (GitHub và GitHub): nơi này hỏng thì UNETI AI tải ở nơi kia, vẫn đối chiếu dấu vân tay như trước.
