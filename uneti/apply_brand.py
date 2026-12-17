@@ -525,6 +525,12 @@ AFTER_RENAME = (
      '"author": {"name": _this_copy_name(_chuoi((m.get("author") or {}).get("name"), 64))},'),
     ("server/packs_store.py", '"category_label": _map_nn(m.get("category_label"), 40),',
      '"category_label": _this_copy_name(_map_nn(m.get("category_label"), 40)),'),
+    # Our voice samples live in overlay/ too. Git skips every other .mp3, so a sync would drop them without this line.
+    (".gitignore", "!dashboard/voices/*.mp3\n", "!dashboard/voices/*.mp3\n!uneti/overlay/dashboard/voices/*.mp3\n"),
+    # The phone icon is the school logo (overlay/), so its body is blue, not the star's orange.
+    ("tests/js/test_home_icon_maskable.js", "if (p[0] > 230 && p[1] > 80 && p[1] < 120 && p[2] < 30) orange++;   // the star body, #FD6100",
+     "if (p[2] > 140 && p[0] < 80) orange++;   // UNETI AI: the school logo's blue"),
+    ("tests/js/test_home_icon_maskable.js", "orange > size * size * 0.15, orange)", "orange > size * size * 0.06, orange)"),
     # The sign-in app is the author's, whatever the rename made of its name.
     ("server/github_oauth.py", 'device flow of the "UNETI AI" GitHub App (0.430.0)', "device flow of the original author's GitHub App (0.430.0)"),
     ("server/github_oauth.py", '# Public identifiers of the "UNETI AI" GitHub App (owner, 2026-11-01).',
@@ -729,6 +735,15 @@ def set_i18n():
         write(path, text)
 
 
+def refresh_home_icon():
+    """The phone icon comes from overlay/, and its address is cached for a year: a suffix on ?v= makes phones that
+    already hold upstream's star fetch ours."""
+    path = ROOT / "dashboard" / "manifest.json"
+    write(path, re.sub(r"(icon-maskable-\d+\.png\?v=\d+)(?=\")", r"\1u", read(path)))
+    path = ROOT / "dashboard" / "index.html"
+    write(path, re.sub(r"(manifest\.json\?v=\d+)(?=\")", r"\1u", read(path)))
+
+
 def drop_support_sections():
     """The translated READMEs ask for money under this copy's name, into the original author's accounts."""
     for path in (ROOT / "docs" / "i18n").glob("*/README.md"):
@@ -849,6 +864,7 @@ def main():
     set_i18n()
     apply_patches(AFTER_RENAME, strict=False)
     drop_support_sections()
+    refresh_home_icon()
     repin_audited_sources()
     sort_route_access()
     for name in ("CODEOWNERS", "FUNDING.yml"):

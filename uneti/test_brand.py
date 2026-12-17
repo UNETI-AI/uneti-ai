@@ -112,6 +112,24 @@ class Branding(unittest.TestCase):
         self.assertIn(f'OPENING = "Bạn là {NAME}, trợ lý cá nhân,"', persona)
         self.assertIn(f"Bạn là {NAME}, trợ lý cá nhân,", text("server/voice_brain.py"))
 
+    def test_recorded_voice_samples_are_ours(self):
+        # Upstream's recordings say "Javis đây", and no text rule can hear that. Ours (overlay/) start at the next
+        # sentence. A sample missing from overlay/ is a new upstream recording: cut the name out and add it there.
+        ours = ROOT / "uneti" / "overlay" / "dashboard" / "voices"
+        shipped = sorted((ROOT / "dashboard" / "voices").iterdir())
+        self.assertTrue(shipped)
+        self.assertIn("\n!uneti/overlay/dashboard/voices/*.mp3\n", text(".gitignore"))
+        for path in shipped:
+            self.assertTrue((ours / path.name).exists(), f"{path.name}: mẫu giọng mới của bản gốc, có thể còn đọc tên cũ")
+            self.assertEqual(path.read_bytes(), (ours / path.name).read_bytes(), path.name)
+
+    def test_tab_and_phone_icons_are_the_school_logo(self):
+        for name in ("tab-icon.png", "icon-maskable-192.png", "icon-maskable-512.png"):
+            ours = ROOT / "uneti" / "overlay" / "dashboard" / name
+            self.assertEqual((ROOT / "dashboard" / name).read_bytes(), ours.read_bytes(), name)
+        self.assertRegex(text("dashboard/manifest.json"), r"icon-maskable-512\.png\?v=\d+u")
+        self.assertRegex(text("dashboard/index.html"), r"manifest\.json\?v=\d+u")
+
     def test_name_after_a_line_break_is_the_one_people_read(self):
         for rel in ("system/mcp-catalog.json", "system/mcp-catalog.en.json", "dashboard/i18n/vi.json", "dashboard/i18n/en.json"):
             self.assertNotRegex(text(rel), r"\\nUneti\b", rel)

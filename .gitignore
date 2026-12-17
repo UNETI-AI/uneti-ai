@@ -13,6 +13,7 @@ server/*.pid
 *.mp3
 # Mẫu nghe thử 9 giọng ChatGPT Live đi kèm app (0.65.17), không phải file tạm.
 !dashboard/voices/*.mp3
+!uneti/overlay/dashboard/voices/*.mp3
 test_output*.mp3
 server/*.log
 server/watchdog-fails

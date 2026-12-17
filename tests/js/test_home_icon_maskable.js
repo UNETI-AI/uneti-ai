@@ -85,12 +85,12 @@ for (const size of [192, 512]) {
       const isBg = Math.abs(p[0] - bg[0]) + Math.abs(p[1] - bg[1]) + Math.abs(p[2] - bg[2]) < 24;
       if (!isBg && r > safe) outside++;
       if (!isBg) reach = Math.max(reach, r / size);
-      if (p[0] > 230 && p[1] > 80 && p[1] < 120 && p[2] < 30) orange++;   // the star body, #FD6100
+      if (p[2] > 140 && p[0] < 80) orange++;   // UNETI AI: the school logo's blue
     }
   }
   check(size + ": the whole star sits inside the safe zone (radius 40%)", outside === 0, outside + " pixels outside");
   check(size + ": the star fills the safe zone instead of shrinking to a dot", reach > 0.37, reach.toFixed(3));
-  check(size + ": the star body is the logo's orange", orange > size * size * 0.15, orange);
+  check(size + ": the star body is the logo's orange", orange > size * size * 0.06, orange);
 }
 
 const html = fs.readFileSync(path.join(DASH, "index.html"), "utf8");
