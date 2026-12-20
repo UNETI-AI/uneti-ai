@@ -22,7 +22,8 @@
   }
 
   function refresh() {
-    if (busy) return;
+    // A member's menu has none of the pages these counts are for, and the routes are the owner's (2026-12-17).
+    if (busy || (window.UnetiAccount && window.UnetiAccount.member())) return;
     var st = nav();
     if (!st) return;
     busy = true;

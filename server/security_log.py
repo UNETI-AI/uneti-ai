@@ -63,6 +63,24 @@ EVENTS: Dict[str, str] = {
     "github_connected": "alert",
     "github_changed": "alert",
     "github_disconnected": "alert",
+    # 2026-12-17 (D8, engine_grants.py): an account given, or no longer given, Grok Build's or Antigravity's own tools.
+    "engine_granted": "alert",
+    "engine_revoked": "info",
+    # 2026-12-18 (E3a, pack_signing.py): a store pack refused because its signature is missing or wrong, and a pack
+    # swapped back to its kept previous version.
+    "pack_signature_refused": "alert",
+    "pack_rolled_back": "info",
+    # 2026-12-20 (UNETI AI Business v4, invites.py): invite links made, used, refused, run out or taken back, a temporary
+    # password given to an account, and an account setting its own password (POST /me/password, POST /invite/redeem).
+    "invite_created": "info",
+    "invite_redeemed": "info",
+    "invite_refused": "warn",
+    "invite_expired": "info",
+    "invite_revoked": "info",
+    # Many failed invite links from every network together within 15 minutes: someone may be guessing (once per window).
+    "invite_failures": "alert",
+    "temporary_password_set": "info",
+    "account_password_set": "info",
 }
 
 _LOCK = threading.Lock()

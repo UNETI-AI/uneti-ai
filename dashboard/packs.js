@@ -272,12 +272,14 @@
   // "Huỷ" thay cho "Chọn tệp khác".
   //
   // `tuy` (0.73.0) cho lối vào từ chỗ khác ngoài trang kho, như "vừa quét QR Zalo xong thì mời cài gói
-  // Zalo": `batSan` bật sẵn công tắc chạy ngay (người dùng vừa tự tay đấu đúng dịch vụ này, gói tắt thì
-  // cài xong không có gì xảy ra), `sauKhiCai(r)` thay cho việc vẽ lại trang kho vào `el`.
+  // Zalo": `sauKhiCai(r)` thay cho việc vẽ lại trang kho vào `el`.
+  //
+  // Installed means on (owner, 2026-12-20): this screen has no "turn on after install" switch any more and
+  // the Install button always sends `enable: true`. The code warning above is the consent; a pack the owner
+  // does not want running is uninstalled, not left installed and off.
   function manHinhDongY(d, el, tuTep, tuy) {
     tuy = tuy || {};
     const coMa = d.tier === "code";
-    const batSan = !coMa || !!tuy.batSan;
     const py = (d.py_files || []);
     const kn = (d.connectors || []);
     // Inbox channels the pack adds: file stem only ("channels/zernio.py" -> "zernio").
@@ -334,6 +336,12 @@
             + '</div></div>' : "")
       // Gói chưa qua review của người phát hành kho: nói dài hơn một dòng. Không chặn - ai tin
       // nguồn nào là lựa chọn của người cài - nhưng họ phải biết mình đang chọn gì.
+      // E3a: UNETI AI trusts a signing key and this pack carries no signature by it (a zip or a link the store does
+      // not list). Allowed, but never silently.
+      + ((d.signature && d.signature.state === "unverified")
+          ? '<div class="pkm-canh vang"><div class="pkm-canh-tieu">' + ic("info")
+            + tw("store.inspect.unverified.title") + '</div><div>'
+            + tw("store.inspect.unverified.body") + '</div></div>' : "")
       + ((d._tin && d._tin.verified === false)
           ? '<div class="pkm-canh vang"><div class="pkm-canh-tieu">' + ic("info")
             + tw("store.inspect.community.title") + '</div><div>'
@@ -353,8 +361,8 @@
       // `min_mode` chỉ giới hạn cái MODEL được gọi chứ không giới hạn cái mã làm được.
       //
       // Từ 0.64.70 bỏ ô "gõ đúng mã gói": chủ app thấy nó chỉ thêm một bước gõ máy móc mỗi lần
-      // cập nhật mà không làm ai đọc cảnh báo kỹ hơn. Cảnh báo vẫn hiện nguyên, nút Huỷ vẫn
-      // nhận tiêu điểm mặc định, và công tắc "bật ngay" của gói có mã vẫn mặc định tắt.
+      // cập nhật mà không làm ai đọc cảnh báo kỹ hơn. Cảnh báo vẫn hiện nguyên và nút Huỷ vẫn
+      // nhận tiêu điểm mặc định.
       + (coMa
         ? '<div class="pkm-canh do"><div class="pkm-canh-tieu">' + ic("triangle-alert")
           + tw("store.inspect.code.title") + '</div>'
@@ -366,20 +374,6 @@
                     ? " " + tw("store.inspect.code.more", { count: py.length - 12 }) : "")
                 + '</div>' : "")
           + '</div>' : "")
-      // Mặc định của công tắc đi theo BẬC của gói, không phải một hằng số:
-      //
-      //   có mã   tắt. Người dùng nên mở tệp ra xem trước khi cho nó chạy trong máy chủ mình.
-      //   dữ liệu bật. Gói chỉ-dữ-liệu không chạy gì cả - nó chỉ thêm một khuôn connector hay
-      //           vài tệp vào bộ não - nên cài xong mà nó nằm im là một cái bẫy chứ không phải
-      //           một lớp an toàn. Vấp thật khi thử đường di trú: kết nối đang chết, người dùng
-      //           bấm cài đúng gói cần, và KHÔNG có gì xảy ra vì gói vào máy ở trạng thái tắt.
-      + '<button class="pkm-gat" id="pkBat" type="button" aria-pressed="' + (batSan ? "true" : "false") + '">'
-      + '<span><span class="pkm-gat-t">' + tw("store.inspect.enable.title") + '</span>'
-      + '<span class="pkm-gat-s">'
-      + (batSan ? tw("store.inspect.enable.on_note")
-                : tw("store.inspect.enable.off_note"))
-      + '</span></span>'
-      + '<span class="pkm-cong"><span></span></span></button>'
       + '</div>'
       + '<div class="pkm-chan"><span class="mp-note" id="pkNote"></span>'
       + '<button class="mp-btn" ' + (tuTep ? 'id="pkKhac"' : 'data-act="close"') + '>'
@@ -393,15 +387,12 @@
     if (trai) trai.focus();
     const khac = document.getElementById("pkKhac");
     if (khac) khac.onclick = tuTep;
-    const gat = document.getElementById("pkBat");
-    gat.onclick = () => gat.setAttribute("aria-pressed",
-      gat.getAttribute("aria-pressed") === "true" ? "false" : "true");
     const note = document.getElementById("pkNote");
     document.getElementById("pkCai").onclick = async () => {
       note.textContent = tw("store.installing");
       const r = await postJson("/packs/install", {
         staging_id: d.staging_id, consent_sha256: d.sha256,
-        enable: gat.getAttribute("aria-pressed") === "true",
+        enable: true,
         source: d.source || { kind: "zip" },
         // Brain ĐANG MỞ. `currentBrainPath` là hàm toàn cục mà app.js phơi ra và cả
         // console.js lẫn chat-render.js đều dùng - đi qua nó thay vì tự đoán chỗ khác.
@@ -453,7 +444,7 @@
   // có đường tắt nào cài mà người dùng chưa thấy màn hình này.
   //
   // Trả "da_cai" khi gói đã cài và đang bật (không mở gì), "da_tat" khi đã cài nhưng đang tắt
-  // (bật lại là việc của người dùng ở trang kho), "khong_co" khi kho không có gói đó, "mo" khi
+  // (thẻ của gói trên trang kho có nút Bật), "khong_co" khi kho không có gói đó, "mo" khi
   // đã mở màn hình đồng ý.
   async function caiGoiKho(id, tuy) {
     tuy = tuy || {};
@@ -798,10 +789,10 @@
     }
     // Installed in another brain, nothing of it in this one (16/11/2026): install it here too.
     if (g.installed && g.add_to_brain) {
-      return { nhan: tw("store.btn.add_to_brain"), lop: "kho-btn kho-btn-chinh", act: "addbrain", tat: true };
+      return { nhan: tw("store.btn.add_to_brain"), lop: "kho-btn kho-btn-chinh", act: "addbrain", bat: true };
     }
     if (g.installed) {
-      return { nhan: tw("store.btn.uninstall"), lop: "kho-btn kho-btn-go", act: "go", tat: true };
+      return { nhan: tw("store.btn.uninstall"), lop: "kho-btn kho-btn-go", act: "go", bat: true };
     }
     return { nhan: tw("store.btn.install"), lop: "kho-btn kho-btn-chinh", act: "cai" };
   }
@@ -883,16 +874,42 @@
       + dongGoc(g)
       + dongDaCai(g)
       + '<div class="kho-nut">'
-      // Bật/tắt tạm một gói đã cài. Trước 0.55.34 nút này chỉ có ở khối "Đã cài" dưới trang;
-      // khối đó bỏ đi rồi nên nó về đây, chứ không được biến mất - tắt tạm KHÁC gỡ hẳn, và
-      // người ta cần nó khi một gói đang gây phiền mà chưa muốn mất cấu hình.
-      + (n.tat
-          ? '<button class="kho-btn kho-btn-phu" data-kho-act="tat" data-kho-id="' + esc(g.id)
-            + '">' + (g.enabled === false ? tw("cb.bat") : tw("cb.tat")) + '</button>'
+      // No on/off switch (owner, 2026-12-20): installed means on, and a pack nobody wants is uninstalled.
+      // Only a pack that is off anyway (switched off before this change, an update that replaced a pack
+      // from another store, a UNETI AI version the pack does not support) gets a Turn on button, so it is
+      // never stuck off with no way back. There is no Turn off.
+      + (n.bat && g.enabled === false
+          ? '<button class="kho-btn kho-btn-chinh" data-kho-act="bat" data-kho-id="' + esc(g.id)
+            + '">' + tw("cb.bat") + '</button>'
           : "")
       + '<button class="' + n.lop + '" data-kho-act="' + n.act + '" data-kho-id="' + esc(g.id) + '">'
       + n.nhan + '</button></div>'
+      + rollbackButton(g)
       + '</div>';
+  }
+
+  // E3a: an update keeps the version it replaced. The card offers it back on a row of its own, under the main
+  // buttons: a rare action, so it never takes the place of Update or Uninstall.
+  function rollbackButton(g) {
+    if (!g || g.nguon === "app" || !g.installed || !g.previous_version) return "";
+    return '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-lui" data-kho-act="lui" data-kho-id="'
+      + esc(g.id) + '">' + ic("undo-2") + ' ' + esc(tw("store.btn.rollback")) + '</button></div>';
+  }
+
+  // Asks once, then swaps the pack back (`POST /packs/rollback`). `post` and `ask` let a test stand in for the
+  // server and the dialog. Returns the server answer, or {ok: false, huy: true} when the owner said no.
+  async function rollbackPack(g, post, ask) {
+    const name = nn(g.name, g.id);
+    const yes = await (ask || hoi)({
+      id: g.id, ten: name, icon: g.icon, phu: name,
+      tieu: tw("store.rollback.title", { ver: g.previous_version || "?" }),
+      canhTieu: tw("store.btn.rollback"),
+      than: esc(tw("store.rollback.body", { cur: g.installed_version || "?" })),
+      co: tw("store.rollback.yes"),
+    });
+    if (!yes) return { ok: false, huy: true };
+    const r = await (post || postJson)("/packs/rollback", { id: g.replaces_installed || g.id });
+    return r && r.ok ? r : { ok: false, error: (r && r.error) || tw("store.rollback_failed") };
   }
 
   // Trạng thái lưới kho. Để ở module vì mọi lần bấm tab, bấm nhóm hay đổi trang đều chỉ VẼ LẠI
@@ -1276,6 +1293,12 @@
       const act = b.dataset.khoAct;
       if (act === "cai") return tuUrl(el, g.download.url, g.download.sha256, g);
       if (act === "go") return hopGo(el, g.id);
+      if (act === "lui") {
+        return rollbackPack(g).then(r => {
+          if (r.ok) veKho(el, host, false, _kho.loai);
+          else if (!r.huy) alert(r.error);
+        });
+      }
       if (act === "addbrain") {
         b.disabled = true;
         return postJson("/packs/add-to-brain", {
@@ -1286,8 +1309,8 @@
           else { b.disabled = false; alert((r && r.error) || tw("store.add_to_brain_failed")); }
         });
       }
-      if (act === "tat") {
-        return postJson("/packs/toggle", { id: g.id, enabled: g.enabled === false }).then(r => {
+      if (act === "bat") {
+        return postJson("/packs/toggle", { id: g.id, enabled: true }).then(r => {
           if (r && r.ok) veKho(el, host, false, _kho.loai);
           else alert((r && r.error) || tw("store.toggle_failed"));
         });
@@ -1717,7 +1740,7 @@
   // chỉ gõ được đúng một chữ rồi văng con trỏ, và chỉ có gõ THẬT qua đường vẽ lại mới bắt
   // được lỗi đó.
   window.UnetiPacks = { render: render, moKho: moKho, LOAI: LOAI, goApp: goApp, hoi: hoi,
-                        coBanMoi: coBanMoi, nutThe: nutThe, theKho: theKho,
+                        coBanMoi: coBanMoi, nutThe: nutThe, theKho: theKho, rollbackPack: rollbackPack,
                         ghiConTro: ghiConTro, traConTro: traConTro, veKho: veKho,
                         caiGoiKho: caiGoiKho, caiPluginZip: caiPluginZip,
                         showNeedPassword: showNeedPassword,

@@ -46,6 +46,7 @@ import fastyaml
 import mcp_catalog
 import localefmt
 import plugin_api
+import plugin_menu
 import plugin_tool_calls
 import turn_context
 from config import STATE_DIR
@@ -440,7 +441,7 @@ class PluginContext:
                       schema: Optional[dict] = None, parameters: Optional[dict] = None,
                       min_mode: str = "readonly", check_fn: Optional[Callable] = None,
                       emoji: str = "", visible_fn: Optional[Callable] = None,
-                      op_modes: Optional[dict] = None, op_key: str = "op") -> None:
+                      op_modes: Optional[dict] = None, op_key: str = "op", description_en: str = "") -> None:
         """Thêm 1 tool cho MỌI engine. handler(args: dict, ctx: PluginContext) -> str (sync|async).
         min_mode: readonly(mặc định, luôn chạy) | safe(chặn ở chế độ suggest) | full(chỉ chế độ full).
         check_fn(): None nếu sẵn sàng, hoặc str lý do để chặn (vd chưa đăng nhập).
@@ -465,6 +466,7 @@ class PluginContext:
                 ops[k] = v
         self._tools.append({
             "name": name, "description": description or name, "handler": handler,
+            "description_en": description_en,
             "schema": schema or parameters or {"type": "object", "properties": {}},
             "min_mode": min_mode, "check_fn": check_fn, "emoji": emoji, "visible_fn": visible_fn,
             "op_modes": ops, "op_key": str(op_key or "op"),
@@ -596,12 +598,21 @@ class PluginContext:
         """call_tool for a plain (sync) webhook event handler, which runs in a worker thread."""
         return plugin_tool_calls.call_sync(name, args, self.vault_root, timeout)
 
-    def register_permission_provider(self, provider: Callable) -> None:
+    def register_permission_provider(self, provider: Callable, kinds=None) -> None:
         """Answer "may this account do this" for accounts that are not the owner (access.py).
 
         provider(question: dict) -> bool. The question holds `version`, `user_id`, `via`, `need` ("admin", "member"
         or "plugin") and what is being asked about (`kind`, `method`, `path`...). Only an answer of exactly True
         allows; an error counts as no. The owner is never asked, and nothing public is asked about.
+
+        `kinds` (optional, a list of names, or one name) declares which of the newer question kinds
+        (access.DECLARED_KINDS: "inbox", "background", "share", "spend") the provider answers. A newer kind it does
+        not declare is not put to it: the core answers that kind's fallback (access.FALLBACKS), which keeps what
+        accounts could do before. Older kinds are always asked, declared or not. List the kinds by name; never pass
+        access.DECLARED_KINDS itself, or a later core's new kinds would be declared for a provider that cannot answer
+        them. The spend question wants a number (USD a day; 1 is one dollar) or True (no limit) rather than a yes; see
+        access.spend_limit. A pack that must also load on a core without `kinds` calls it as
+        `try: ctx.register_permission_provider(fn, kinds=[...])` / `except TypeError: ctx.register_permission_provider(fn)`.
 
         One plugin holds this at a time, and only a plugin that ships with UNETI AI or came in an installed pack: a
         plugin folder inside a brain can be written by a model, so it may not decide who is allowed. The provider is
@@ -609,13 +620,15 @@ class PluginContext:
         if self.source not in ("bundled", "pack"):
             raise PermissionError("only a bundled plugin or a plugin of an installed pack may answer permission questions")
         import access
-        access.set_provider(provider, self.slug)
+        access.set_provider(provider, self.slug, kinds)
         _PROVIDER_PLUGINS.add(self.slug)
         self.on_unload(lambda: access.clear_provider(self.slug))
 
     def accounts(self):
         """The account store (accounts.py), for the plugin that manages who else may use this UNETI AI: `listed`, `get`,
-        `create`, `rename`, `set_password`, `set_status`, `remove`, and the names `ACTIVE`, `LOCKED`, `AccountError`.
+        `create`, `rename`, `set_password`, `set_status`, `remove`, `set_temporary_password`, `must_change_password`,
+        and the names `ACTIVE`, `LOCKED`, `AccountError`. Prefer `ctx.set_temporary_password` (it also takes back the
+        account's invite links and logs it) and `ctx.create_invite` for a person's way in.
         UNETI AI only keeps the accounts and signs them in; what each may do is the permission provider's answer.
 
         Only for a plugin that ships with UNETI AI or came in an installed pack, for the reason given in
@@ -624,6 +637,67 @@ class PluginContext:
             raise PermissionError("only a bundled plugin or a plugin of an installed pack may manage accounts")
         import accounts
         return accounts
+
+    def own_sub_brains(self):
+        """Own Sub Brains of accounts (own_sub_brain.py, 2026-12-18), for the plugin that manages people: `create`,
+        `find`, `release`, `release_account`, `owner_of`, and `OwnSubBrainError`. An account opens and writes its own
+        Sub Brain without the permission provider being asked.
+
+        Only for a plugin that ships with UNETI AI or came in an installed pack, as `accounts`."""
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError("only a bundled plugin or a plugin of an installed pack may manage Sub Brains")
+        import own_sub_brain
+        return own_sub_brain
+
+    # ---- an account's way in (2026-12-20, UNETI AI Business v4; invites.py) ----
+    # The core owns the security-sensitive part: the token, its hash, expiry and one use, the temporary-password hold.
+    # The plugin decides who may ask for these (the owner now, managers and Admins later) before it calls them.
+
+    def _account_manager(self, what: str):
+        if self.source not in ("bundled", "pack"):
+            raise PermissionError(f"only a bundled plugin or a plugin of an installed pack may {what}")
+
+    def create_invite(self, account_id: str, reset: bool = False) -> dict:
+        """A one-time link for an account to set its own password: {"url_path": "/invite#<token>", "expires": epoch
+        seconds, "reset": bool}. Show the link once and do not store it: the token is in `url_path` only, in its
+        fragment, so browsers never send it to the server (prefix it with the address people open UNETI AI at). Valid 7
+        days.
+
+        Without `reset` the account must have no password yet (one made with `ctx.accounts().create(id, name)`). With
+        `reset=True` the account's password and sessions end now, and the link sets a new one. A newer link replaces
+        the account's earlier one. Raises invites.InviteError (`code`: unknown, locked, has_password,
+        owner_has_no_password). Only for a bundled plugin or a plugin of an installed pack."""
+        self._account_manager("make invite links")
+        import invites
+        return invites.create(account_id, reset=bool(reset), source=f"plugin:{self.slug}")
+
+    def revoke_invites(self, account_id: str) -> int:
+        """Take back every invite link of an account. Returns how many there were."""
+        self._account_manager("take back invite links")
+        import invites
+        return invites.revoke(account_id, source=f"plugin:{self.slug}")
+
+    def invite_status(self, account_id: str):
+        """The account's live invite link without its token, {"created", "expires", "reset"}, or None."""
+        self._account_manager("read invite links")
+        import invites
+        return invites.pending(account_id)
+
+    def set_temporary_password(self, account_id: str, password: str) -> dict:
+        """Give an account a one-time password (at least 8 characters). Its sessions end; at its next sign-in it can do
+        nothing but set its own password (`must_change_password` in `ctx.accounts().get(id)` until then). Its invite
+        links stop working. Returns the account as `ctx.accounts().get` does. Raises accounts.AccountError."""
+        self._account_manager("set temporary passwords")
+        import accounts
+        import invites
+        out = accounts.set_temporary_password(account_id, password)
+        invites.revoke(out["id"], why="a temporary password was set", source=f"plugin:{self.slug}")
+        try:
+            import security_log
+            security_log.record("temporary_password_set", user=out["id"], source=f"plugin:{self.slug}")
+        except Exception as e:  # noqa: BLE001 - a log line never undoes the change
+            print(f"[plugins] temporary password log: {type(e).__name__}: {e}", file=sys.stderr)
+        return out
 
     def register_well_known(self, name: str, handler: Callable) -> None:
         """Phục vụ `GET /.well-known/<name>` và `/.well-known/<name>/<phần sau>` (ví dụ metadata
@@ -637,7 +711,7 @@ class PluginContext:
 
 class LoadedPlugin:
     __slots__ = ("slug", "source", "name", "description", "min_mode", "tools", "hooks", "ctx",
-                 "http", "well_known", "page")
+                 "http", "well_known", "page", "menu", "strings")
 
     def __init__(self, ctx: PluginContext, manifest: dict):
         self.slug = ctx.slug
@@ -652,6 +726,17 @@ class LoadedPlugin:
         self.http = ctx._http
         self.well_known = ctx._well_known
         self.page = _trang_cua(manifest)
+        # E2 (2026-12-17): its one item in the dashboard menu and its strings (plugin_menu.py). A wrong `menu` only
+        # loses the item, never the plugin.
+        self.menu, why = plugin_menu.menu_of(manifest)
+        if why:
+            print(f"[plugins] '{ctx.slug}' menu left out: {why}", file=sys.stderr)
+        try:
+            import lang_registry
+            languages = lang_registry.ma_list()
+        except Exception:  # noqa: BLE001
+            languages = ()
+        self.strings = plugin_menu.strings_of(manifest, languages)
 
 
 # ============================================================
@@ -926,6 +1011,21 @@ def _plugin_http() -> List["LoadedPlugin"]:
     return [lp for lp in ent["plugins"] if lp.source in _HTTP_NGUON]
 
 
+def ui_menu() -> List[dict]:
+    """The dashboard menu items of the loaded plugins that may serve pages (plugin_menu.item), one per plugin at most,
+    ordered by slug. Who may see each one is the caller's question (main.py, GET /ui/plugin-menu)."""
+    out = []
+    for lp in _plugin_http():
+        try:
+            it = plugin_menu.item(lp.slug, lp.menu, lp.strings, lp.http)
+        except Exception as e:  # noqa: BLE001 - one plugin's item never hides the others
+            print(f"[plugins] '{lp.slug}' menu item: {type(e).__name__}: {e}", file=sys.stderr)
+            it = None
+        if it:
+            out.append(it)
+    return sorted(out, key=lambda x: x["slug"])
+
+
 def tim_http(slug: str, duong: str, method: str = ""):
     """(plugin, route) phục vụ `/ext/<slug>/<duong>`, hoặc None.
     `method` rỗng = khớp theo đường thôi (hàng rào cần biết đường có tồn tại, chưa cần method)."""
@@ -1181,8 +1281,14 @@ def _make_call(tool: dict, ctx: PluginContext, mode: str):
         # A turn of an account that is not the owner calls no plugin tool yet: what plugins create (reminders, loops,
         # team jobs) does not record who made it and would later run with the owner's reach. Checked at the call,
         # because an engine can wire plugin tools in-process without the hub's list.
+        # C6 (2026-12-20): the two customer inbox tools of the bundled inbox-reply plugin are the one exception. They
+        # create nothing that runs later, and the plugin asks per call what the account may see and answer
+        # (account_inbox.py). A look-alike name from another plugin stays refused.
         import identity
-        if identity.turn_account(turn_context.current()):
+        import account_inbox
+        who = identity.turn_account(turn_context.current())
+        if who and not (who != identity.NO_ACCOUNT
+                        and account_inbox.is_tool_of_plugin(name, getattr(ctx, "slug", ""), getattr(ctx, "source", ""))):
             return "ERROR: " + localefmt.chu(
                 f"Tài khoản của bạn chưa dùng được công cụ '{name}'. Nhờ chủ máy làm việc này.",
                 f"Your account cannot use the tool '{name}' yet. Ask the owner to do this.")
@@ -1320,6 +1426,8 @@ def plugin_tools(mode: str = "full", vault_root: Optional[str] = None, *,
     mode: mức quyền lượt chạy. vault_root: brain để ctx của plugin biết đang ở đâu.
     scope_vault=False: KHÔNG nạp plugin riêng-của-vault (chỉ bundled + global) nhưng ctx VẪN
     thấy vault_root. Tách hai nghĩa vì trước đây một chữ None gánh cả hai, làm ctx mù brain."""
+    # Plugin registrations are shared. Choose the translation when building the language-specific tool list.
+    import localefmt
     ent = _load_all(vault_root, scope_vault)
     tools: List[dict] = []
     route: Dict[str, dict] = {}
@@ -1339,7 +1447,7 @@ def plugin_tools(mode: str = "full", vault_root: Optional[str] = None, *,
                     print(f"[plugins] visible_fn của '{fn}' lỗi: {type(e).__name__}: {e}", file=sys.stderr)
                     continue
             seen.add(fn)
-            desc = t["description"]
+            desc = localefmt.reply_text(t["description"], t.get("description_en"))
             if lp.source == "vault":
                 desc = f"[plugin {lp.slug}] {desc}"
             # `namespace` + `label` + `group_desc`: để hub xếp tool của MỖI plugin thành một
@@ -1497,12 +1605,27 @@ def wrap_with_hooks(fn: str, base_call: Callable, mode: str, vault_root: Optiona
 #   - no plugin registered -> nothing runs and the prompt is byte-for-byte the same as before;
 #   - a raising or slow callback (CHATBOT_CONTEXT_TIMEOUT_S) is logged and skipped, the turn goes on;
 #   - each line is flattened to one line without control characters and cut at CHATBOT_CONTEXT_LINE_MAX,
-#     all lines together at CHATBOT_CONTEXT_TOTAL_MAX;
+#     all lines together at CHATBOT_CONTEXT_TOTAL_MAX; a cut is logged (`_log_context_cut`), never silent;
 #   - the core never writes the sender id into the prompt itself: only what a plugin chose to return.
+#
+# Why the two caps exist, and why these numbers (issue #2489, 2026-12-17):
+#   - prompt size: this block goes into the system prompt of EVERY bot turn, so it is paid on every reply;
+#   - injection surface: a plugin may echo text a customer controls (a name or a note from a CRM). The block is
+#     fenced as <operator_context> and flattened to one line per plugin, and the caps bound how much such text
+#     can ride along. They are a size bound, not the safety rail itself (that is the fence plus the flattening);
+#   - fairness: the per-line cap stops the first plugin in load order from eating the whole budget.
+# The first values (300 / 900) were sized for a verdict line such as "verified customer". Plugins now hand over
+# a live lookup (order, refund status, wallet, lead): one real support bot measured p99 1,183 and max 1,191
+# characters over 218 turns, and the refund status, which sits last, was the part cut. 1,200 per line holds such
+# a lookup whole in one line; 1,600 in total still leaves a second plugin 400 characters. Worst case is about
+# 400 tokens, and only on a turn where a plugin really returns that much (no plugin = no block at all).
 CHATBOT_TURN_CONTEXT = "chatbot_turn_context"
-CHATBOT_CONTEXT_LINE_MAX = 300
-CHATBOT_CONTEXT_TOTAL_MAX = 900
+CHATBOT_CONTEXT_LINE_MAX = 1200
+CHATBOT_CONTEXT_TOTAL_MAX = 1600
 CHATBOT_CONTEXT_TIMEOUT_S = 2.0
+# A plugin that overflows usually does so on many turns: log a cut at most once per callback per this many seconds.
+CHATBOT_CONTEXT_CUT_LOG_EVERY_S = 3600.0
+_context_cut_logged: Dict[str, float] = {}
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+")
 
 
@@ -1534,6 +1657,25 @@ async def _call_with_timeout(cb: Callable, payload: dict, timeout: float):
     return out
 
 
+def _log_context_cut(cb: Callable, dropped: Optional[int], room: int) -> None:
+    """One stderr line when a callback's context is cut (`dropped` characters past `room`) or, `dropped`=None, not
+    called at all because earlier plugins used the whole budget. Throttled per callback, so a plugin that overflows
+    on every turn writes one line an hour, not one per reply."""
+    name = f"{getattr(cb, '__module__', '') or ''}.{getattr(cb, '__qualname__', None) or cb!r}"
+    now = time.monotonic()
+    last = _context_cut_logged.get(name)
+    if last is not None and now - last < CHATBOT_CONTEXT_CUT_LOG_EVERY_S:
+        return
+    _context_cut_logged[name] = now
+    if dropped is None:
+        msg = f"skipped: the {CHATBOT_CONTEXT_TOTAL_MAX}-character budget was used up by earlier plugins"
+    else:
+        msg = f"cut {dropped} characters past {room} (caps: {CHATBOT_CONTEXT_LINE_MAX} per line, " \
+              f"{CHATBOT_CONTEXT_TOTAL_MAX} in total)"
+    print(f"[plugins] hook {CHATBOT_TURN_CONTEXT}: {name} {msg}; the bot did not see that part. "
+          f"Shorten what the plugin returns. Logged at most once an hour per plugin.", file=sys.stderr)
+
+
 async def chatbot_turn_context(vault_root: Optional[str], payload: dict,
                                timeout: Optional[float] = None) -> List[str]:
     """Fire `chatbot_turn_context` and return the cleaned lines, in plugin load order. [] when no plugin
@@ -1550,8 +1692,10 @@ async def chatbot_turn_context(vault_root: Optional[str], payload: dict,
         return []
     lines: List[str] = []
     used = 0
-    for cb in cbs:
+    for i, cb in enumerate(cbs):
         if used >= CHATBOT_CONTEXT_TOTAL_MAX:
+            for rest in cbs[i:]:
+                _log_context_cut(rest, None, CHATBOT_CONTEXT_TOTAL_MAX)
             break
         try:
             out = await _call_with_timeout(cb, dict(payload), timeout)   # a fresh copy: one hook cannot edit the next one's view
@@ -1562,7 +1706,11 @@ async def chatbot_turn_context(vault_root: Optional[str], payload: dict,
         except Exception as e:      # noqa: BLE001
             print(f"[plugins] hook {CHATBOT_TURN_CONTEXT} failed: {type(e).__name__}: {e}", file=sys.stderr)
             continue
-        line = clean_context_line(out, min(CHATBOT_CONTEXT_LINE_MAX, CHATBOT_CONTEXT_TOTAL_MAX - used))
+        room = min(CHATBOT_CONTEXT_LINE_MAX, CHATBOT_CONTEXT_TOTAL_MAX - used)
+        full = clean_context_line(out, len(out) if isinstance(out, str) else 0)
+        line = full[:room].rstrip()
+        if len(full) > room:
+            _log_context_cut(cb, len(full) - room, room)
         if line:
             lines.append(line)
             used += len(line)

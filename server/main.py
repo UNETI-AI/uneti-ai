@@ -13,9 +13,14 @@ import brain_seed_i18n   # file hạt giống của brain mới theo ngôn ngữ
 import brain_label   # tên hiển thị của brain, tách khỏi thư mục (0.219.0)
 import brain_export   # xuất/nhập cả bộ não thành một file .zip (2026-11-09)
 import brain_order   # thứ tự brain trong bảng chọn: chủ tự sắp, còn lại theo tên hiển thị (0.431.0)
+import sub_brain     # bộ não con: một brain lồng dưới bộ não chính, đọc được bộ não chính (F1, 2026-12-16)
+import own_sub_brain  # the own Sub Brain of an account: opened and written without a grant (D11, 2026-12-18)
 import vault_tree_prefs   # pinned folders and folders open by default in the Vault tree (2026-11-11)
 import default_brain   # which brain is the default: a choice since 2026-11-09, `Brain Default` until one is made
 import kept            # values the event loop reads from memory instead of waiting for the disk (2026-11-13)
+# launchd gives a macOS service only 256 open files; past that every read fails with EMFILE (#2512).
+import fd_limit
+fd_limit.raise_soft_limit()
 import localefmt   # múi giờ theo cấu hình, thay UTC+7 nhúng cứng
 import html as html_mod   # escape lời báo lỗi OAuth trên trang callback (biến cục bộ `html` che tên module)
 import posixpath
@@ -111,6 +116,8 @@ import terminal        # tab Code: pseudo-terminal thật trong dashboard (pty t
 import coding_store    # trang Coding: phiên gắn repo nào, nhánh nào, worktree nào, mức quyền nào
 import antigravity_cli   # bộ não thứ 10: Antigravity CLI (`agy`) - bản Google chỉ định thay Gemini CLI
 import grok_cli          # bộ não thứ 11: Grok Build CLI (`grok`) - gói SuperGrok / X Premium+
+import engine_grants     # D8: Grok Build's and Antigravity's own tools for an account the owner chose
+import secret_guard       # the tripwire on UNETI AI's secret files (the granted Grok turn judges step arguments with it)
 import totp            # xác thực 2 lớp (TOTP) cho cổng đăng nhập - thuần toán, không đụng cấu hình
 import claude_auth     # gói Claude Code xác thực bằng gì: phiên subscription hay API key
 import claude_setup_token   # 2026-11-22: `claude setup-token` run from the Models card (a one-year token)
@@ -184,9 +191,11 @@ import usage_index   # dashboard token: index log thô Claude+Codex + query summ
 import usage_parsers as up_parsers   # bảng giá + khớp model, dùng chung với indexer
 import usage_saving   # tiết kiệm đối chứng ngược, mốc sự kiện, dự báo, ngân sách
 import context_runtime   # Phase 0-8: trace + Registry/Resolver/Compiler + canary paths
+import install_ping      # daily install count: a turn starting is activity (install_ping.py)
 import turn_context      # who is talking in this turn, for tool hooks (`turn` in pre/post_tool_call)
 import identity          # which account a request or a dashboard turn belongs to
 import accounts          # the accounts of this install besides the owner's
+import invites           # one-time links for an account to set its own password (2026-12-20)
 import brain_scope       # records a folder outside the brain list being used as a brain
 import access            # the one question "may this account do this", and the class of every route
 import member_chat       # the confined chat of a signed-in account that is not the owner
@@ -216,6 +225,7 @@ import workflow_graph          # Phase 10: workflow -> capability graph (thuần
 import workflow_runtime        # Phase 10: chạy graph có checkpoint/resume
 import write_path_runtime    # Phase 9: write có xác nhận, idempotency và reconcile
 from telegram_bot import TelegramBot, parse_chat_ids as tg_parse_ids
+import telegram_bot
 import telegram_reply_buttons   # tap buttons under the owner's Telegram messages (#2184)
 import zalo_bot   # kênh Zalo Bot của chủ (API chính thức) - cùng khế ước với TelegramBot
 import owner_channels   # owner's control channels on Slack and WhatsApp (0.71.0)
@@ -237,9 +247,11 @@ import push_policy        # what earns a buzz: learning, daily budget, digest, u
 import turn_done_notice   # a long chat turn that finishes rings the bell (the owner has left the screen)
 import chatbot_log       # nhật ký hội thoại khách + thống kê câu bot trả lời không nổi
 import bot_need_human    # the bot model asks for a person (#2167)
+import bot_owner_identity  # who the owner is in a bot turn: code decides, never memory (#2485)
 import chatbot_runtime   # bộ giám sát Bot chuyên trách (mỗi bot một poller Telegram)
 import agent_avatar
 import avatar_upload   # ảnh đại diện tự tải lên của trợ lý và nhóm (0.176.0)
+import profile_picture  # each signed-in person's own profile picture (2026-12-20)
 import chat_delete_files   # the files sent in a chat are deleted with it (2026-12-05)
 import staging_area        # each account has its own part of the chat upload area (A2, 2026-12-15)
 import agent_tags   # tag của agent (0.100.0): nhiều tag, nhóm cũ thành một tag
@@ -374,6 +386,9 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
                       # /auth/logout: ending a session only takes access away, so every account can do it, also one
                       # the permission provider grants nothing (access.py). With no session it ends nothing.
                       "/auth/logout",
+                      # /invite, /invite/redeem (2026-12-20, invites.py): the invite page and its redeem call, before
+                      # anyone has a password. The token rides in the URL fragment and the body, never the path.
+                      "/invite", "/invite/redeem",
                       # /robots.txt (2026-11-09): crawlers must read it with no session, see bot_shield.py.
                       "/robots.txt",
                       "/brand-logo", "/brand-theme.css", "/tls-check",
@@ -434,6 +449,18 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
 # _direct_local_request(), which also refuses requests carrying a forwarding header. The in-process callers
 # (uneti_schedule, the curl recipes the engines run) call 127.0.0.1 directly and send no such header.
 _AUTH_LOCAL_EXACT = ("/telegram/send-file", "/reminders", "/reminders/cancel", "/reminders/update")
+
+
+# While an account must replace a temporary password (accounts.must_change_password), its requests are held to these
+# (besides the public paths, sign-out and /auth/status among them, which ask no one). GET / serves the set-password page
+# to such a session (root).
+_PASSWORD_CHANGE_ROUTES = (("POST", "/me/password"),)
+
+
+def _password_change_refusal():
+    return JSONResponse({"error": "password_change_required", "password_change_required": True,
+                         "message": localefmt.chu("Hãy đặt mật khẩu riêng trước khi dùng UNETI AI.",
+                                                  "Set your own password before using UNETI AI.")}, status_code=403)
 
 
 def duong_dan_router(request) -> str:
@@ -521,6 +548,11 @@ async def _auth_guard(request: Request, call_next):
         # An account that is not the owner gets only what the class of this route allows (access.py). The owner
         # never reaches this, and a path the guard lets through without sign-in is not asked about either.
         _who = identity.of(request)
+        # A temporary password somebody else chose (2026-12-20): until the account sets its own, only that, whether it
+        # came with a session or an API token. Sign-out and /auth/status are public and pass above.
+        if (not public and _who.known and not _who.is_owner and accounts.must_change_password(_who.user_id)
+                and (request.method.upper(), path) not in _PASSWORD_CHANGE_ROUTES):
+            return _password_change_refusal()
         if not public and _who.known and not _who.is_owner:
             _need = access.request_class(app, request.method, path)
             if not access.allowed(_who, _need, kind="route", method=request.method.upper(), path=path):
@@ -969,6 +1001,29 @@ def _fit_memory_index(mem: str, cap: int = None) -> str:
     return main_prompt_rendering.fit_memory_index(mem, cap or MEMORY_INDEX_MAX)
 
 
+def _main_brain_block(root, include_memory: bool = True) -> str:
+    """F1 (sub_brain.py): what a turn in a sub brain needs to know about its main brain, "" in a main brain. Where the
+    main brain is and that it is read-only, and, with `include_memory`, the main brain's memory index after this brain's
+    own one (which wins where they differ)."""
+    try:
+        main = sub_brain.readable_parent(root)
+    except Exception:  # noqa: BLE001
+        main = None
+    if main is None:
+        return ""
+    text = ("\n\n# === BỘ NÃO CHÍNH (main brain of this sub brain, read only) ===\n"
+            f"This brain is a sub brain of \"{brain_label.display(main)}\". The main brain's folder is {main}. When a "
+            "question needs its notes, read them there with an ABSOLUTE path (uneti_read_file, uneti_list_dir and "
+            "uneti_search_files accept one). Never write, move or delete anything in the main brain: notes, memories and "
+            "files written in this chat go into this brain.")
+    if include_memory:
+        mem = sub_brain.main_memory_text(main)
+        if mem.strip():
+            text += ("\nShared memory of the main brain (read only; the memory of this brain above wins where they "
+                     "differ):\n" + _fit_memory_index(mem, MEMORY_INDEX_MAX // 2))
+    return text
+
+
 # ── Khối PROJECT ghép vào system prompt ──────────────────────────────────────
 #
 # Đây là thứ biến "Project" từ một cái nhãn lọc giao diện thành thứ THỰC SỰ đổi hành xử.
@@ -1096,6 +1151,7 @@ def _project_agent_edit(root: str, slug: str, change):
     """Run `change(meta) -> (new meta, result)` on an assistant's file under the agent write lock; the file is written
     only when the meta changed. A ValueError of `change` (the list is full) reaches the caller."""
     with _AGENT_META_LOCK:
+        _fork_inherited_agent(root, slug)   # F1b: an inherited assistant is edited as the sub brain's own copy
         path = _agent_md_path(root, slug)
         if path is None:
             raise ValueError("trợ lý không còn trong brain")
@@ -1393,15 +1449,10 @@ def _lang_turn_text(message: str) -> str:
 
 
 def _background_lang_decision():
-    """`lang.resolve_background`: the task's own language. Never raises (a broken setting = follow the task).
-
-    No Settings pin since 2026-11-15 (owner: the language setting is the interface's only); `ui_lang` only names
-    the language of the clock line and skill list."""
-    try:
-        lc = (cfgmod.read_settings() or {}).get("locale") or {}
-    except Exception:  # noqa: BLE001
-        lc = {}
-    return lang_mod.resolve_background(ui_lang=lc.get("ui_lang") or "")
+    pin = localefmt.output_language()
+    if pin:
+        return lang_mod.resolve(reply_pref=pin)
+    return lang_mod.resolve_background(ui_lang=localefmt.ngon_ngu_giao_dien())
 
 
 def migrate_reply_lang_to_profile() -> str:
@@ -1542,11 +1593,15 @@ def build_system_prompt(brain: str = "brain", include_memory: bool = True,
                         include_skills: bool = True,
                         lang: "lang_mod.LangDecision | str | None" = None,
                         project_id: str = "", session_id: str = "", stable: bool = False,
-                        personal: bool = True) -> str:
+                        personal: bool = True, main_brain: bool = True) -> str:
     """CLAUDE.md + nạp MEMORY.md của vault đang chọn → UNETI AI luôn nhớ ngữ cảnh.
 
     `personal=False` (2026-12-15): the prompt of a signed-in account that is not the owner. The owner's own profile
     and the owner's usage of the day are left out; the brain's memory stays, as the brain was granted with its files.
+    Such a prompt never carries the main brain block either: the account was granted the sub brain, not its main brain.
+
+    `main_brain=False`: leave out the main brain block of a sub brain (`_main_brain_block`), for a prompt that answers
+    someone other than the owner, such as a full-access customer bot.
 
     `stable` (0.445.0, issue #975): leave out what changes from turn to turn (the clock, today's
     usage, the latest workflow run) so the prompt is byte-identical across new chats of one brain.
@@ -1581,6 +1636,8 @@ def build_system_prompt(brain: str = "brain", include_memory: bool = True,
         base += main_prompt_rendering.render_memory_block(mem, memory_cap=MEMORY_INDEX_MAX)
     if not memory_control.learning_enabled(_brain_memory_dir(brain)):
         base += memory_control.LEARNING_OFF_NOTE
+    if personal and main_brain:
+        base += _main_brain_block(_brain_root(brain), include_memory)
     # Ngay sau bộ nhớ, TRƯỚC lớp agentic: hướng dẫn project là luật hành xử, phải đứng cùng
     # khu với CLAUDE.md và MEMORY.md chứ không lẫn vào khối đường dẫn kỹ thuật bên dưới.
     if project_id:
@@ -1758,6 +1815,9 @@ def build_adaptive_source_prompt(brain: str = "brain", include_memory: bool = Fa
             memory = ""
         if memory.strip():
             parts.append("# Memory fallback\n" + _fit_memory_index(memory))
+    main_block = _main_brain_block(root, include_memory).strip()
+    if main_block:
+        parts.append(main_block)
     if include_skills:
         try:
             system_sync.ensure_synced(root)
@@ -1908,8 +1968,42 @@ def _warm_bundle() -> None:
     static_bundle.apply(_stamp_asset_keys(html, _asset_fps(html), _app_version() or "0"), DASHBOARD_PATH)
 
 
+def _page_member(request) -> bool:
+    """True when the page is served to a signed-in account that is not the owner (the uneti-fresh hint). No request
+    (a test building the page) reads as the owner's page."""
+    who = identity.of(request)
+    return who.known and not who.is_owner
+
+
+def _page_avatar(request) -> str:
+    """The address of the profile picture of whoever the page is served to (profile_picture.url), "" for none."""
+    who = identity.of(request)
+    if not who.known:
+        return ""
+    try:
+        return profile_picture.url(who.user_id)
+    except Exception:  # noqa: BLE001 - a picture is decoration; the page is served either way
+        return ""
+
+
+def set_password_page():
+    """The small page where a person sets their own password (dashboard/set-password.html, 2026-12-20): an invite link
+    (GET /invite, the token in the fragment) or an account that signed in with a temporary password (GET /). Never
+    cached, never sent on as a referrer, never framed by another page, never kept by sw.js as the offline copy of "/"."""
+    html = (DASHBOARD_PATH / "set-password.html").read_text(encoding="utf-8")
+    ver = _app_version() or "0"
+    html = html.replace("?v=0", "?v=" + ver)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate",
+                                       "Referrer-Policy": "no-referrer", "X-Uneti-Member": "1",
+                                       "X-Frame-Options": "DENY",
+                                       "Content-Security-Policy": "frame-ancestors 'none'"})
+
+
 @app.get("/")
-async def root():
+async def root(request: Request = None):
+    _who = identity.of(request) if request is not None else identity.NOBODY
+    if _who.known and not _who.is_owner and accounts.must_change_password(_who.user_id):
+        return set_password_page()
     html = (DASHBOARD_PATH / "index.html").read_text(encoding="utf-8")
     # Ép khoá cache của MỌI file .js/.css theo phiên bản app. Trước đây mỗi file có ?v=NN
     # gõ tay, và suốt hàng chục bản không ai nhớ tăng console.js?v=72 nên trình duyệt cứ
@@ -1954,13 +2048,26 @@ async def root():
     # freshness.js phát hiện ra chuyện đó.
     # Operator theme (STATE_DIR/branding/theme.css): outside the code tree, survives updates.
     html = _inject_brand_theme(html)
+    member = _page_member(request)
+    me_avatar = await asyncio.to_thread(_page_avatar, request)
     moc = ('<script id="uneti-fresh" type="application/json">'
            # `up` (2026-11-09): seconds since this server process started; the start-up screen says a fresh restart
            # can take a little longer (boot-splash.js).
-           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED)}, ensure_ascii=False)
+           # `member` (2026-12-17): this browser is signed in as an account that is not the owner, so the page knows
+           # it before its first request and never asks an owner route (dashboard/account-mode.js). Only a hint for
+           # what to draw: every route still checks on the server.
+           + json.dumps({"version": ver, "assets": fps, "up": int(time.time() - _PROCESS_STARTED),
+                         **({"member": True} if member else {}),
+                         # `me_avatar` (2026-12-20): where the signed-in person's own profile picture loads from, for
+                         # the Account item of the menu (account-mode.js). Absent when they have none.
+                         **({"me_avatar": me_avatar} if me_avatar else {})}, ensure_ascii=False)
            + "</script>\n</head>")
     html = html.replace("</head>", moc, 1)
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+    headers = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+    if member:
+        # sw.js never keeps this page as the offline copy of "/" every account on the browser would get (2026-12-17).
+        headers["X-Uneti-Member"] = "1"
+    return HTMLResponse(html, headers=headers)
 
 
 async def _stop_web_chat(session_id: str) -> "str | None":
@@ -2103,7 +2210,9 @@ async def auth_status(request: Request):
             # The account of this browser: "owner", the id of another account (accounts.py), or "" when not signed
             # in. A local install with no sign-in is the owner's.
             "user": _status_user(request, authed),
-            "username": _status_username(request, cfg, authed)}
+            "username": _status_username(request, cfg, authed),
+            # 2026-12-20: this browser's account signed in with a temporary password and must set its own first.
+            "must_change_password": bool(authed and accounts.must_change_password(_status_user(request, authed)))}
 
 
 def _status_user(request, authed) -> str:
@@ -2139,6 +2248,8 @@ def _setup_profile(cfg, raw):
         return False
     lc = cfg.setdefault("locale", {})
     lang = lang_registry.chuan_hoa(str(profile.get("ui_lang") or ""))
+    if not lang and not lc.get("ui_lang"):
+        lang = "en"
     if lang:
         lc["ui_lang"], lc["ui_lang_nguon"] = lang, "chon"
         _doi_ngon_ngu_hat_giong(lang)
@@ -2186,6 +2297,9 @@ def _create_admin(request, username, password, setup_token, onboarding, db, cfg,
         # Step 1 of the wizard (language, timezone, names) came with the form: go on to the AI step. A page from before
         # 2026-12-14 sends none and resumes on that step instead, now step 1.
         cfg["setup_step"] = 3 if _setup_profile(cfg, profile) else 2
+    if not cfg.get("setup_done") and not cfgmod.owner_known(cfg) and not cfg.get("locale", {}).get("ui_lang"):
+        cfg.setdefault("locale", {}).update(ui_lang="en", ui_lang_nguon="chon")
+        _doi_ngon_ngu_hat_giong("en")
     h, salt = cfgmod.hash_password(password)
     # Keep a 2FA config left by /auth/disable (0.224.0): it comes back in force with the new password.
     cfg["auth"] = {**cfgmod.kept_totp(cfg), "username": username.strip() or "admin",
@@ -2278,8 +2392,12 @@ async def auth_login(request: Request, username: str = Form(...), password: str 
                 "This account is paused. Ask the owner of this UNETI AI to turn user management back on.")},
                 status_code=403)
         keep = str(remember or "").strip().lower() not in ("0", "false", "no", "off")
-        return _session_cookie(JSONResponse({"ok": True}),
-                               _new_login_session(request, username.strip(), "password", keep, account=_account),
+        # A temporary password (2026-12-20): the session is made, held to setting the account's own password
+        # (_auth_guard), and the page shows that screen.
+        _first = accounts.must_change_password(_account)
+        return _session_cookie(JSONResponse({"ok": True, **({"must_change_password": True} if _first else {})}),
+                               _new_login_session(request, username.strip(), "temporary password" if _first
+                                                  else "password", keep, account=_account),
                                request, remember=keep)
     if not cfgmod.username_matches(username, cfg) or not cfgmod.verify_password(password, cfg):
         _sec(request, "login_fail", user=username,
@@ -2577,6 +2695,122 @@ async def auth_logout(request: Request):
     resp = JSONResponse({"ok": True})
     resp.delete_cookie("uneti_session", path="/")
     return resp
+
+
+# ---- An account's own password (2026-12-20, UNETI AI Business v4) ----
+# People besides the owner get in by an invite link (invites.py: they set their own password, nobody else knows it) or
+# by a one-time temporary password they must replace at their first sign-in (accounts.must_change_password).
+
+async def _json_fields(request, limit=8 * 1024) -> dict:
+    raw = await _read_capped_body(request, limit)
+    try:
+        data = json.loads(raw or b"{}") if raw is not None else None
+    except (ValueError, UnicodeDecodeError):
+        data = None
+    return data if isinstance(data, dict) else {}
+
+
+_PASSWORD_ERRORS = {
+    "weak_password": ("Mật khẩu cần ít nhất 8 ký tự.", "The password needs at least 8 characters."),
+    "same_password": ("Hãy chọn mật khẩu khác mật khẩu tạm.", "Choose a password different from the temporary one."),
+    "wrong_password": ("Mật khẩu hiện tại không đúng.", "The current password is not right."),
+}
+
+
+def _password_error(code: str, status: int = 400):
+    vi, en = _PASSWORD_ERRORS.get(code, ("Không lưu được mật khẩu.", "The password could not be saved."))
+    return JSONResponse({"ok": False, "error": localefmt.chu(vi, en), "code": code}, status_code=status)
+
+
+@app.post("/me/password")
+async def me_password(request: Request):
+    """The signed-in account sets its own password: {"current_password", "password"}. `current_password` is its
+    password now (the temporary one at a first sign-in). The same length rule as the owner's password. Clears the
+    temporary-password hold, ends every other session of the account, and gives this device a fresh one.
+
+    A browser session only, like the owner's /auth/password: a leaked API token must not be able to take the account
+    over. Wrong current passwords count against the sign-in limit of the address."""
+    who = identity.of(request)
+    if who.is_owner or not who.known:
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Mật khẩu của chủ máy đổi ở trang Tài khoản.", "The owner's password is changed on the Account page.")},
+            status_code=400)
+    tok = request.cookies.get("uneti_session", "")
+    if cfgmod.session_user(tok) != who.user_id:
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Thao tác này phải đăng nhập bằng trình duyệt.", "This action requires signing in from a browser.")},
+            status_code=403)
+    ip = security_log.client_ip(request) or "?"
+    if _login_locked(ip):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Quá nhiều lần sai - thử lại sau ít phút.",
+                                                                 "Too many failed attempts - try again in a few minutes.")},
+                            status_code=429)
+    body = await _json_fields(request)
+    first = accounts.must_change_password(who.user_id)
+    # Read before the change: it ends this session too, and a session that is gone reads as remembered, which would
+    # turn a "Keep me signed in" left unticked into a 30-day cookie.
+    keep = cfgmod.session_remembered(tok)
+    try:
+        await asyncio.to_thread(accounts.change_own_password, who.user_id, str(body.get("current_password") or ""),
+                                str(body.get("password") or ""))
+    except accounts.AccountError as e:
+        if e.code == "wrong_password":
+            _login_fail(ip, who.user_id)
+            _sec(request, "login_fail", user=who.user_id, detail="wrong current password when setting a new one")
+            await asyncio.sleep(0.5)
+            return _password_error("wrong_password", 401)
+        return _password_error(e.code)
+    invites.revoke(who.user_id, why="the account set its own password")
+    _sec(request, "account_password_set", user=who.user_id,
+         detail="replaced a temporary password" if first else "changed its password")
+    return _session_cookie(JSONResponse({"ok": True}),
+                           cfgmod.new_session(*security_log.request_meta(request), remember=keep, user=who.user_id),
+                           request, remember=keep)
+
+
+@app.get("/invite")
+async def invite_page():
+    """The page of an invite link, `/invite#<token>`. The token is in the fragment, which the browser never sends: it
+    stays out of every log and proxy, and the page hands it to POST /invite/redeem in the body (then drops it from the
+    address bar). The page is the same for everyone, so opening it tells nothing."""
+    return set_password_page()
+
+
+@app.post("/invite/redeem")
+async def invite_redeem(request: Request):
+    """{"token", "password"}: set the password through an invite link, use the link up, and sign in. Every link that
+    does not work gets the same answer, so the form tells nothing about which accounts or links exist."""
+    ip = security_log.client_ip(request) or "?"
+    busy = localefmt.chu("Quá nhiều lần sai - thử lại sau ít phút.", "Too many failed attempts - try again in a few minutes.")
+    network = security_log.network_of(ip) or ip
+    if _login_locked(ip) or invites.network_blocked(network):
+        _sec(request, "invite_refused", detail="too many failures from this " + ("address" if _login_locked(ip)
+                                                                                  else "network"))
+        return JSONResponse({"ok": False, "error": busy}, status_code=429)
+    body = await _json_fields(request)
+    try:
+        user = await asyncio.to_thread(invites.redeem, str(body.get("token") or ""), str(body.get("password") or ""))
+    except invites.InviteError as e:
+        if e.code == "weak_password":
+            return _password_error("weak_password")
+        _login_fail(ip, "#invite")
+        invites.note_failure(network)
+        _sec(request, "invite_refused", user=e.user, detail=e.reason)
+        await asyncio.sleep(0.5)
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Link này không còn dùng được. Hãy xin người gửi một link mới.",
+            "This link no longer works. Ask whoever sent it for a new one.")}, status_code=400)
+    _sec(request, "invite_redeemed", user=user, detail="the account set its password through an invite link")
+    if not access.account_open(user):
+        # D12: the password is set, but nothing can say what this account may do while user management is off. The
+        # person signs in once it is back on.
+        return JSONResponse({"ok": False, "paused": True, "error": localefmt.chu(
+            "Đã lưu mật khẩu. Tài khoản đang tạm dừng: hãy báo chủ máy UNETI AI bật lại phần quản lý người dùng, rồi "
+            "đăng nhập.",
+            "Your password is saved. The account is paused: ask the owner of this UNETI AI to turn user management back "
+            "on, then sign in.")}, status_code=403)
+    return _session_cookie(JSONResponse({"ok": True}), _new_login_session(request, user, "invite link", account=user),
+                           request)
 
 
 # One list for every local-request check (bot_shield.BotShield exempts local tools the same way).
@@ -3709,7 +3943,7 @@ def _session_assistant(conv_sid, brain, get_session) -> str:
             return ""
         if _brain_key(row.get("brain")) != _brain_key(brain):
             return ""
-        return persona[1] if (_agents_dir(brain) / f"{persona[1]}.md").is_file() else ""
+        return persona[1] if (_agent_read_path(brain, persona[1])).is_file() else ""
     except Exception:  # noqa: BLE001 - a missing stamp must not break the chat turn
         return ""
 
@@ -3740,7 +3974,9 @@ def _resonance_turn_agent(conv_sid, brain, get_session):
         if _RESONANCE_STORE is None and not (Path(cfgmod.STATE_DIR) / "resonance.sqlite3").is_file():
             return None
         slug, bkey = persona[1], _brain_key(brain)
-        if not (_agents_dir(brain) / f"{slug}.md").is_file():
+        # The registry's one file rule (resonance.agent_file_path): an assistant a sub brain inherits from its main
+        # brain, or a file name in the other Unicode form, is there (issue #2500).
+        if not resonance.agent_file_exists(bkey, slug):
             live = _resonance_store().agent(bkey, slug)
             if live is not None and live["status"] == "active":
                 _resonance_store().agent_mark_missing(bkey, live["agent_key"])
@@ -3992,16 +4228,19 @@ def _resonance_agents_meta_core(root):
         main_prov = _chat_provider(cfgmod.read_settings().get("model", {}) or {})[0]
     except Exception:  # noqa: BLE001
         main_prov = ""
-    out = []
+    # UNETI AI Core's row is always in the list (issue #2500): this list is what agent_presence.sync takes as "the files
+    # that are there", so a row dropped over a failed read of its card marked UNETI AI Core `missing` for good. A read
+    # that fails now only leaves the card with its plain name.
+    row = {"slug": uneti_core.SLUG, "name": uneti_core.NAME, "provider": main_prov, "avatar": None, "title": "",
+           "system": True}
     try:
         _cm = uneti_core.read_core(root)[0]
         _cp = _core_pin(cfgmod.read_settings().get("model", {}) or {})
-        out.append({"slug": uneti_core.SLUG, "name": _cm.get("name") or uneti_core.NAME,
-                    "provider": _cp.get("provider") or main_prov, "avatar": agent_avatar.for_agent(_cm, uneti_core.SLUG),
-                    "title": str(_cm.get("role") or "")[:120], "system": True})
+        row.update({"name": _cm.get("name") or uneti_core.NAME, "provider": _cp.get("provider") or main_prov,
+                    "avatar": agent_avatar.for_agent(_cm, uneti_core.SLUG), "title": str(_cm.get("role") or "")[:120]})
     except Exception as e:  # noqa: BLE001
         print(f"[resonance meta core] {type(e).__name__}: {e}", file=sys.stderr)
-    return out + _resonance_agents_meta(root)
+    return [row] + _resonance_agents_meta(root)
 
 
 async def _pack_agents_changed(root: str) -> None:
@@ -4023,7 +4262,7 @@ async def _pack_agents_changed(root: str) -> None:
 _RESONANCE_API_DEPS = resonance_api.ResonanceApiDeps(
     store=lambda: _resonance_store(), brain_key=lambda b: _brain_key(b),
     engine_factory=lambda s, t="resonance": _resonance_engine(s, t), session_store=lambda: get_store(),
-    agents_meta=_resonance_agents_meta_core, agent_file=lambda root, slug: _agent_md_path(root, slug),
+    agents_meta=_resonance_agents_meta_core, agent_file=lambda root, slug: _agent_read_file(root, slug),
     broadcast=lambda ev: _CHAT_RUNTIME.publish(ev))
 resonance_api.register(app, _RESONANCE_API_DEPS)
 _RESONANCE_TICK_BUSY = [False]
@@ -4262,7 +4501,7 @@ def _session_reasoning(mcfg, row, prov) -> str:
         if pinned:
             return pinned
         try:
-            return _agent_reasoning(_read_md(_agents_dir(row.get("brain") or "brain") / f"{persona[1]}.md")[0])
+            return _agent_reasoning(_read_md(_agent_read_path(row.get("brain") or "brain", persona[1]))[0])
         except Exception:  # noqa: BLE001 - an unreadable file means the assistant's default level
             return AGENT_REASONING_DEFAULT
     if uneti_core.is_core_channel(row.get("channel")):
@@ -5278,7 +5517,7 @@ def _model_cua_agent(brain: str, slug: str) -> dict:
     if not slug:
         return {}
     try:
-        meta, _ = _read_md(_agents_dir(brain or "brain") / f"{slug}.md")
+        meta, _ = _read_md(_agent_read_path(brain or "brain", slug))
     except Exception:      # noqa: BLE001 - agent bị xoá/đổi slug: coi như không chọn model
         return {}
     mdl = (meta.get("model") or "").strip()
@@ -5611,6 +5850,18 @@ def _agy_bot_rule(tools: bool, again: bool) -> str:
             "ends the turn without an answer. " + have + " Answer from the documents and the conversation above.")
 
 
+def _agy_member_rule(tools: bool) -> str:
+    """Appended to the instructions of an account given Antigravity's own tools (D8): where they reach."""
+    have = (" The tools of the MCP server named \"uneti\" are this person's UNETI AI tools: use them for the brain's "
+            "files and the connected services." if tools else "")
+    return ("\n\n# === TOOLS IN THIS CHAT ===\nYou may use your own tools inside your working folder, which is an "
+            "empty scratch folder of this chat. Reaching outside it, or running a terminal command, is refused." + have)
+
+
+# The account's line when a turn using an engine's own tools stopped because the grant was taken back meanwhile (D8).
+_ENGINE_REVOKED_NOTE = ("This engine's own tools were taken away from this account while the turn ran, so it was "
+                        "stopped. Send the message again.")
+
 # How the owner's notice of a tripped Antigravity bot turn starts (`_agy_bot_tripped`), in both languages.
 _AGY_TRIP_HEAD = ("Antigravity CLI dừng lượt này", "Antigravity CLI stopped this turn")
 
@@ -5642,16 +5893,49 @@ def _agy_bot_tripped(err) -> bool:
 
 
 async def _antigravity_bot_stream(model, messages, reasoning="off", *, brain=None, tag="bot", muc_quyen=None,
-                                  turn_key=None):
+                                  turn_key=None, native_for=""):
     """A customer bot's turn on Antigravity CLI (issue #2314), the `_api_stream` contract.
 
     Same model the owner picked, held to the bot's access (`_AGY_BOT_TURN`). `muc_quyen` set: the bot's hub tools at
     that level; None: no tools. The answer is held until the turn ends: a turn the tripwire stopped is dropped, text
     and all, and asked again once on the same model with a firmer line. Stopped again, or stopped after a hub tool
     already ran (asking again would run it twice, the rule of `engine.thu_lai_khi_tam_thoi`): the owner's notice.
+
+    `native_for` (D8, engine_grants.py): the account given Antigravity's own tools. Its steps run in the turn's empty
+    folder with no tripwire, permission requests are still refused, the grant is asked again while the turn runs, and
+    a grant taken back stops the turn with its text dropped.
     """
     sys_txt, prompt = _claude_sub_tach(messages)
     hub = _agy_bot_hub_entry(brain, muc_quyen, bearer=turn_key)
+    if native_for:
+        recheck = engine_grants.Recheck(native_for, engine_grants.ANTIGRAVITY)
+        folder = await asyncio.to_thread(_agy_bot_cwd, f"agy-member:{native_for}:{tag}")
+        g = antigravity_cli.AntigravityCLI(cwd=folder, tag=tag,
+                                           model=model or None,
+                                           instructions=str(sys_txt or "") + _agy_member_rule(hub is not None))
+        g.mode = "suggest"
+        g.bot_turn = True
+        g.bot_native_ok = True
+        g.hub_entry = hub
+        held, revoked = [], False
+        stream = _cli_sub_doc(g, _cli_do_sau_khac(g, antigravity_cli, reasoning, prompt), model)
+        try:
+            async for ev in stream:
+                if recheck.due() and not await asyncio.to_thread(recheck.still_granted):
+                    revoked = True
+                    break
+                if ev.get("type") in ("tool_call", "usage", "meta"):
+                    yield ev
+                else:
+                    held.append(ev)
+        finally:
+            await stream.aclose()
+        if revoked:
+            yield {"type": "error", "content": _ENGINE_REVOKED_NOTE}
+            return
+        for ev in _engine_grant_scrub(held, str(turn_key or "")):
+            yield ev
+        return
     tripped = ""
     for again in (False, True):
         g = antigravity_cli.AntigravityCLI(cwd=_agy_bot_cwd(tag), tag=tag, model=model or None,
@@ -5742,8 +6026,127 @@ async def _grok_member_stream(model, messages, reasoning="off", *, tag="member")
         yield ev
 
 
-async def _cli_sub_doc(g, prompt, model):
+# Appended to the instructions of a Grok Build turn of an account given its own tools (D8, engine_grants.py).
+_GROK_GRANTED_RULE = ("\n\n# === TOOLS IN THIS CHAT ===\nYou may read files and search with your own read tools. "
+                      "You may not write files, run commands or use the web with your own tools: write and search "
+                      f"through the tools of the MCP server named \"{engine_grants.GROK_HUB_SERVER}\", which are this "
+                      "person's UNETI AI tools. Any other tool ends the turn without an answer.")
+
+
+def _engine_grant_scrub(events, turn_key="") -> list:
+    """The held events of a granted engine turn (D8), made safe to release: consecutive text pieces joined (a key split
+    across two pieces is still found), the install's hub token and the turn's key taken out, and the secret patterns
+    the conversation log hides (`secret_redact`) masked. A granted engine's own tools may read UNETI AI's keys
+    (engine_grants.py), so nothing it wrote leaves with one in it."""
+    out = []
+    for ev in events:
+        if ev.get("type") == "text" and out and out[-1].get("type") == "text":
+            out[-1] = {**out[-1], "content": str(out[-1].get("content") or "") + str(ev.get("content") or "")}
+        else:
+            out.append(dict(ev))
+    for ev in out:
+        if ev.get("type") in ("text", "error") and isinstance(ev.get("content"), str):
+            txt = mcp_hub.hide_hub_token(ev["content"])
+            if turn_key and len(turn_key) >= 8:
+                txt = txt.replace(turn_key, "[key hidden]")
+            ev["content"] = _redact_secrets(txt)
+    return out
+
+
+async def _grok_member_granted_stream(model, messages, reasoning="off", *, root, tag, user_id, hub_tools, turn_key):
+    """A Grok Build turn of an account given Grok's own tools (2026-12-17, D8; engine_grants.py), `_api_stream`'s
+    contract. Held in five places:
+    - the read-only level (`--deny` Write, Edit, Bash with `bypassPermissions`) plus Grok's own web tools refused
+      (`engine_grants.GROK_WEB_DENY`); a build without `--deny` cannot be held that way, so the turn falls back to
+      `_grok_member_stream` (no tools). So does a turn where the owner's own Grok config cannot be read (its servers
+      could not be masked or judged) or the turn's config cannot be written;
+    - an empty folder of its own as the working folder, whose `.grok/config.toml` holds only
+      `engine_grants.GROK_HUB_SERVER` keyed to this turn
+      (the account's hub tools) and an empty server under every name of the owner's own Grok config
+      (`grok_cli.write_member_config`);
+    - a tripwire on names: a step that is neither one of Grok's read tools nor one of the account's hub tools
+      (`engine_grants.grok_step_ok`, which also refuses a bare tool name that may be one of the owner's servers')
+      stops the process and drops the turn's text;
+    - a tripwire on arguments (`engine_grants.grok_args_refusal`): a read step in or above the state folder or a key
+      folder, of a secret file, or with no arguments to see, and any step carrying the hub token or the turn's key,
+      stops it the same way and is written to the security log;
+    - the grant asked again while the turn runs: taken back, the turn stops the same way.
+    The text is held until the turn ends, as on the no-tools path, and scrubbed of UNETI AI's keys before it is released
+    (`_engine_grant_scrub`). Not measured on a real CLI (engine_grants.py)."""
+    if not grok_cli.co_co("--deny"):
+        async for ev in _grok_member_stream(model, messages, reasoning, tag=tag):
+            yield ev
+        return
+    sys_txt, prompt = _claude_sub_tach(messages)
+    hub = None
+    if _hub_enabled() and turn_key and root:
+        hub = grok_cli.hub_entry(mcp_hub.hub_url(), {
+            "Authorization": f"Bearer {turn_key}", "X-Uneti-Mode": "full", "X-Uneti-Bot": "1",
+            "X-Uneti-Vault": mcp_hub.vault_header_value(_brain_root(root))})
+    home = await asyncio.to_thread(grok_cli._home_server_names)
+    folder = None
+    if home is not None:
+        # The scratch folder only once the owner's config is known to be readable: a fallback leaves nothing behind.
+        folder = await asyncio.to_thread(_agy_bot_cwd, f"grok-member-granted:{user_id}:{tag}")
+    if folder is None or await asyncio.to_thread(grok_cli.write_member_config, folder, hub,
+                                                 engine_grants.GROK_HUB_SERVER, home) is None:
+        # The owner's Grok config cannot be read (its servers could not be masked or judged), or the write failed.
+        async for ev in _grok_member_stream(model, messages, reasoning, tag=tag):
+            yield ev
+        return
+    home = tuple(home)
+    g = grok_cli.GrokCLI(cwd=folder, tag=tag, model=model or None,
+                         instructions=str(sys_txt or "") + _GROK_GRANTED_RULE)
+    g.mode = "suggest"
+    g.extra_deny = engine_grants.GROK_WEB_DENY
+    recheck = engine_grants.Recheck(user_id, engine_grants.GROK)
+    secrets = (mcp_hub.hub_token(), str(turn_key or ""))
+    held, tripped, revoked = [], "", False
+    stream = _cli_sub_doc(g, _cli_do_sau_khac(g, grok_cli, reasoning, prompt), model, with_input=True)
+    try:
+        async for ev in stream:
+            et = ev.get("type")
+            # The step is judged first, on the loop itself: the grant's own question may take a while.
+            if et == "tool_call":
+                args = ev.get("input")
+                ev = {k: v for k, v in ev.items() if k != "input"}    # the arguments never go past this check
+                name = str(ev.get("tool") or ev.get("name") or "")
+                if not engine_grants.grok_step_ok(name, hub_tools, home):
+                    tripped = name or "tool"
+                    break
+                why = engine_grants.grok_args_refusal(name, args, folder, secrets)
+                if why:
+                    tripped = name or "tool"
+                    secret_guard.note_blocked(f"grok-member:{user_id}", why, name)
+                    break
+            if recheck.due() and not await asyncio.to_thread(recheck.still_granted):
+                revoked = True
+                break
+            if et in ("tool_call", "usage", "meta"):
+                yield ev
+            else:
+                held.append(ev)
+    finally:
+        g.stop()
+        await stream.aclose()
+    if revoked:
+        yield {"type": "error", "content": _ENGINE_REVOKED_NOTE}
+        return
+    if tripped:
+        print(f"[member chat] granted grok turn {tag}: step {tripped[:80]!r} is not allowed, turn stopped",
+              file=sys.stderr)
+        yield {"type": "error", "content": f"Grok Build reached for a tool it may not use here ({tripped[:60]}); "
+                                           "the turn was stopped."}
+        return
+    for ev in _engine_grant_scrub(held, str(turn_key or "")):
+        yield ev
+
+
+async def _cli_sub_doc(g, prompt, model, with_input=False):
     """Một lượt engine CLI (Antigravity hoặc Grok) -> hợp đồng sự kiện của `_api_stream`.
+
+    `with_input` (2026-12-17): each `tool_call` also carries the step's raw arguments as `input`, for a caller that
+    judges them (`_grok_member_granted_stream`). That caller removes them before passing the event on.
 
     Dùng chung được vì hai engine đã phát cùng một hợp đồng {tool_call, final, usage, error};
     viết lại là hai bản dễ lệch nhau.
@@ -5770,9 +6173,12 @@ async def _cli_sub_doc(g, prompt, model):
                 if txt.startswith(shown) and txt[len(shown):].strip():
                     yield {"type": "text", "content": txt[len(shown):]}
         elif et == "tool_call":
-            yield {"type": "tool_call", "tool": ev.get("name") or "",
+            out = {"type": "tool_call", "tool": ev.get("name") or "",
                    "detail": tool_label.chi_tiet(ev), **turn_plan.fields(ev),
                    "content": f"⚙ {ev.get('name') or 'tool'}"}
+            if with_input:
+                out["input"] = ev.get("input")
+            yield out
         elif et == "usage":
             usage = ev   # passed on once, after the turn: see below
         elif et == "error":
@@ -5859,8 +6265,12 @@ def _claude_sub_stream_tools(model, messages, reasoning="off", *, brain=None, ta
     cli.mcp_config = mcp_hub.claude_config_path(mode, vault_root=vault, bot=True, bearer=turn_key)
     cli.mcp_strict = cli.mcp_config is not None
     # Lớp hai cho OWNER_ONLY_TOOLS (0.77.0): hub đã giấu nhờ header X-Uneti-Bot, chặn thêm ở đây phòng hub đổi.
+    # The turn of an account that is not the owner keeps the customer inbox tools (C6, mcp_hub.hidden_tools): the hub
+    # lists them only for an account that holds an inbox, and the plugin checks each call.
+    account = identity.turn_account(turn_context.current()) if turn_key else ""
+    hidden = mcp_hub.hidden_tools(account) if account else mcp_hub.OWNER_ONLY_TOOLS
     cli.disallowed_tools = (list(BOT_CAM_NATIVE) + ["Skill", "SlashCommand"]
-                            + [f"mcp__uneti__{t}" for t in sorted(mcp_hub.OWNER_ONLY_TOOLS)])
+                            + [f"mcp__uneti__{t}" for t in sorted(hidden)])
     stream = _claude_sub_doc(cli, _claude_kem_anh(messages, _cli_do_sau(cli, reasoning, prompt)), model)
     return _drop_file_after(stream, cli.mcp_config) if turn_key else stream
 
@@ -7682,6 +8092,16 @@ async def _widen_io_pool():
         print(f"[io pool] kept the default pool: {type(e).__name__}: {e}", file=sys.stderr)
 
 
+@app.on_event("startup")
+async def _codex_storage_before_workers():
+    # Before any chat, warm CLI or background worker can open an account.
+    if os.getenv("UNETI_CODEX_REBUILD") == "1":
+        import codex_log_janitor
+        import codex_rebuild
+        if codex_log_janitor.enabled():
+            await asyncio.to_thread(codex_rebuild.maintenance, codex_log_janitor.codex_homes(), startup=True)
+
+
 def _project_brain_key(raw: str) -> str:
     """Canonical path of a brain stored in `projects.brain` or `sessions.brain`, "" when unknown (a folder that is
     gone keeps its value: moving its projects to the default brain would mix two brains' files)."""
@@ -7752,6 +8172,14 @@ async def _warm_shared_ssl():
     """Build the one SSL context every httpx client shares (ssl_shared.py) on a worker thread, so not even the first
     client loads the certificate bundle on the event loop."""
     await asyncio.to_thread(ssl_shared.warm)
+
+
+@app.on_event("startup")
+async def _install_count_on_start():
+    """The daily install count (install_ping.py): the server starting is activity. Starts a daemon thread and returns
+    at once; with no counting server configured, or the Settings switch off, nothing is sent."""
+    import install_ping
+    install_ping.poke("start")
 
 
 @app.on_event("startup")
@@ -7995,7 +8423,7 @@ async def _codex_log_sweep(dry_run: bool = False) -> dict:
 
 @app.on_event("startup")
 async def _codex_log_janitor_start():
-    """Once a day, delete Codex session logs older than 7 days and keep each account's logs under 3 GB
+    """Once a day, delete Codex session logs older than 7 days and keep each account's logs within budget
     (UNETI_CODEX_LOG_DAYS, UNETI_CODEX_LOG_MAX_GB; UNETI_CODEX_LOG_CLEANUP=0 turns it off). Starts 7 minutes after
     start-up, apart from the worktree cleanup."""
     import codex_log_janitor
@@ -8003,14 +8431,18 @@ async def _codex_log_janitor_start():
     async def _loop():
         await asyncio.sleep(420)
         while True:
+            started = time.monotonic()
             try:
                 if codex_log_janitor.enabled():
-                    await _codex_log_sweep()
+                    report = await _codex_log_sweep()
+                    if not report.get("skipped"):
+                        import codex_rebuild
+                        await codex_rebuild.idle_windows(codex_log_janitor.codex_homes(), codex_log_janitor.enabled)
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
                 print(f"[codex logs] loop: {type(e).__name__}: {e}", file=sys.stderr)
-            await asyncio.sleep(codex_log_janitor.INTERVAL_SECONDS)
+            await asyncio.sleep(max(60, codex_log_janitor.INTERVAL_SECONDS - (time.monotonic() - started)))
     _CODEX_LOG_TASKS.add(asyncio.create_task(_loop()))
 
 
@@ -9665,6 +10097,12 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         # {"ok": true} và nút vẫn hiện "Đã lưu". Một cụm cài đặt mới mà quên nhánh của nó thì
         # người dùng bấm lưu, thấy báo thành công, F5 xong mất sạch - không lỗi, không log.
         lc = cfg.setdefault("locale", {})
+        if "output_language" in patch:
+            mode = patch["output_language"]
+            if not isinstance(mode, str) or (mode not in ("interface", "auto") and mode not in lang_registry.LANGS):
+                return JSONResponse({"ok": False, "error": localefmt.chu(
+                    "Ngôn ngữ trả lời không hợp lệ", "Invalid response language")}, status_code=400)
+            lc["output_language"] = mode
         if "reply_lang" in patch:
             # 2026-11-15 (owner): the language setting is the interface's only; UNETI AI replies in the language of
             # whoever writes. A page cached from before may still send a pin: it is not stored.
@@ -9704,6 +10142,8 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
     elif section == "general":
         if "workspace_name" in patch:
             cfg["workspace_name"] = patch["workspace_name"] or "UNETI AI"
+        if "install_ping" in patch:   # the daily install count switch at the bottom of Settings (install_ping.py)
+            cfg["install_ping"] = bool(patch["install_ping"])
         if cfg.get("setup_step") and patch.get("setup_step") in (2, 3, 4):
             cfg["setup_step"] = patch["setup_step"]
             if isinstance(patch.get("setup_names"), dict):
@@ -10102,6 +10542,9 @@ async def settings_set(section: str = Form(...), data: str = Form("{}")):
         return JSONResponse({"ok": False, "error": localefmt.chu("section không hợp lệ", "invalid section")}, status_code=400)
 
     cfgmod.write_settings(cfg)
+    if section == "general" and "install_ping" in patch:
+        import install_ping
+        install_ping.forget()   # the next activity reads the new switch, not a remembered "off"
     _only_switches = bool(patch) and set(patch) <= ({claude_update.SETTING_KEY, codex_update.SETTING_KEY}
                                                      | set(cli_self_update.SETTING_KEYS.values()))
     if section == "model" and not _only_switches:
@@ -11010,6 +11453,19 @@ def _brain_paths_changed() -> None:
 brain_ident.set_default_dir(_default_brain_dir)
 
 
+def _scaffold_own_sub_brain(root) -> None:
+    """own_sub_brain.create: seed a new Sub Brain as POST /brains/new seeds a brain, and lift a tombstone left by a brain
+    of the same folder deleted before."""
+    _ensure_brain_scaffold(root)
+    try:
+        git_brain.clear_tombstone(BRAINS_DIR, Path(str(root)).name)
+    except Exception as e:  # noqa: BLE001 - the brain is made either way
+        print(f"[own sub brain] tombstone of {Path(str(root)).name}: {e}", file=sys.stderr)
+
+
+own_sub_brain.set_hooks(scaffold=_scaffold_own_sub_brain, changed=lambda: _brain_paths_changed())
+
+
 def _brain_root(brain: str) -> str:
     if not brain or brain == "brain":
         return str(_default_brain_dir())
@@ -11060,7 +11516,7 @@ def _inherited_repos(row, persona, brain: str) -> list:
             print(f"[repo seed] project {pid}: {type(e).__name__}: {e}", file=sys.stderr)
     if persona and persona[0] == "agent":
         try:
-            names += agent_assets.repo_names(_read_md(_agents_dir(brain) / f"{persona[1]}.md")[0])
+            names += agent_assets.repo_names(_read_md(_agent_read_path(brain, persona[1]))[0])
         except Exception as e:  # noqa: BLE001
             print(f"[repo seed] agent {persona[1]}: {type(e).__name__}: {e}", file=sys.stderr)
     return names
@@ -11799,9 +12255,14 @@ def _list_brains_sync() -> dict:
                 is_default = False
             # `name` stays the FOLDER (the brain's address: delete, /brains/<folder>/..., backups); `label` is what to show
             # (0.219.0, brain_label): a rename sets the label and never moves the folder.
+            # F1 (sub_brain.py): `parent` is the folder of the main brain a sub brain is drawn under, "" for a main brain.
+            try:
+                main = sub_brain.parent_root(p)
+            except Exception:
+                main = None
             out.append({"name": p.name, "label": brain_label.display(p), "path": str(p), "notes": notes,
                         "notes_capped": notes >= _BRAINS_MD_CAP,
-                        "is_default": is_default})
+                        "is_default": is_default, "parent": main.name if main is not None else ""})
     except Exception as e:
         return {"dir": str(base), "brains": [], "error": str(e)}
     # Counts of brains that are gone are dropped, so the memory never outgrows the list of brains.
@@ -11933,22 +12394,37 @@ async def sessions_set_pin_order(order: str = Form("[]")):
 
 
 @app.post("/brains/new")
-async def new_brain(name: str = Form(...)):
-    """Tạo brain mới = folder con trong BRAINS_DIR + seed cấu trúc chuẩn."""
+async def new_brain(name: str = Form(...), parent: str = Form("")):
+    """Tạo brain mới = folder con trong BRAINS_DIR + seed cấu trúc chuẩn.
+
+    `parent` (F1, sub_brain.py): the folder of a main brain makes the new brain a sub brain of it. The folder is still
+    a sibling in BRAINS_DIR; only its own UNETI/brain.json names the main brain."""
     safe = _safe_brain_name(name)
     if not safe:
         return JSONResponse({"ok": False, "error": localefmt.chu("Tên brain không hợp lệ", "Invalid brain name")}, status_code=400)
     root = Path(BRAINS_DIR) / safe
     if root.exists():
         return JSONResponse({"ok": False, "error": localefmt.chu("Brain đã tồn tại", "Brain already exists")}, status_code=400)
+    parent_folder = parent.strip() if isinstance(parent, str) else ""   # a direct call gets the Form default
+    if parent_folder:
+        why = sub_brain.check_parent(BRAINS_DIR, parent_folder)
+        if why:
+            msg = {
+                "nested": localefmt.chu("Brain này là bộ não con, không chứa được bộ não con khác.",
+                                        "That brain is a sub brain, so it cannot hold another sub brain."),
+                "missing": localefmt.chu("Không có bộ não chính này.", "That main brain does not exist."),
+            }.get(why) or localefmt.chu("Bộ não chính không hợp lệ", "Invalid main brain")
+            return JSONResponse({"ok": False, "error": msg, "code": why}, status_code=404 if why == "missing" else 400)
     try:
         _ensure_brain_scaffold(root)
+        if parent_folder:
+            sub_brain.write_parent(root, parent_folder)
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
     finally:
         _brain_paths_changed()
     git_brain.clear_tombstone(BRAINS_DIR, safe)   # dựng lại não cùng tên -> gỡ giấy báo tử để không bị xoá oan
-    return {"ok": True, "name": safe, "path": str(root)}
+    return {"ok": True, "name": safe, "path": str(root), "parent": parent_folder}
 
 
 @app.post("/brains/label")
@@ -12006,6 +12482,14 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
                                                                  "The default Brain cannot be deleted. Make another brain the default first.")}, status_code=400)
     if not root.is_dir():
         return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại", "Brain does not exist")}, status_code=404)
+    # F1: a main brain that still has sub brains stays. Deleting it would leave them as main brains that no longer read
+    # what they were made to read, without a word.
+    subs = await asyncio.to_thread(sub_brain.children, BRAINS_DIR, safe)
+    if subs:
+        return JSONResponse({"ok": False, "code": "has_sub_brains", "sub_brains": subs,
+                             "error": localefmt.chu(f"Brain này còn {len(subs)} bộ não con. Xoá các bộ não con trước.",
+                                                    f"This brain still has {len(subs)} sub brain(s). Delete them first.")},
+                            status_code=400)
     trash_dir = str(cfgmod.STATE_DIR / "brain-trash")
 
     def _trash_and_mark():
@@ -12027,6 +12511,9 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
                             status_code=500)
     finally:
         _brain_paths_changed()
+    # An own Sub Brain's record outside the brain goes with it (own_sub_brain.py, 2026-12-20): a brain made later under
+    # this name must not be taken for it.
+    await asyncio.to_thread(own_sub_brain.forget_folder, Path(BRAINS_DIR) / safe)
 
     _eager_brain_sync()   # đẩy lệnh xoá + tombstone lên remote NGAY thay vì chờ chu kỳ 6h
     return {"ok": True, "name": safe, "trashed": bool(dest)}
@@ -12080,6 +12567,12 @@ async def brain_set_default(brain: str = Form(...)):
         old = None
     if old is not None and root == old:
         return {"ok": True, "name": root.name, "label": brain_label.display(root), "unchanged": True}
+    # F1: the default brain is always a main brain (the owner's choice, 2026-12-16): a sub brain gets no star.
+    if sub_brain.is_sub(root):
+        return JSONResponse({"ok": False, "code": "sub_brain",
+                             "error": localefmt.chu("Bộ não con không đặt làm mặc định được. Chọn một bộ não chính.",
+                                                    "A sub brain cannot be the default. Pick a main brain.")},
+                            status_code=400)
     # Projects still saved by the short name "brain" belong to the brain that is the default until now: pin them to its
     # path before the short name starts meaning another brain.
     await asyncio.to_thread(_rekey_projects)
@@ -12446,11 +12939,12 @@ def _agent_recall_prepare(brain, slug, memory_text=None, meta=None):
         return None
     try:
         if meta is None:
-            meta = _read_md(_agents_dir(brain) / f"{slug}.md")[0]
+            meta = _read_md(_agent_read_path(brain, slug))[0]
         if memory_text is None:
             memory_text = _agent_memory(brain, slug)
+        # F1b: an inherited assistant's attached documents live in the main brain (`_agent_asset_brain`).
         return _agent_recall_engine().prepare(_agent_recall_scope(brain, slug), memory_text,
-                                              _agent_recall_documents(brain, meta))
+                                              _agent_recall_documents(_agent_asset_brain(brain, slug), meta))
     except Exception as _e:  # noqa: BLE001 - recall is an optimisation: the whole memory is the safe fallback
         print(f"[agent recall] {slug}: {type(_e).__name__}: {_e}", file=sys.stderr)
         return None
@@ -12518,7 +13012,7 @@ agent_recall.set_turn_hook(_agent_recall_turn_block)
 
 def _agent_recall_tool_host(vault_root, slug):
     """For the uneti_recall hub tool: (engine, Prepared or None) of assistant `slug` in the brain at `vault_root`."""
-    if not (_agents_dir(vault_root) / f"{slug}.md").is_file():
+    if not (_agent_read_path(vault_root, slug)).is_file():
         return _agent_recall_engine(), None
     return _agent_recall_engine(), _agent_recall_prepare(vault_root, slug)
 
@@ -12712,6 +13206,26 @@ def agents_index(brain: str, *, kem_prompt: bool = True) -> list:
                     "avatar": agent_avatar.for_agent(meta, f.stem)})
         if kem_prompt:
             out[-1]["prompt"] = body
+    # F1b: a sub brain also lists its main brain's assistants it has no file of its own for, marked so the page can say
+    # where they come from. Their chats, memory and edits stay in the sub brain.
+    main_dir = _main_agents_dir(brain)
+    if main_dir is not None and main_dir.is_dir():
+        own = {a["slug"] for a in out}
+        main_name = sub_brain.declared_parent(_brain_root(brain))
+        for f in sorted(main_dir.glob("*.md")):
+            if uneti_core.is_core_slug(f.stem) or f.stem in own or _agent_file(brain, f.stem):
+                continue
+            meta, body = _read_md(f)
+            out.append({"slug": f.stem, "name": meta.get("name", f.stem),
+                        "role": meta.get("role", ""), "skills": meta.get("skills", []) or [],
+                        "model": meta.get("model", ""), **_agent_tag_fields(meta),
+                        "model_provider": meta.get("model_provider", ""),
+                        "chatgpt_voice": meta.get("chatgpt_voice", ""),
+                        "pinned": bool(meta.get("pinned")),
+                        "avatar": agent_avatar.for_agent(meta, f.stem),
+                        "inherited": True, "main_brain": main_name})
+            if kem_prompt:
+                out[-1]["prompt"] = body
     # last_chat_at: mốc chat gần nhất với agent này. `moc_cap_nhat_theo_kenh` là hàm của
     # Task 3 (SessionStore), CHƯA tồn tại nếu Task 2 chạy trước - try/except rơi về {} để
     # Task 2 tự đứng vững một mình; nhớ quay lại kiểm khi Task 3 xong.
@@ -12765,19 +13279,24 @@ _CORE_AUTO_DONE: set = set()
 
 
 def _core_auto_on(brain: str) -> None:
-    """Auto (Resonance) is always on for UNETI AI Core (owner, 05/11/2026): register it and switch it on, once per brain
-    per process. A missing entry needs nothing from the owner: the brain's UNETI AI Core file is made right here."""
+    """Auto (Resonance) is always on for UNETI AI Core (owner, 05/11/2026): register it, switch it on and keep it
+    `active`. A missing entry needs nothing from the owner: the brain's UNETI AI Core file is made right here.
+
+    Issue #2500: a Core key marked `missing` while switched on was left that way, because the repair only ran for a
+    key that was off, and only once per process. The registry row is now read on every call (one SQLite read) and a
+    `missing` Core is confirmed back whatever its switch; only making the file is remembered per process."""
     try:
         bkey = _brain_key(brain)
-        if not bkey or bkey in _CORE_AUTO_DONE:
+        if not bkey:
             return
-        uneti_core.ensure_file(_brain_root(brain))
+        if bkey not in _CORE_AUTO_DONE:
+            uneti_core.ensure_file(_brain_root(brain))
         rs = _resonance_store()
         owner = resonance_store.Principal("owner", "owner", bkey)
         live = rs.agent(bkey, uneti_core.SLUG)
+        if live is not None and live.get("status") == "missing":
+            live = rs.agent_confirm(owner, live["agent_key"], True)
         if live is None or not live.get("enabled"):
-            if live is not None and live.get("status") == "missing":
-                rs.agent_confirm(owner, live["agent_key"], True)
             rs.agent_set_enabled(owner, uneti_core.SLUG, True)
         _CORE_AUTO_DONE.add(bkey)
     except Exception as e:  # noqa: BLE001 - never fail the Partners page over this
@@ -12851,11 +13370,13 @@ def agent_get(slug: str = Query(...), brain: str = Query("brain")):
         e = _uneti_core_entry(brain)
         # The editor gets the role as stored (saving it unchanged must not swap in the translated line).
         return {**e, "role": str(_cm.get("role") or e["role"]), "chatgpt_voice": str(_cm.get("chatgpt_voice") or ""), "prompt": _cb}
-    path = _agent_md_path(brain, slug)
+    path = _agent_read_file(brain, slug)
     if not path:
         return JSONResponse({"error": localefmt.chu("Không tìm thấy trợ lý", "Assistant not found")}, status_code=404)
     meta, body = _read_md(path)
-    return {"slug": slug, "name": meta.get("name", slug), "role": meta.get("role", ""),
+    inherited = _agent_md_path(brain, slug) is None   # F1b: the main brain's file; saving makes the sub brain's copy
+    return {"slug": slug, "inherited": inherited,
+            "main_brain": sub_brain.declared_parent(_brain_root(brain)) if inherited else "", "name": meta.get("name", slug), "role": meta.get("role", ""),
             "skills": meta.get("skills", []) or [], "model": meta.get("model", ""),
             **_agent_tag_fields(meta), "model_provider": meta.get("model_provider", ""),
             "chatgpt_voice": meta.get("chatgpt_voice", ""),
@@ -12924,6 +13445,8 @@ async def save_agent(name: str = Form(...), role: str = Form(""), skills: str = 
         # và chạy ở worker. Đọc ngoài khoá rồi mới khoá lúc ghi thì một thao tác thêm/bỏ tag chen giữa sẽ
         # bị snapshot cũ của form ghi đè (review PR #617 vòng 1, R4).
         with _AGENT_META_LOCK:
+            if not creating and not core:
+                _fork_inherited_agent(brain, slug)   # F1b: saving an inherited assistant saves the sub brain's copy
             if creating and path.is_file():
                 n = 2
                 while (_agents_dir(brain) / f"{slug}-{n}.md").is_file():
@@ -12996,7 +13519,16 @@ async def delete_agent(slug: str = Form(...), brain: str = Form("brain")):
             f = _agent_file(brain, slug)
             if f:
                 f.unlink()
-    await asyncio.to_thread(_xoa)
+                return None
+            # F1b: an assistant this sub brain only inherits belongs to its main brain, which a sub brain never writes.
+            if _inherited_agent_file(brain, slug) is not None:
+                return JSONResponse({"ok": False, "code": "inherited", "error": localefmt.chu(
+                    "Trợ lý này thuộc Bộ não chính. Xoá nó ở Bộ não chính.",
+                    "This assistant belongs to the main brain. Delete it there.")}, status_code=400)
+            return None
+    _refused = await asyncio.to_thread(_xoa)
+    if _refused is not None:
+        return _refused
     try:
         await asyncio.to_thread(_clear_agent_chat_pins, brain, slug)
     except Exception as e:  # noqa: BLE001 - a pin left behind only applies if the name is used again
@@ -13059,6 +13591,95 @@ def _agent_file(brain: str, slug: str):
     return None
 
 
+def _main_sub_dir(brain, new_name: str, old_rel: str):
+    """F1b: `_brain_sub` of the main brain when `brain` is a sub brain, else None. Never creates a folder there: a
+    sub brain only reads its main brain. D10: None for an account that may not open the main brain
+    (sub_brain.readable_parent)."""
+    main = sub_brain.readable_parent(_brain_root(brain))
+    if main is None:
+        return None
+    for d in (Path(main) / new_name, Path(main) / old_rel):
+        if d.is_dir():
+            return d
+    return None
+
+
+def _main_agents_dir(brain):
+    """F1b: the agents folder of the main brain when `brain` is a sub brain (sub_brain.py), else None."""
+    return _main_sub_dir(brain, "agents", "UNETI/agents")
+
+
+# Forks of an inherited workflow, one at a time: a pin and a save of the same workflow arriving together must not copy
+# the main brain's version over the save that just landed. Agent forks run under _AGENT_META_LOCK instead.
+_WORKFLOW_FORK_LOCK = __import__("threading").Lock()
+
+
+def _copy_into(src: Path, dst: Path) -> Path:
+    """Copy `src` to `dst` through a temporary file of its own, so two copies never share a temporary name."""
+    import tempfile
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(dst.parent), prefix="." + dst.name + ".", suffix=".fork")
+    os.close(fd)
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dst)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    return dst
+
+
+def _agent_asset_brain(brain, slug):
+    """The brain an agent's pinned documents are read from: its main brain while the sub brain only inherits it (the
+    paths were pinned there), else `brain` itself. Read only, like the rest of the main brain."""
+    if _inherited_agent_file(brain, slug) is None:
+        return brain
+    main = sub_brain.readable_parent(_brain_root(brain))
+    return str(main) if main is not None else brain
+
+
+def _inherited_agent_file(brain, slug):
+    """The main brain's `<slug>.md` that a sub brain shows as its own, or None: none when the sub brain has its own file
+    (its own wins), for UNETI AI Core (every brain has its own) and for a bad slug. Read only: every write goes through
+    `_fork_inherited_agent` first, so the main brain is never written from a sub brain."""
+    if uneti_core.is_core_slug(slug) or not skill_router.valid_file_slug(slug) or _agent_file(brain, slug):
+        return None
+    d = _main_agents_dir(brain)
+    if d is None or not d.is_dir():
+        return None
+    import unicodedata
+    for form in dict.fromkeys((slug, unicodedata.normalize("NFC", slug), unicodedata.normalize("NFD", slug))):
+        f = d / f"{form}.md"
+        if f.is_file():
+            return f
+    return None
+
+
+def _agent_read_file(brain, slug):
+    """`_agent_md_path` for READING: the sub brain's own file, else the one it inherits from its main brain."""
+    return _agent_md_path(brain, slug) or _inherited_agent_file(brain, slug)
+
+
+def _agent_read_path(brain, slug):
+    """For a reader that builds the path itself and then checks `is_file()`: the file `_agent_read_file` finds, else
+    the sub brain's own path (missing), so such a reader behaves as before when there is nothing to inherit."""
+    own = _agents_dir(brain) / f"{slug}.md"
+    if uneti_core.is_core_slug(slug):
+        return own   # as before: a reader never makes UNETI AI Core's file
+    return _agent_read_file(brain, slug) or own
+
+
+def _fork_inherited_agent(brain, slug):
+    """Editing an agent a sub brain inherits: copy it into the sub brain first and edit the copy, so the main brain is
+    never written. Returns the copy's path, or None when there was nothing to copy. The agent's memory and chats stay
+    the sub brain's own (they always lived in the brain the chat ran in). The copy is the sub brain's own assistant, so
+    its pinned documents are then looked up in the sub brain, as for any assistant of that brain."""
+    src = _inherited_agent_file(brain, slug)
+    if src is None:
+        return None
+    return _copy_into(src, _agents_dir(brain) / src.name)
+
+
 def _agent_assets_sua(brain: str, slug: str, doi):
     """Đọc trợ lý, để `doi(meta)` sửa danh sách, ghi lại. Trả (ket_qua, loi_JSONResponse).
 
@@ -13068,6 +13689,7 @@ def _agent_assets_sua(brain: str, slug: str, doi):
     # Tìm, đọc, ghi trong khoá ghi agent và ở worker (nơi gọi dùng asyncio.to_thread): xoá agent đang
     # đợi khoá thì không bị lần ghi này tạo lại file, và thêm/bỏ tag cùng lúc không bị ghi đè (R5).
     with _AGENT_META_LOCK:
+        _fork_inherited_agent(brain, slug)   # F1b
         f = _agent_md_path(brain, slug)
         if not f:
             return None, JSONResponse({"error": "not found"}, status_code=404)
@@ -13093,7 +13715,7 @@ def _agent_add_doc(brain: str, slug: str, rel: str, name: str = ""):
 
 @app.get("/agents/{slug}/assets")
 async def agent_assets_list(slug: str, brain: str = Query("brain")):
-    f = _agent_md_path(brain, slug)
+    f = _agent_read_file(brain, slug)   # F1b: an inherited assistant shows its list too; adding to it makes the copy
     if not f:
         return JSONResponse({"error": "not found"}, status_code=404)
     meta, _body = _read_md(f)
@@ -13335,11 +13957,53 @@ def skill_get(slug: str = Query(...), brain: str = Query("brain")):
             if cand.is_file():
                 smd = cand
                 break
+    inherited = ""
+    if not smd:
+        # F1: a sub brain shows its main brain's skill to read; saving it writes a copy into the sub brain (POST /skills
+        # writes the canonical folder of the brain asked), never the main brain's file.
+        found = skill_router.resolve_inherited(root, slug)
+        if found is not None and Path(found[0]).resolve() != Path(root).resolve():
+            smd, inherited = found[1], Path(found[0]).name
     if not smd or not smd.is_file():
         return JSONResponse({"error": localefmt.chu("Không tìm thấy skill", "Skill not found")}, status_code=404)
     meta, body = _read_md(smd)
     return {"slug": slug, "name": meta.get("name", slug), "description": meta.get("description", ""),
-            "group": meta.get("group") or "Chung", "body": body}
+            "group": meta.get("group") or "Chung", "body": body, "main_brain": inherited}
+
+
+def _copy_skill_folder(src: Path, dst: Path) -> None:
+    """F1b: copy a main brain's skill folder into a sub brain as plain files. A link inside the skill folder is copied
+    as the content it points to; a link that leaves the folder, and every folder link, is left out, so the copy never
+    holds a link back into the main brain that a later edit of "its own" skill would write through."""
+    base = src.resolve()
+
+    def _skip(folder, names):
+        out = []
+        for name in names:
+            p = Path(folder) / name
+            if not p.is_symlink():
+                continue
+            try:
+                target = p.resolve()
+            except OSError:
+                out.append(name)
+                continue
+            if p.is_dir() or not (target == base or base in target.parents):
+                out.append(name)
+        return out
+
+    shutil.copytree(src, dst, symlinks=False, ignore=_skip)
+
+
+# The check and the copy of an inherited skill run under one lock: a second save of the same skill waits for the copy,
+# then finds it and edits it, instead of having its edit overwritten by the copy still running.
+_SKILL_FORK_LOCK = __import__("threading").Lock()
+
+
+def _fork_inherited_skill(src: Path, dst: Path) -> None:
+    with _SKILL_FORK_LOCK:
+        if not dst.exists():
+            _copy_skill_folder(src, dst)
 
 
 @app.post("/skills")
@@ -13365,6 +14029,12 @@ async def save_skill(name: str = Form(...), description: str = Form(""), group: 
     # SỬA skill đang TẮT thì GIỮ nguyên trạng thái tắt (ghi lại vào .disabled), không tự bật lên
     # + không để lại bản mồ côi. Skill MỚI (chưa có ở đâu) → ghi vào vị trí BẬT (mặc định bật).
     disabled_dir = sk / ".disabled" / slug
+    # F1b: saving a skill this sub brain only inherits copies the main brain's whole skill folder (references, scripts,
+    # translations) into the sub brain first, then edits the copy. The main brain is never written.
+    if not disabled_dir.is_dir() and not skill_router.resolve_skill_file(root, slug):
+        found = skill_router.resolve_inherited(root, slug)
+        if found is not None and Path(found[0]).resolve() != Path(root).resolve():
+            await asyncio.to_thread(_fork_inherited_skill, found[1].parent, sk / slug)
     d = disabled_dir if disabled_dir.is_dir() else (sk / slug)
     d.mkdir(parents=True, exist_ok=True)
     meta = {"name": name, "description": description, "group": (group or "Chung").strip()}
@@ -15192,6 +15862,38 @@ async def files_taskcheck(brain: str = Form("brain"), path: str = Form(...),
 
 
 # ---- Workflows ----
+def _main_workflows_dir(brain):
+    """F1b: the workflows folder of the main brain when `brain` is a sub brain (sub_brain.py), else None."""
+    return _main_sub_dir(brain, "workflows", "UNETI/workflows")
+
+
+def _inherited_workflow_file(brain, slug):
+    """The main brain's workflow `<slug>.md` a sub brain runs as its own, or None (the sub brain has its own, or the
+    slug is bad). Read only, as `_inherited_agent_file`."""
+    if not skill_router.valid_file_slug(slug) or (_workflows_dir(brain) / f"{slug}.md").is_file():
+        return None
+    d = _main_workflows_dir(brain)
+    if d is None:
+        return None
+    f = d / f"{slug}.md"
+    return f if f.is_file() else None
+
+
+def _workflow_read_path(brain, slug):
+    """The workflow file a reader opens: the sub brain's own, else the one it inherits, else the own path (missing)."""
+    return _inherited_workflow_file(brain, slug) or (_workflows_dir(brain) / f"{slug}.md")
+
+
+def _fork_inherited_workflow(brain, slug):
+    """Copy an inherited workflow into the sub brain before it is edited there (`_fork_inherited_agent`). The check and
+    the copy run under one lock, so a second edit arriving meanwhile finds the copy and leaves it alone."""
+    with _WORKFLOW_FORK_LOCK:
+        src = _inherited_workflow_file(brain, slug)
+        if src is None:
+            return None
+        return _copy_into(src, _workflows_dir(brain) / src.name)
+
+
 def workflows_index(brain: str) -> list:
     """Danh sách workflow của một brain. Lõi thuần, dùng chung cho GET /workflows và Telegram."""
     out = []
@@ -15203,6 +15905,22 @@ def workflows_index(brain: str) -> list:
                     "group": _nhom_cua(meta),
                     "pinned": bool(meta.get("pinned")),
                     "steps": meta.get("steps", []) or []})
+    # F1b: a sub brain also lists the main brain's workflows it has no file of its own for. They run in the sub brain.
+    main_dir = _main_workflows_dir(brain)
+    if main_dir is not None and main_dir.is_dir():
+        own = {w["slug"] for w in out}
+        main_name = sub_brain.declared_parent(_brain_root(brain))
+        for f in sorted(main_dir.glob("*.md")):
+            if f.stem in own:
+                continue
+            meta, _ = _read_md(f)
+            out.append({"slug": f.stem, "name": meta.get("name", f.stem),
+                        "status": workflow_graph.workflow_status(meta),
+                        "description": meta.get("description", ""),
+                        "group": _nhom_cua(meta),
+                        "pinned": bool(meta.get("pinned")),
+                        "steps": meta.get("steps", []) or [],
+                        "inherited": True, "main_brain": main_name})
     # Mốc chạy gần nhất để trang Cộng sự/Studio biết workflow nào còn "sống": đọc một lần
     # cho CẢ danh sách (moc_moi_nhat_theo_slug group theo brain) thay vì N lần lay() riêng lẻ.
     try:
@@ -15246,7 +15964,7 @@ def workflow_manifests(brain: str) -> list[dict]:
 
 def load_workflow_graph(brain: str, slug: str):
     """Đọc một workflow thành đồ thị đã kiểm tra hợp lệ; None nếu thiếu hoặc sai."""
-    path = _workflows_dir(brain) / f"{slug}.md"
+    path = _workflow_read_path(brain, slug)
     if not path.exists():
         return None
     try:
@@ -15270,6 +15988,7 @@ async def save_workflow(name: str = Form(...), description: str = Form(""), step
     except Exception:
         steps_list = []
     # Giữ khoá frontmatter lạ, cùng lý do với save_agent ở trên (vd `pinned`).
+    await asyncio.to_thread(_fork_inherited_workflow, brain, slug)   # F1b: edit the sub brain's own copy
     _wf_path = _workflows_dir(brain) / f"{slug}.md"
     meta = dict(_read_md(_wf_path)[0] or {}) if _wf_path.is_file() else {}
     meta.update({"type": "workflow", "name": name, "slug": slug, "status": status,
@@ -15280,6 +15999,7 @@ async def save_workflow(name: str = Form(...), description: str = Form(""), step
 
 @app.post("/workflows/toggle")
 async def toggle_workflow(slug: str = Form(...), brain: str = Form("brain")):
+    await asyncio.to_thread(_fork_inherited_workflow, brain, slug)   # F1b
     f = _workflows_dir(brain) / f"{slug}.md"
     if not f.exists():
         return {"ok": False, "error": "not found"}
@@ -15318,6 +16038,15 @@ async def capability_meta(kind: str = Form(...), slug: str = Form(...),
     if not thu_muc:
         return JSONResponse({"ok": False, "error": localefmt.chu("kind phải là agent hoặc workflow", "kind must be agent or workflow")},
                             status_code=400)
+    if skill_router.valid_file_slug(slug):
+        # F1b: a pin, group or tag on an agent or workflow this sub brain inherits lands on the sub brain's own copy.
+        if (kind or "").strip() == "agent":
+            def _fork():
+                with _AGENT_META_LOCK:
+                    _fork_inherited_agent(brain, slug)
+            await asyncio.to_thread(_fork)
+        else:
+            await asyncio.to_thread(_fork_inherited_workflow, brain, slug)
     f = thu_muc(brain) / f"{slug}.md"
     if not f.is_file():
         return JSONResponse({"ok": False, "error": localefmt.chu(f"không thấy {kind} '{slug}'", f"{kind} '{slug}' not found")},
@@ -15474,6 +16203,10 @@ async def delete_workflow(slug: str = Form(...), brain: str = Form("brain")):
     f = _workflows_dir(brain) / f"{slug}.md"
     if f.exists():
         f.unlink()
+    elif _inherited_workflow_file(brain, slug) is not None:
+        return JSONResponse({"ok": False, "code": "inherited", "error": localefmt.chu(
+            "Quy trình này thuộc Bộ não chính. Xoá nó ở Bộ não chính.",
+            "This workflow belongs to the main brain. Delete it there.")}, status_code=400)
     return {"ok": True}
 
 # ---- Xuất / Nhập năng lực (chia sẻ agent/skill/workflow qua file .zip) ----
@@ -16507,7 +17240,7 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         """`surface` (dm, team, kanban, workflow): where this prompt runs, known by the host. Only with it can an
         owner-applied procedure overlay (M5) be added; `agent_key`/`session_created_at` narrow it (see
         _agent_procedure_block)."""
-        ameta, abody = _read_md(_agents_dir(brain) / f"{aslug}.md")
+        ameta, abody = _read_md(_agent_read_path(brain, aslug))
         amem = _agent_memory(brain, aslug)
         # 2026-11-27: a large memory becomes its rules plus a map (agent_recall.py); the rest is searched per message.
         _recall = _agent_recall_prepare(brain, aslug, amem, ameta)
@@ -16519,30 +17252,51 @@ def _workflow_agent_helpers(brain, tools, mode=None):
         # Đây là cơ chế "tự thông minh lên LÚC DÙNG" chủ repo chốt 16/08: agent tự đúc
         # bài học ngay trong lượt chạy, KHÔNG có job nền nào quét hàng loạt.
         mem_path = _brain_memory_dir(brain) / "agents" / aslug / "MEMORY.md"
+        # F1b: an assistant the sub brain only inherits had its documents pinned in the main brain: read them there.
+        asset_brain = _agent_asset_brain(brain, aslug)
+        assets = _agent_assets_block(asset_brain, ameta)
+        if assets and asset_brain != brain and mcp_hub._owner_side_turn():
+            # Only the owner's side may open the main brain (mcp_hub._main_brain_path): a bot's turn gets the preloaded
+            # text above and no path it could not open anyway.
+            assets += (f"These paths are inside the main brain ({asset_brain}), read only: open one by its absolute "
+                       "path there.\n")
+        english = localefmt.ngon_ngu_tra_loi() != lang_registry.MAC_DINH
+        name, role = ameta.get("name", aslug), ameta.get("role", "")
+        skills = ", ".join(ameta.get("skills", []) or [])
+        intro = (f"You are assistant **{name}**. Role: {role}\n{abody}\n\n"
+                 f"Available skills: {skills or '(none)'}. Use them as needed.\n"
+                 if english else f"Bạn là agent **{name}**.\nVai trò: {role}\n{abody}\n\n"
+                 f"Skills khả dụng: {skills or '(không)'}. Dùng skill khi cần.\n")
+        memory = (f"\n# Your memory (file: {mem_path}):\n{amem or '(empty)'}\n"
+                  if english else f"\n# Bộ nhớ của bạn (file: {mem_path}):\n{amem or '(chưa có ký ức nào)'}\n")
         sysprompt = (
-            f"Bạn là agent **{ameta.get('name', aslug)}**.\nVai trò: {ameta.get('role','')}\n{abody}\n\n"
-            f"Skills khả dụng: {', '.join(ameta.get('skills', []) or []) or '(không)'}. Dùng skill khi cần.\n"
-            + _agent_assets_block(brain, ameta)
-            + f"\n# Bộ nhớ của bạn (file: {mem_path}):\n{amem or '(chưa có ký ức nào)'}\n"
+            intro + assets + memory
             + (_AGENT_RECALL_NOTE.replace("{slug}", aslug) if (_recall is not None and _recall.indexed) else "")
             + _AGENT_LESSON_RULE.replace("{cap}", str(_BAI_HOC_TRAN))
-            + "\n# Luật chủ dặn: khi CHỦ nói rõ một luật lâu dài cho vai này (\"từ giờ\", \"luôn\", "
+            + ("\nApply explicit long-term owner rules immediately. For each new rule end with a separate "
+               "`UNETI_RULE: <one sentence preserving the owner's intent>` line. UNETI AI stores these permanently "
+               f"in `{agent_rules.OWNER_RULES_HEADER}`. Do not repeat stored rules. Use UNETI_LESSON for your own observations.\n"
+               + _EN_AGENT_TOOLS if english else
+               "\n# Luật chủ dặn: khi CHỦ nói rõ một luật lâu dài cho vai này (\"từ giờ\", \"luôn\", "
               "\"đừng bao giờ\", vd \"nhắn Zalo thì không dùng markdown\"), làm theo ngay VÀ kết thúc "
               "câu trả lời bằng một dòng riêng `UNETI_RULE: <luật một câu, giữ nguyên ý chủ>`. UNETI AI ghi "
               f"vào mục `{agent_rules.OWNER_RULES_HEADER}` của file bộ nhớ trên, mục này không bao giờ "
               "bị tự xoá. CHỈ dùng cho lời chủ dặn; bài học bạn tự rút ra thì vẫn là UNETI_LESSON. "
               "Luật đã có trong mục đó thì đừng phát lại.\n"
-            + _AGENT_TOOLKIT_BLOCK
+            + _AGENT_TOOLKIT_BLOCK)
             + (_agent_procedure_block(brain, aslug, surface, agent_key, session_created_at, skill_served) if surface else "")
-            + "\nLàm việc trong vault. Tập trung hoàn thành nhiệm vụ, trả kết quả rõ ràng, ngắn gọn."
+            + localefmt.reply_text("\nLàm việc trong vault. Tập trung hoàn thành nhiệm vụ, trả kết quả rõ ràng, ngắn gọn.",
+                            "\nWork in the vault. Complete the assignment and report clearly and concisely.")
         )
+        if surface != "dm":
+            sysprompt += lang_mod.khoi_ngon_ngu(_background_lang_decision())
         return (ameta.get("name", aslug), sysprompt,
                 (ameta.get("model") or "").strip() or None,
                 (ameta.get("model_provider") or "").strip())
 
     def _own_reasoning(aslug):
         try:
-            return _agent_own_reasoning(_read_md(_agents_dir(brain) / f"{aslug}.md")[0])
+            return _agent_own_reasoning(_read_md(_agent_read_path(brain, aslug))[0])
         except Exception:  # noqa: BLE001 - an unreadable assistant file means "no level set"
             return ""
     # Read by _step_reasoning_kw at the step call sites. An attribute, not a fifth return value: the 4-tuple of
@@ -16602,6 +17356,18 @@ _AGENT_LESSON_RULE = (
 # "bàn giao cho chuyên viên dang_tai" (không có agent nào tên vậy, không gọi tool nào) và hẹn
 # "có kết quả em báo lại ngay". Vai chuyên môn chỉ là CÁCH LÀM, không phải hàng rào công cụ:
 # agent chạy trên cùng hub tool với UNETI AI. Ba luật dưới chốt đúng ba lỗi đó.
+_EN_AGENT_TOOLS = """
+# Tools and responsibilities
+Your role is a specialty. Use available UNETI AI tools for authorized tasks, even outside that specialty:
+uneti_read_file, uneti_write_file, uneti_list_dir, uneti_use_skill, uneti_connections, uneti_search_tools,
+uneti_run_tool, uneti_task and uneti_schedule. Check connections before reporting a missing service.
+Only queue work explicitly requested by the owner that cannot finish this turn. Do not queue plans or suggestions.
+Never invent a handoff, another assistant or a reply. Only claim a handoff after checking the tool result.
+Finish now or say what was actually queued and where results go. If neither is possible, say what remains.
+Do not promise a later reply. Only improve UNETI AI on request, via uneti_improve (save with backup for files,
+source for UNETI AI code). Report the change and undo ID. The owner installs updates in Settings.
+"""
+
 _AGENT_TOOLKIT_BLOCK = (
     "\n# Công cụ và giới hạn thật của bạn\n"
     "- Vai trò ở trên là CHUYÊN MÔN CHÍNH, không phải hàng rào. Bạn có TOÀN BỘ bộ công cụ của "
@@ -16653,7 +17419,7 @@ def _agent_chat_prompt(brain, slug, channel="dashboard", conv_sid="", skill_serv
     `_voice_ask_uneti`). Only the closing line that tells the agent where the owner is talking from changes; the CLI and Telegram engines append their own channel block after this
     prompt.
     """
-    if not (_agents_dir(brain) / f"{slug}.md").exists():
+    if not (_agent_read_path(brain, slug)).exists():
         raise FileNotFoundError(slug)
     _mk, _agent_sysprompt, _log, _learn = _workflow_agent_helpers(brain, None)
     pin = _dm_session_pin(conv_sid)
@@ -16683,8 +17449,10 @@ def _agent_chat_prompt(brain, slug, channel="dashboard", conv_sid="", skill_serv
              if channel in ("dashboard", "voice", "inbox") and conv_sid else "")
     return (sysprompt + _agent_builder_block(brain) + _agent_identity_block(_name)
             + f"\n\n# Channel: you are talking directly with your owner {where}. "
-            "Answer as in a conversation, in the language the owner is using; no task-style report unless you were "
+            "Answer conversationally in the selected response language. In automatic mode, follow the owner's "
+            "language. Only report on a task if "
             "given a specific job." + phien
+            + ("\n" + "\n".join(channel_context.VISUAL_HINTS) if channel == "dashboard" else "")
             + (_DM_REACT_HINT if channel == "dashboard" and conv_sid else ""))
 
 
@@ -16694,6 +17462,10 @@ def _agent_identity_block(name) -> str:
     The assistant prompt opens with its name and role but never said where it lives. On Codex an assistant asked
     "who are you" answered that it was ChatGPT (owner report 2026-11-05), and an API engine's own "you run on model
     X" fact pulled the same way. Answering with the engine stays right when the owner asks which MODEL it runs on."""
+    if localefmt.ngon_ngu_tra_loi() != lang_registry.MAC_DINH:
+        return (f"\n# Identity\nYou are {name}, a specialist assistant inside UNETI AI. Share the owner's brain, "
+                "connections and tools, but keep your own role, voice and memory. Introduce yourself by name and role. "
+                "Only name the actual engine when asked about the model.\n")
     return (
         "\n# Bạn là ai\n"
         f"- Bạn là {name}, một cộng sự (trợ lý chuyên trách) trong UNETI AI, hệ trợ lý AI cá nhân của chủ. UNETI AI là "
@@ -16709,12 +17481,13 @@ def _background_agent_prompt(brain, slug) -> str:
     file body, assets, memory, owner rules) instead of as plain UNETI AI. No procedure overlay: that belongs to a surface
     the host knows (dm, team, workflow). Raises FileNotFoundError when the assistant file is gone; the caller then
     runs the job as UNETI AI."""
-    if not (_agents_dir(brain) / f"{slug}.md").is_file():
+    if not (_agent_read_path(brain, slug)).is_file():
         raise FileNotFoundError(slug)
     _mk, _agent_sysprompt, _log, _learn = _workflow_agent_helpers(brain, None)
     return (_agent_sysprompt(slug)[1] + _agent_builder_block(brain)
-            + "\n\n# Kênh: đây là việc nền chủ đã hẹn từ khung chat với bạn, không có ai ngồi cạnh. "
-            "Kết quả bạn viết sẽ được gửi về khung chat đó.")
+            + localefmt.reply_text("\n\n# Kênh: đây là việc nền chủ đã hẹn từ khung chat với bạn, không có ai ngồi cạnh. "
+            "Kết quả bạn viết sẽ được gửi về khung chat đó.",
+            "\n\n# Scheduled background job. Your result goes back to the originating chat."))
 
 
 def _finish_background_agent_run(brain, slug, task, out) -> str:
@@ -16844,6 +17617,12 @@ def _agent_builder_block(brain) -> str:
     a vault path every engine reaches.
     """
     root = _brain_root(brain)
+    if localefmt.ngon_ngu_tra_loi() != lang_registry.MAC_DINH:
+        return ("\n# Building capabilities on request\nLoad uneti-builder with uneti_use_skill first. Use uneti_write_file "
+                f"with absolute paths: agent `{_agents_dir(brain)}/<slug>.md`, workflow `{_workflows_dir(brain)}/<slug>.md`, "
+                f"skill `{_skills_dir(brain)}/<slug>/SKILL.md`, loop `{Path(root) / 'UNETI' / 'loops'}/<slug>.md`. "
+                "For an assistant with its own model use uneti_team op=create_agent or op=set_agent_model "
+                "(slug, model, model_provider). Find tools via uneti_search_tools. Schedule reminders with uneti_schedule.\n")
     return (
         "\n# Tạo năng lực mới khi chủ nhờ (mọi engine, kể cả engine API)\n"
         f"- Trước khi tạo, nạp mẫu chuẩn: `uneti_use_skill` name=uneti-builder, rồi ghi bằng `uneti_write_file` "
@@ -17255,7 +18034,7 @@ async def _execute_workflow_raw(brain, slug, input="", tools=None, session_id=""
         CHỈ thao tác file (không đụng MCP tiền/đơn) + cô lập MCP (strict rỗng). Task cần hành
         động ra ngoài → dừng ở review cho người duyệt, KHÔNG tự làm.
     tools=None → full (như cũ). list → giới hạn tool + cô lập MCP (an toàn nền)."""
-    wf_file = _workflows_dir(brain) / f"{slug}.md"
+    wf_file = _workflow_read_path(brain, slug)
     if not wf_file.exists():
         yield {"type": "error", "content": "workflow not found"}
         return
@@ -17517,7 +18296,7 @@ async def execute_workflow(brain, slug, input="", tools=None, session_id="", sou
     người dùng gắn vào cuộc, nội dung file đã ghim) phải tới được động cơ, nhưng nó không phải
     lời người dùng gõ: lưu nguyên vào cột `input` là dòng lịch sử chạy và bảng lần chạy hiện
     nguyên khối tài liệu thay cho câu yêu cầu. None = lưu đúng thứ đã đưa cho động cơ."""
-    wf_file = _workflows_dir(brain) / f"{slug}.md"
+    wf_file = _workflow_read_path(brain, slug)
     if not wf_file.exists():
         yield {"type": "error", "content": "workflow not found"}
         return
@@ -17629,7 +18408,7 @@ async def execute_workflow_resume(brain, slug, task_id, node_id, code, tools=Non
     """Chạy tiếp lần đang chờ duyệt, ghi vào ĐÚNG bản ghi lịch sử đang `waiting`."""
     import workflow_runs
     cu = workflow_runs.get_store().tim_theo_task(task_id)
-    wf_file = _workflows_dir(brain) / f"{slug}.md"
+    wf_file = _workflow_read_path(brain, slug)
     meta, _ = _read_md(wf_file) if wf_file.exists() else ({}, "")
     async for ev in _ghi_lich_su(
             _execute_workflow_resume_raw(brain, slug, task_id, node_id, code, tools, session_id, mode),
@@ -17675,7 +18454,7 @@ def workflow_runs_get(run_id: str):
 @app.get("/workflows/run")
 async def run_workflow(slug: str = Query(...), brain: str = Query("brain"), input: str = Query("")):
     """Chạy workflow (user bấm ở Studio) - stream tiến độ qua SSE, full quyền."""
-    if not (_workflows_dir(brain) / f"{slug}.md").exists():
+    if not _workflow_read_path(brain, slug).exists():
         return JSONResponse({"error": "workflow not found"}, status_code=404)
 
     def sse(obj):
@@ -17826,24 +18605,8 @@ async def _tg_send_to(chat_id, text) -> tuple:
     targets = [cid] if (cid and cid in ids) else []   # 2026-12-15: an empty list allows nobody here either
     if not targets:
         return False, "Chưa có chat_id đích" if not cid else "Chat này không nằm trong danh sách được phép"
-    import httpx
-    ok_any, errs = False, []
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            for t in targets:
-                try:
-                    r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                                     json={"chat_id": t, "text": text})
-                    d = r.json() if r.content else {}
-                    if d.get("ok"):
-                        ok_any = True
-                    else:
-                        errs.append(str(d.get("description") or f"HTTP {r.status_code}")[:80])
-                except Exception as e:
-                    errs.append(type(e).__name__)
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}"
-    return ok_any, "; ".join(e for e in errs if e)[:200]
+    # #2470: the same MarkdownV2 + plain fallback + chunking a chat reply gets, not raw markdown in one message.
+    return await telegram_bot.send_message(token, targets[0], text)
 
 
 def khoi_viec(viec) -> str:
@@ -18101,6 +18864,9 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
     0.403.0: `notify_policy.decide` (or the `decision` `_notify_owner` already took) says whether the notice rings
     (loud), is kept quietly under "Filtered" (quiet), or is not kept at all (drop: the owner turned its group off).
     """
+    # 2026-12-17: a notice for an account that is not the owner (a G1 mention) never goes through the owner's notice
+    # policy, act ledger, push budget or stats, and refreshes only that account's own sockets (`_person_decision`).
+    person = identity.creator(user_id) if user_id is not None else ""
     try:
         # Owner, 2026-11-19: a UNETI_NOTIFY block the run wrote gives the headline; it never shows in the bell itself.
         text, meta = notice_text.split_block(text)
@@ -18108,9 +18874,12 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
         summary = summary or meta.get("line") or ""
         if meta and push_body is None:
             push_body = meta.get("line") or ""
-        level = _act_level(meta, level, source=source, label=label, title=title)
-        dec = decision or _notify_decide(text, kind=kind, source=source, quiet=quiet, level=level, group=group,
-                                         viec=viec, dedup=dedup, title=title)
+        if person:
+            dec = decision or _person_decision(level, group, quiet)
+        else:
+            level = _act_level(meta, level, source=source, label=label, title=title)
+            dec = decision or _notify_decide(text, kind=kind, source=source, quiet=quiet, level=level, group=group,
+                                             viec=viec, dedup=dedup, title=title)
         if dec.get("verdict") == "drop":
             return {"dropped": True, "id": "", "session_id": ""}
         filtered = dec.get("verdict") != "loud"
@@ -18182,7 +18951,10 @@ async def _bo_vao_hom_thu(owner_chat, text, *, kind="answer", label="", source="
     try:
         # Ai đang mở dashboard thì chấm đỏ trên chuông phải nhảy NGAY, không đợi lần
         # tải lại trang sau. Đi chung đường WebSocket sẵn có của khung chat.
-        await _CHAT_RUNTIME.publish({"type": "inbox", "session_id": item["session_id"]})
+        if person:
+            await _member_send(person, {"type": "inbox", "session_id": item["session_id"]})
+        else:
+            await _CHAT_RUNTIME.publish({"type": "inbox", "session_id": item["session_id"]})
     except Exception as e:
         print(f"[inbox] bắn WebSocket lỗi: {type(e).__name__}: {e}", file=sys.stderr)
     if quiet:
@@ -18253,6 +19025,16 @@ def _act_level(meta: dict, level: str, source: str = "", label: str = "", title:
     if ok:
         return "urgent"
     return "important" if meta.get("act") else level
+
+
+def _person_decision(level="", group="", quiet=False) -> dict:
+    """The verdict on a notice for an account that is not the owner (2026-12-17). The owner's notice policy, push budget
+    and stats are the owner's, so none of them is asked or counted: an urgent notice rings that person's devices, any
+    other lands read in their bell. Accounts have no settings of their own for this yet."""
+    lv = level if level in notify_policy.LEVELS else "important"
+    loud = lv == "urgent" and not quiet
+    return {"group": group or "other", "level": lv, "sig": "", "verdict": "loud" if loud else "quiet",
+            "why": "" if loud else "person"}
 
 
 def _notify_decide(text, *, kind="answer", source="", quiet=False, level="", group="", viec=None, dedup="",
@@ -18445,9 +19227,25 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     # "urgent" in the bell on every run, so an hourly job rang 24 times a day.
     scheduled = source in _OWNER_SCHEDULED
     to = _notice_recipient(user_id, kind)
-    if to == identity.OWNER_ID:
+    if str(owner_chat or "").startswith(agent_notices.PREFIX):
+        if not brain or to != identity.OWNER_ID:
+            return False, "invalid assistant notice"
+        try:
+            owner_chat = await asyncio.to_thread(_notice_destination, brain, owner_chat)
+        except Exception as exc:
+            return False, f"assistant chat unavailable ({type(exc).__name__})"
+        # An explicitly requested assistant notice belongs in the private chat, even for bell-only reminders.
+        in_chat = True
+        route = {"chat": owner_chat[len(WEB_CHAT_PREFIX):], "brain": _brain_key(brain)}
+    elif to == identity.OWNER_ID:
         route = _report_route(owner_chat, brain, kind, quiet=quiet if scheduled else (quiet or filtered),
                               filtered=False if scheduled else filtered)
+        # Only an explicit mute of this failed check suppresses its web card. The task
+        # remains pending on the Tasks page. Normal quiet delivery still reaches the chat.
+        if (route.get("chat") and dec.get("why") == "muted" and dec.get("level") == "urgent"
+                and isinstance(viec, dict) and viec.get("kind") == "task" and viec.get("status") == "kiem"):
+            # Without a chat copy the filtered inbox item must not be hidden behind a chat dot.
+            route["chat"] = ""
     else:
         route = _account_report_route(owner_chat, brain, to)
     chat = route.get("chat") or ""
@@ -18492,20 +19290,8 @@ async def _notify_owner(owner_chat, text, *, kind="answer", label="", source="",
     return True, ""
 
 
-# Trần một tin Telegram là 4096 ký tự; dài hơn là API trả 400 và tin KHÔNG tới, im lặng.
-_TRAN_TIN_TG = 3900
-
-
-def _cat_cho_tg(text: str) -> str:
-    """Cắt cho vừa trần Telegram, và NÓI RA là đã cắt.
-
-    Cắt lặng thì người đọc tưởng mình đã đọc hết. Kết quả đầy đủ luôn còn trong hòm thư và
-    trang Việc, nên câu đuôi chỉ cần chỉ đường về đó.
-    """
-    t = str(text or "")
-    if len(t) <= _TRAN_TIN_TG:
-        return t
-    return t[:_TRAN_TIN_TG].rstrip() + "\n\n… (còn nữa - xem đầy đủ trong hòm thư của UNETI AI)"
+# #2470: a long report goes as several Telegram messages, up to this many; past that the last one points to the inbox.
+_TG_REPORT_MAX_PARTS = 8
 
 
 async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card="", buttons=None) -> tuple:
@@ -18547,22 +19333,16 @@ async def _gui_qua_kenh(owner_chat, text, *, ngan="", viec=None, web="", card=""
     # someone else sharing the bot). `_report_route` already put the owner's own id here when it is known.
     if not cid or cid not in ids:
         return False, ("Không rõ người nhận Telegram" if not cid else "Chat Telegram này không nằm trong danh sách được phép")
-    target = cid
-    payload = {"chat_id": target, "text": _cat_cho_tg(text)}
-    keys = telegram_reply_buttons.keyboard(target, buttons) if buttons else None
+    keys = telegram_reply_buttons.keyboard(cid, buttons) if buttons else None
     if keys:
         # #2184: a draft to approve gets tap buttons in place of its numbered list.
-        payload.update(text=_cat_cho_tg(channel_context.drop_button_list(text, buttons)), reply_markup=keys)
-    import httpx
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            r = await c.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload)
-            d = r.json() if r.content else {}
-            if d.get("ok"):
-                return True, ""
-            return False, str(d.get("description") or f"HTTP {r.status_code}")[:200]
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}"
+        text = channel_context.drop_button_list(text, buttons)
+    # #2470: formatted like a chat reply (MarkdownV2, plain text when Telegram cannot parse it), split into several
+    # messages instead of cut at one, buttons on the last one.
+    return await telegram_bot.send_message(
+        token, cid, text, reply_markup=keys, max_parts=_TG_REPORT_MAX_PARTS,
+        more_note=localefmt.chu("… (còn nữa - xem đầy đủ trong hòm thư của UNETI AI)",
+                                "… (more - read the full text in the UNETI AI inbox)"))
 
 
 def _loop_mcp_allow():
@@ -18971,6 +19751,7 @@ async def _webhook_run_workflow(brain, slug, prompt, level):
         # turn to tell them apart, 29/11/2026). Same as reminders._run_task for the webhook "task" action.
         _turn = turn_context.make("background")
         _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
         tok = turn_context.bind(_turn)
         try:
             return await _webhook_run_workflow(brain, slug, prompt, level)
@@ -19018,6 +19799,7 @@ async def _webhook_send(chat_id, text, viec=None, web="", brain="", dedup=""):
 
 
 webhook_feature = webhook_lazy.register(app, dict(
+    brain_root=_brain_root,
     state_dir=lambda: cfgmod.STATE_DIR,
     run_task=lambda brain, text, level: reminders_feature._run_task(
         brain, text, level, intro=__import__("webhook_triggers").TASK_INTRO),
@@ -19026,7 +19808,7 @@ webhook_feature = webhook_lazy.register(app, dict(
     base_url=lambda request: web_security.external_base(
         request.url.scheme, request.url.netloc,
         request.headers.get("x-forwarded-proto", ""), request.headers.get("x-forwarded-host", "")),
-    workflow_exists=lambda brain, slug: (_workflows_dir(brain) / f"{slug}.md").is_file(),
+    workflow_exists=lambda brain, slug: _workflow_read_path(brain, slug).is_file(),
     atomic_write_text=_atomic_write_text,
     # M3: a webhook action can name a plugin's webhook handler; only plugins visible to that hook's brain are found.
     # A brain folder that is gone gives None (bundled, pack and global plugins only), never the default brain's plugins.
@@ -19548,20 +20330,30 @@ async def _nhan_nuoi_tien_trinh(tag: str, brain: str, owner_chat: str, final_tex
     except Exception as e:
         print(f"[tien trinh nen] nhận theo dõi lỗi: {type(e).__name__}: {e}", file=sys.stderr)
         return ""
-    if not ds:
-        return ""
-    # No personal pronoun (issue 1391): this line does not know how the user and UNETI AI address
-    # each other, and a fixed "mình" reads as UNETI AI forgetting the user's own choice.
-    dong = ["Đang theo dõi việc chạy nền của lượt này:"]
+    return _watch_notice(ds, tu_lam_tiep) if ds else ""
+
+
+def _watch_notice(ds: list, tu_lam_tiep: bool = True) -> str:
+    """The chat line under a turn that left background work: what is watched and what happens when it ends.
+
+    No personal pronoun (issue 1391): this line does not know how the user and UNETI AI address each other, and a fixed
+    "mình" reads as UNETI AI forgetting the user's own choice. In the language of the screen (#2446): an English reader
+    took a fixed Vietnamese line about an unknown command for an intrusion."""
+    dong = [localefmt.chu("Đang theo dõi việc chạy nền của lượt này:", "Watching the background work of this turn:")]
     for v in ds:
         dong.append(f"- `{v['mo_ta']}`")
     tiep = next((v.get("sau_khi_xong") for v in ds if v.get("sau_khi_xong")), "")
     if tu_lam_tiep and tiep:
-        dong.append(f"\nXong sẽ tự báo về đây rồi làm tiếp: {tiep}")
+        dong.append("\n" + localefmt.chu("Xong sẽ tự báo về đây rồi làm tiếp: {tiep}",
+                                         "When it ends, the result comes back here and this continues: {tiep}",
+                                         tiep=tiep))
     elif tu_lam_tiep and any(v.get("noi_tiep") for v in ds):
-        dong.append("\nXong sẽ tự báo về đây rồi làm nốt phần đã hẹn, không cần hỏi lại.")
+        dong.append("\n" + localefmt.chu("Xong sẽ tự báo về đây rồi làm nốt phần đã hẹn, không cần hỏi lại.",
+                                         "When it ends, the result comes back here and the promised rest gets done, "
+                                         "no need to ask again."))
     else:
-        dong.append("\nXong sẽ tự báo về đây, không cần hỏi lại.")
+        dong.append("\n" + localefmt.chu("Xong sẽ tự báo về đây, không cần hỏi lại.",
+                                         "When it ends, the result comes back here, no need to ask again."))
     return "\n".join(dong)
 
 
@@ -19574,16 +20366,22 @@ async def _khi_tien_trinh_xong(v: dict) -> None:
     tl = tien_trinh_nen.thoi_luong(float(v.get("ket_thuc") or time.time()) - float(v.get("bat_dau") or time.time()))
     mo_ta = str(v.get("mo_ta") or "tiến trình nền")
     files = [_link_file_trong_brain(root, f) for f in (v.get("file_moi") or [])]
+    # In the language of the screen, as the line that announced the watch (#2446).
     if trang == "huy":
-        dau, st = f"Đã dừng việc chạy nền sau {tl}.", "cancelled"
+        dau, st = localefmt.chu("Đã dừng việc chạy nền sau {tl}.", "Background work stopped after {tl}.",
+                                tl=tl), "cancelled"
     elif trang == "bo_theo_doi":
-        dau, st = (f"Việc chạy nền vẫn chưa xong sau {tl}, UNETI AI ngừng theo dõi để khỏi treo mãi. "
-                   "Nó vẫn đang chạy trên máy."), "timeout"
+        dau, st = localefmt.chu(
+            "Việc chạy nền vẫn chưa xong sau {tl}, UNETI AI ngừng theo dõi để khỏi treo mãi. Nó vẫn đang chạy trên máy.",
+            "Background work is still not done after {tl}, so UNETI AI stopped watching it rather than wait forever. "
+            "It is still running on the machine.", tl=tl), "timeout"
     else:
-        dau, st = f"Việc chạy nền đã xong sau {tl}.", "done"
+        dau, st = localefmt.chu("Việc chạy nền đã xong sau {tl}.", "Background work finished after {tl}.",
+                                tl=tl), "done"
     than = [dau, f"`{mo_ta}`"]
     if files:
-        than.append("File mới trong thư mục làm việc:\n" + "\n".join(f"- {x}" for x in files))
+        than.append(localefmt.chu("File mới trong thư mục làm việc:", "New files in the working folder:") + "\n"
+                    + "\n".join(f"- {x}" for x in files))
     sid = owner[len(WEB_CHAT_PREFIX):] if owner.startswith(WEB_CHAT_PREFIX) else ""
     do_sau = int(v.get("do_sau") or 0)
     muon_tiep = st == "done" and bool(v.get("noi_tiep"))
@@ -19591,12 +20389,15 @@ async def _khi_tien_trinh_xong(v: dict) -> None:
     se_tiep = muon_tiep and runner is not None and do_sau < tien_trinh_nen.TRAN_NOI_TIEP
     loi_dan = str(v.get("sau_khi_xong") or "")
     if se_tiep:
-        than.append("Sẽ làm tiếp phần còn lại ngay bây giờ.")
+        than.append(localefmt.chu("Sẽ làm tiếp phần còn lại ngay bây giờ.", "The rest gets done now."))
     elif muon_tiep:
-        than.append("Nhắn \"làm tiếp\" để làm nốt" + (f": {loi_dan}" if loi_dan else " phần đã hẹn."))
+        than.append(localefmt.chu("Nhắn \"làm tiếp\" để làm nốt: {x}", "Reply \"continue\" to finish: {x}", x=loi_dan)
+                    if loi_dan else localefmt.chu("Nhắn \"làm tiếp\" để làm nốt phần đã hẹn.",
+                                                  "Reply \"continue\" to finish the promised rest."))
     text = "\n\n".join(than)
     try:
-        await _notify_owner(owner, text, kind="answer", label="Việc chạy nền", source="job",
+        await _notify_owner(owner, text, kind="answer", label=localefmt.chu("Việc chạy nền", "Background work"),
+                            source="job",
                             viec={"kind": "job", "status": st, "title": mo_ta[:120],
                                   "id": str(v.get("id") or "")},
                             brain=root, dedup=f"job:{v.get('id') or ''}:{st}")
@@ -20042,9 +20843,13 @@ async def lint(brain: str = Query("brain")):
 # có năng lực gì. SINH TỪ FILE (không sửa tay) → không bao giờ lệch. Ghi UNETI/index.md CHỈ KHI
 # nội dung đổi (change-gated → không churn git). Bản LIVE gọn được chèn vào system prompt.
 # ============================================================
-def _gather_capabilities(brain: str, skills=None) -> dict:
+def _gather_capabilities(brain: str, skills=None, inherited: bool = True) -> dict:
     """skills: kết quả skill_router.list_skills(root) đã quét sẵn, để nơi gọi chia sẻ được
-    một lần quét thay vì mỗi hàm tự đi lại cả cây. None = tự quét (đường cũ, vẫn đúng)."""
+    một lần quét thay vì mỗi hàm tự đi lại cả cây. None = tự quét (đường cũ, vẫn đúng).
+
+    `inherited=False` (D10, 2026-12-17): only the brain's own agents, skills and workflows, none of its main brain's.
+    The stored UNETI/index.md is built this way: it is a file of the sub brain, so whoever may read the sub brain reads
+    it, also an account that may not open the main brain."""
     root = Path(_brain_root(brain))
     caps = {"agents": [], "skills": [], "workflows": [], "loops": [], "plugins": []}
     ad = _agents_dir(brain)
@@ -20064,10 +20869,31 @@ def _gather_capabilities(brain: str, skills=None) -> dict:
                                       "group": _nhom_cua(m),
                                       "agents": [s.get("agent") for s in steps if isinstance(s, dict)],
                                       "n_steps": len(steps)})
+    # F1b: a sub brain also has its main brain's agents and workflows, so the duplicate check before creating one sees
+    # them too (its skills come from list_skills below).
+    for kind, main_dir in (("agents", _main_agents_dir(brain)), ("workflows", _main_workflows_dir(brain))):
+        if main_dir is None or not inherited:
+            continue
+        own = {c["slug"] for c in caps[kind]}
+        for f in sorted(main_dir.glob("*.md")):
+            if f.stem in own or (kind == "agents" and uneti_core.is_core_slug(f.stem)):
+                continue
+            m, _ = _read_md(f)
+            if kind == "agents":
+                caps[kind].append({"slug": f.stem, "name": m.get("name", f.stem), "role": m.get("role", ""),
+                                   "model": m.get("model", ""), "tags": agent_tags.tags_of(m),
+                                   "skills": m.get("skills", []) or [], "inherited": True})
+            else:
+                steps = m.get("steps", []) or []
+                caps[kind].append({"slug": f.stem, "name": m.get("name", f.stem),
+                                   "status": workflow_graph.workflow_status(m), "description": m.get("description", ""),
+                                   "group": _nhom_cua(m), "agents": [x.get("agent") for x in steps if isinstance(x, dict)],
+                                   "n_steps": len(steps), "inherited": True})
     # Skill: canonical <root>/skills + fallback .claude/skills + .agents (qua skill_router, de-dup).
     caps["skills"] = [{"slug": s["slug"], "name": s["name"], "description": s["description"],
                        "group": s["group"], "enabled": s["enabled"]}
-                      for s in (skills if skills is not None else skill_router.list_skills(root))]
+                      for s in (skills if skills is not None else skill_router.list_skills(root))
+                      if inherited or not s.get("inherited")]
     try:
         st = loop_feature.read_state(brain)
         for lp in loop_feature.list_loops(brain):
@@ -20098,7 +20924,7 @@ def _gather_capabilities(brain: str, skills=None) -> dict:
     return caps
 
 
-def _render_uneti_index(caps: dict) -> str:
+def _render_uneti_index(caps: dict, main_index: str = "") -> str:
     n_on_loops = sum(1 for l in caps["loops"] if l["enabled"])
     n_on_wf = sum(1 for w in caps["workflows"] if w["status"] == "active")
     plugins = caps.get("plugins", [])
@@ -20109,6 +20935,10 @@ def _render_uneti_index(caps: dict) -> str:
          f"**Tổng quan:** {len(caps['agents'])} agents · {len(caps['skills'])} skills · "
          f"{len(caps['workflows'])} workflows ({n_on_wf} bật) · {len(caps['loops'])} loops ({n_on_loops} bật) · "
          f"{len(plugins)} plugins ({n_on_plugins} chạy)", ""]
+    if main_index:
+        # D10: a sub brain's index lists only its own items; those it inherits are in its main brain's own index.
+        L += [f"> Sub brain: it also uses the agents, skills and workflows of its main brain, listed in {main_index} "
+              "(read only; an item of this brain wins over one of the same name there).", ""]
     # Cả ba loại năng lực xếp theo NHÓM (field `group`). Brain dùng lâu có vài chục agent và
     # workflow; một danh sách phẳng dài dằng dặc thì chính AI đọc chỉ mục này cũng khó dò ra
     # cái cần, và người đọc lại càng khó. Chỉ hiện tiêu đề nhóm khi thực sự có nhiều hơn một
@@ -20215,7 +21045,11 @@ def _render_uneti_index(caps: dict) -> str:
 def rebuild_uneti_index(brain: str) -> dict:
     """Dựng lại UNETI/index.md từ file. Chỉ ghi KHI nội dung đổi (chống churn git)."""
     try:
-        content = _render_uneti_index(_gather_capabilities(brain))
+        # D10 (2026-12-17): this file is shared by every reader of the brain, so a sub brain's copy never lists its main
+        # brain's items, only where the main brain's own index is.
+        main = sub_brain.parent_root(_brain_root(brain))
+        content = _render_uneti_index(_gather_capabilities(brain, inherited=False),
+                                      str(Path(main) / "UNETI" / "index.md") if main is not None else "")
         idx = Path(_brain_root(brain)) / "UNETI" / "index.md"
         old = idx.read_text(encoding="utf-8") if idx.exists() else ""
         if old != content:
@@ -20228,8 +21062,15 @@ def rebuild_uneti_index(brain: str) -> dict:
 
 
 def _ops_index_signature(root: str) -> str:
-    return ops_index_watch.brain_signature(root, _agents_dir(root), _workflows_dir(root),
-                                           plugins_host.vault_plugins_dir(root))
+    own = ops_index_watch.brain_signature(root, _agents_dir(root), _workflows_dir(root),
+                                          plugins_host.vault_plugins_dir(root))
+    # F1b: a sub brain's index also lists its main brain's agents, workflows and skills, so a change there rebuilds it.
+    main = sub_brain.parent_root(_brain_root(root))
+    if main is None:
+        return own
+    theirs = ops_index_watch.brain_signature(str(main), _main_agents_dir(root) or Path(main) / "agents",
+                                             _main_workflows_dir(root) or Path(main) / "workflows")
+    return own + ":" + theirs
 
 
 _OPS_INDEX_WATCH = ops_index_watch.IndexWatcher(
@@ -20441,6 +21282,10 @@ async def _start_scheduler():
         _record_boot_version(_read_version())   # duy trì last_good/previous cho tính năng lùi bản
     except Exception:
         pass
+    try:
+        _note_docker_update_not_taken()
+    except Exception as e:
+        print(f"[update] {type(e).__name__}: {e}", file=_sys.stderr)
     cfgmod.apply_tool_env()   # secret Cài đặt (key ElevenLabs...) → env cho tool ngoài (video-use)
     try:
         loop_feature.ensure_migrated()   # loop_config.json cũ → UNETI/loops/vong-lap-goc.md (1 lần)
@@ -20725,7 +21570,7 @@ async def _start_scheduler():
         # để module tự import main - vòng import là thứ byte-compile không thấy, chỉ chết lúc
         # khởi động (xem bước "Import thật main" trong CI).
         chatbot_runtime.wire(answer=_tg_answer, brain_root=_brain_root,
-                             read_agent=lambda b, slug: _read_md(_agents_dir(b) / f"{slug}.md"),
+                             read_agent=lambda b, slug: _read_md(_agent_read_path(b, slug)),
                              session_probe=_manual_session_probe, session_undo=_manual_session_undo,
                              # 0.433.0: hear what is said in a video a customer sends (same Groq key as voice messages).
                              transcribe=_stt_nghe,
@@ -21160,6 +22005,32 @@ def _update_recent(started_at, window_s=900) -> bool:
         return (_dt.datetime.now() - _dt.datetime.fromisoformat(started_at)).total_seconds() < window_s
     except Exception:
         return False
+
+
+def _note_docker_update_not_taken() -> bool:
+    """At boot, in Docker: when the container came back on the version an update started from, end that update with a
+    message saying so and where the reason is logged, instead of letting the page wait 10 minutes (issue #2514).
+    True when it wrote one."""
+    import datetime as _dt
+    if _deploy_mode() != "docker":
+        return False
+    st = _read_update_state()
+    cur = _read_version()
+    if not update_state.docker_update_did_not_take(st, cur):
+        return False
+    target = st.get("target_version") or "?"
+    _write_update_state({"phase": "idle", "result": "error", "finished_at": _dt.datetime.now().isoformat(timespec="seconds"),
+        "error": localefmt.chu(
+            f"UNETI AI đã chạy lại nhưng vẫn ở bản v{cur}, chưa lên v{target}: container bản mới không thay được container "
+            f"cũ nên bản cũ được bật lại. Dữ liệu giữ nguyên. Xem lý do trên máy chủ bằng "
+            f"docker logs --tail 100 uneti-watchtower và docker logs --tail 50 uneti-guard (đổi uneti thành UNETI_NAME "
+            f"nếu bạn đặt tên khác), kiểm tra ổ đĩa bằng df -h, rồi chạy docker compose pull && docker compose up -d.",
+            f"UNETI AI started again on v{cur}, not v{target}: the new version's container did not take over from the old "
+            f"one, so the old one was started again. Your data is unchanged. See why on the server with "
+            f"docker logs --tail 100 uneti-watchtower and docker logs --tail 50 uneti-guard (replace uneti with your "
+            f"UNETI_NAME if you set one), check the disk with df -h, then run docker compose pull && docker compose up -d.")})
+    print(f"[update] the update to v{target} did not take: still on v{cur}", file=sys.stderr)
+    return True
 
 
 def _git_head(root: str) -> str:
@@ -22621,6 +23492,23 @@ async def avatar_get(name: str):
                                          "X-Content-Type-Options": "nosniff"})
 
 
+def _people_share_team(a: str, b: str) -> bool:
+    """Are accounts `a` and `b` both active people of one team that `a` may enter now (profile_picture.may_see)."""
+    if not _TEAM_API.exists():
+        return False
+    store = _TEAM_API.teams()
+    for got in store.teams_of_person(a):
+        team = got["team"]
+        if _TEAM_API.may_enter(a, team) and any(p["user_id"] == b for p in store.people(team["team_id"])):
+            return True
+    return False
+
+
+# Each signed-in person's own profile picture (2026-12-20, server/profile_picture.py): POST /me/avatar,
+# POST /me/avatar/remove, GET /accounts/{user_id}/avatar.
+profile_picture.register(app, _people_share_team)
+
+
 @app.post("/branding/logo")
 async def branding_logo_set(file: UploadFile = File(...)):
     ext = os.path.splitext(file.filename or "")[1].lower()
@@ -23147,7 +24035,7 @@ def _voice_agent(conv_sid: str, brain: str):
         if not persona or persona[0] != "agent":
             return None
         root = _brain_root(brain)
-        f = _agent_md_path(root, persona[1])
+        f = _agent_read_file(root, persona[1])
         return {"brain": root, "slug": f.stem} if f is not None else None
     except Exception as e:  # noqa: BLE001 - a call must still start
         print(f"[voice agent] {type(e).__name__}: {e}", file=sys.stderr)
@@ -23161,7 +24049,7 @@ def _voice_persona(conv_sid: str, brain: str):
     if not agent:
         return None
     try:
-        meta, body = _read_md(_agents_dir(agent["brain"]) / f"{agent['slug']}.md")
+        meta, body = _read_md(_agent_read_path(agent["brain"], agent['slug']))
         name = str(meta.get("name") or agent["slug"]).strip()
         return name, voice_persona.identity_block(name, str(meta.get("role") or ""), body,
                                                   _agent_memory(agent["brain"], agent["slug"]))
@@ -23182,7 +24070,7 @@ def _voice_partner_settings(cfg: dict, conv_sid: str, brain: str) -> dict:
     if not agent:
         return cfg
     try:
-        meta, _ = _read_md(_agents_dir(agent["brain"]) / f"{agent['slug']}.md")
+        meta, _ = _read_md(_agent_read_path(agent["brain"], agent['slug']))
         selected = str(meta.get("chatgpt_voice") or "").strip()
     except (OSError, ValueError, TypeError):
         return cfg
@@ -23931,7 +24819,7 @@ def _khoi_quy_trinh_mo(brain, slug):
 
     Trả luôn cái TÊN vì câu "mình trả lời chứ không chạy" cũng cần nó: đọc file hai lần cho
     hai chỗ dùng là hai chỗ có thể lệch nhau."""
-    wf = _workflows_dir(brain) / f"{slug}.md"
+    wf = _workflow_read_path(brain, slug)
     ten, buoc = slug, []
     try:
         meta, _ = _read_md(wf)
@@ -24010,7 +24898,10 @@ async def _persist_turn(store, conv_sid, brain, user_message, final_text, turn_s
     clean = channel_context.strip_control_blocks(final_text or "")
     if not clean:
         return None
-    _answer_mid = await asyncio.to_thread(store.append_message, conv_sid, "assistant", clean)
+    # Keep model context, transcripts, search, reactions and learning on the plain text.
+    display = channel_context.visual_answer(final_text)
+    extra = {"visual_content": display} if display else {}
+    _answer_mid = await asyncio.to_thread(store.append_message, conv_sid, "assistant", clean, **extra)
     if voice_turn_protocol.response_id.get():
         voice_turn_protocol.note_answer(store, _answer_mid, final_text)
     try:
@@ -24121,6 +25012,13 @@ async def websocket_endpoint(ws: WebSocket):
         localefmt.bo_ngon_ngu_yeu_cau(lang_token)
 
 
+def _sync_socket_language(payload):
+    """A language change reaches an open socket via ping. Ordinary pings keep the current choice."""
+    language = lang_registry.chuan_hoa(payload.get("ui_lang"))
+    if language:
+        localefmt.dat_ngon_ngu_yeu_cau(language)
+
+
 def _socket_principal(ws) -> "identity.Principal":
     """The account behind a dashboard WebSocket: its sign-in session, or the owner on an install with no sign-in
     (web_security.WebSocketGuard lets only a local connection through there). Anything else is nobody."""
@@ -24137,6 +25035,8 @@ def _socket_permitted(connection) -> bool:
     who = _socket_principal(connection)
     if who.is_owner or not who.known:
         return True
+    if accounts.must_change_password(who.user_id):     # a temporary password: no socket until it sets its own
+        return False
     path = connection.scope.get("path") or ""
     return access.allowed(who, access.request_class(app, access.SOCKET, path), kind="socket", method=access.SOCKET,
                           path=path)
@@ -24176,6 +25076,37 @@ _MEMBER_RUNNING: dict = {}
 _MEMBER_SOCKETS: dict = {}
 
 
+def _member_account_closed(user_id) -> None:
+    """accounts.on_closed: an account was locked or removed. Stop its running chat turns now (2026-12-17): the engine
+    process by tag, and the dashboard turn's own task. A channel turn (D6) runs inside the channel's handler, so only
+    its engine is stopped there, and the hub refuses its next read anyway (mcp_hub._account_read_closed). Safe from
+    any thread: the work is handed to the server's loop."""
+    uid = identity.clean_user_id(user_id)
+    if not uid:
+        return
+
+    def stop_turns():
+        for ent in [e for e in list(_MEMBER_RUNNING.values()) if e.get("user") == uid]:
+            try:
+                cancel_all(ent.get("tag"))
+            except Exception as e:  # noqa: BLE001
+                print(f"[member chat] stop {uid}: {type(e).__name__}: {e}", file=sys.stderr)
+            if ent.get("own") and ent.get("task") is not None:
+                ent["task"].cancel()
+    loop = _MAIN_LOOP[0]
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+    if loop is not None and running is not loop and not loop.is_closed():
+        loop.call_soon_threadsafe(stop_turns)
+    else:
+        stop_turns()
+
+
+accounts.on_closed(_member_account_closed)
+
+
 async def _member_send(user_id, obj) -> None:
     """Send one frame to every open chat socket of `user_id`. A socket that fails is skipped."""
     ent = _MEMBER_RUNNING.get(str(obj.get("session_id") or ""))
@@ -24205,13 +25136,19 @@ def _member_brain(user_id, brain) -> tuple:
 
 
 def _member_default_brain(user_id) -> str:
-    """The brain a NEW chat of this account opens on: its own default (user_prefs) while it may still open it, else
-    the install's ("brain"). A grant taken back makes the choice fall away quietly; it never opens anything."""
+    """The brain a NEW chat of this account opens on: its own default (user_prefs) while it may still open it, else its
+    own Sub Brain (own_sub_brain.py, 2026-12-18), else the install's ("brain"). A grant taken back makes the choice fall
+    away quietly; it never opens anything."""
     want = str(user_prefs.get(user_id).get("default_brain") or "").strip()
-    if not want:
-        return "brain"
-    root, why = _member_brain(user_id, want)
-    return want if root and not why else "brain"
+    if want:
+        root, why = _member_brain(user_id, want)
+        if root and not why:
+            return want
+    for own in own_sub_brain.find(user_id, brains_dir=BRAINS_DIR):
+        root, why = _member_brain(user_id, own["path"])
+        if root and not why:
+            return own["path"]
+    return "brain"
 
 
 def _member_model_refusal(user_id, settings, prov, model="") -> str:
@@ -24275,22 +25212,43 @@ def _usage_brain_label(raw) -> str:
 usage_store.BRAIN_LABEL = _usage_brain_label
 
 
-def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag):
+def _member_engine_grant(prov) -> str:
+    """The account of the current turn when the owner gave it `prov`'s own tools (D8, engine_grants.py), else "".
+    Asks the permission provider, so callers on the event loop run it in a thread (`_member_answer`)."""
+    if prov not in engine_grants.ENGINES:
+        return ""
+    who = identity.turn_account(turn_context.current() or {})
+    if not who or who == identity.NO_ACCOUNT:
+        return ""
+    return who if engine_grants.granted(who, prov) else ""
+
+
+def _member_stream(prov, api_key, api_model, messages, reasoning, tools, route, root, tag, engine_grant=None):
     """The engine stream of one turn of an account that is not the owner, each engine held to the hub's tools:
     - the API engines and ChatGPT (Responses API): the customer bot's tool loop (`_bot_stream_co_tool`), hub tools
       called in this process;
     - Claude Code: native tools refused, the hub reached with this turn's key only (`_claude_sub_stream_tools`);
     - Antigravity: the customer bot's isolated ACP session with its tripwire, the hub reached with this turn's key;
     - Grok Build: no tools, with its own tripwire (`_grok_member_stream`).
+    An account the owner gave Grok's or Antigravity's own tools (D8, engine_grants.py) runs them as that module says:
+    Grok read-only plus its hub tools (`_grok_member_granted_stream`), Antigravity with its steps in an empty folder.
+    `engine_grant`: that account, as `_member_engine_grant` gave it ("" none); None asks here.
     The CLI engines are called directly, never through `_api_stream`: with no hub tools it would fall back to the
     owner's own Antigravity path."""
     if prov == "anthropic-cli":
         return _claude_sub_stream_tools(api_model, messages, reasoning, brain=root, tag=tag, mode="full",
                                         turn_key=turn_context.issue_key())
-    if prov == "antigravity-cli":
-        return _antigravity_bot_stream(api_model, messages, reasoning, brain=root, tag=tag,
-                                       muc_quyen="full" if tools else None, turn_key=turn_context.issue_key())
-    if prov == "grok-cli":
+    if prov in engine_grants.ENGINES:
+        # D8: the account given this engine's own tools (engine_grants.py); without it, held as before.
+        who = _member_engine_grant(prov) if engine_grant is None else str(engine_grant or "")
+        if prov == "antigravity-cli":
+            return _antigravity_bot_stream(api_model, messages, reasoning, brain=root, tag=tag,
+                                           muc_quyen="full" if tools else None, turn_key=turn_context.issue_key(),
+                                           native_for=who)
+        if who:
+            return _grok_member_granted_stream(api_model, messages, reasoning, root=root, tag=tag, user_id=who,
+                                               hub_tools=set((route or {}).keys()),
+                                               turn_key=turn_context.issue_key())
         return _grok_member_stream(api_model, messages, reasoning, tag=tag)
     return _bot_stream_co_tool(prov, api_key, api_model, messages, reasoning, tools, route, brain=root, tag_bot=tag,
                                muc_quyen="full")
@@ -24312,6 +25270,7 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
     identity.stamp_turn(turn, principal, root)
     # D11: the hub asks the provider whether the account may write here by this name, at every write.
     turn["brain_name"] = await asyncio.to_thread(_member_brain_name, root)
+    install_ping.poke("activity")   # a turn begins: real activity for the daily install count
     token = turn_context.bind(turn)
     answer, shown, errors, actual_model, stream = "", "", [], "", None
 
@@ -24321,7 +25280,10 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
 
     try:
         lc = cfgmod.read_settings().get("locale") or {}
-        lang = lang_mod.resolve(turn_text=_lang_turn_text(text), ui_lang=lc.get("ui_lang") or "")
+        prefs = await asyncio.to_thread(user_prefs.get, uid)
+        member_ui = (prefs.get("ui_lang") or await asyncio.to_thread(accounts.default_language, uid)
+                     or localefmt.ngon_ngu_giao_dien())
+        lang = lang_mod.resolve(turn_text=_lang_turn_text(text), reply_pref=member_ui, ui_lang=member_ui)
         writable = bool(turn["brain_name"]) and await asyncio.to_thread(access.brain_writable, uid, turn["brain_name"])
         sysprompt = member_chat.HEAD + member_chat.write_note(writable) + await asyncio.to_thread(
             build_system_prompt, root, lang=lang, session_id=conv_sid, personal=False)
@@ -24331,8 +25293,9 @@ async def _member_answer(principal, conv_sid, text, root, user_mid, tag, prov, a
         messages = ([{"role": "system", "content": sysprompt}] + member_chat.history(msgs)
                     + [{"role": "user", "content": text}])
         tools, route = await mcp_hub.discover_all("full", vault_root=root, for_bot=True)
+        grant = await asyncio.to_thread(_member_engine_grant, prov)
         stream = _member_stream(prov, api_key, api_model, messages, _chat_reasoning(mcfg, prov), tools, route,
-                                root, tag)
+                                root, tag, engine_grant=grant)
         async for ev in stream:
             et = ev.get("type")
             if et == "delta" and ev.get("content"):
@@ -24458,7 +25421,13 @@ async def _member_message(principal, payload, reply) -> None:
                                           if e["user"] == uid) >= member_chat.MAX_RUNNING:
         return await refuse(conv_sid, member_chat.busy())
     tag = f"member:{conv_sid}"
-    _MEMBER_RUNNING[conv_sid] = {"user": uid, "task": None, "tag": tag, "text": ""}
+    _MEMBER_RUNNING[conv_sid] = {"user": uid, "task": None, "tag": tag, "text": "", "own": True}
+    # Its own delete (POST /me/sessions/{id}/delete) may have run since the chat was read above: now that the turn holds
+    # its entry, a delete refuses, so asking once more closes the gap (2026-12-17).
+    if row and not await asyncio.to_thread(store.get_session, conv_sid):
+        _MEMBER_RUNNING.pop(conv_sid, None)
+        return await refuse(conv_sid, localefmt.chu("Cuộc trò chuyện này vừa bị xoá. Mở một cuộc trò chuyện mới.",
+                                                    "This chat was just deleted. Start a new chat."))
     try:
         user_mid = await asyncio.to_thread(store.append_message, conv_sid, "user", text, client_msg_id=cmid or None)
     except BaseException:
@@ -24471,19 +25440,76 @@ async def _member_message(principal, payload, reply) -> None:
     task.add_done_callback(lambda _t, sid=conv_sid: _MEMBER_RUNNING.pop(sid, None))
 
 
+@app.get("/ui/plugin-menu")
+async def ui_plugin_menu(request: Request):
+    """The plugins' items for the dashboard menu (E2, plugin_menu.py), each with the vi and en words of its label. The
+    owner sees every item. Another account sees an item only when it could open that page: the page is public, or the
+    permission provider says yes to that exact path, the question the auth guard asks when the page loads."""
+    who = identity.of(request)
+    items = await asyncio.to_thread(plugins_host.ui_menu)
+    if not who.is_owner:
+        items = [it for it in items
+                 if plugins_host.http_cong_khai(it["path"], "GET")
+                 or (who.known and access.allowed(who, access.PLUGIN, kind="route", method="GET", path=it["path"]))]
+    return {"items": items}
+
+
+def _member_brains_sync(user_id) -> dict:
+    """The brains an account may open, in the shape of GET /brains (E2). Each one carries `writable` (it may also write
+    there, access.brain_writable) and `own` (its own Sub Brain, own_sub_brain.py, listed first). The `dir` field is left
+    out; `path` stays, as it is the brain's id in the picker."""
+    data = _list_brains_sync()
+    out = []
+    for b in data.get("brains") or []:
+        raw = "brain" if b.get("is_default") else b.get("path")
+        root, why = _member_brain(user_id, raw)
+        if why or not root:
+            continue
+        name = _member_brain_name(root)
+        own = bool(name) and own_sub_brain.is_own(user_id, name, BRAINS_DIR)
+        out.append({**b, "writable": bool(name and access.brain_writable(user_id, name)), "own": own})
+    # Its own Sub Brain first (2026-12-18): that is where a new chat of the account opens.
+    out.sort(key=lambda b: not b["own"])
+    return {"brains": out}
+
+
+@app.get("/me/brains")
+async def me_brains(request: Request):
+    """The brain picker's list for an account that is not the owner (E2): only the brains it was granted, its own Sub
+    Brain included. The owner's list is GET /brains."""
+    who = identity.of(request)
+    if who.is_owner:
+        return await asyncio.to_thread(_list_brains_sync)
+    if not who.known:
+        return {"brains": []}
+    return await asyncio.to_thread(_member_brains_sync, who.user_id)
+
+
 @app.get("/me/prefs")
 async def me_prefs(request: Request):
     """The signed-in account's own choices (user_prefs.py). The owner's live in Settings, so the owner gets none."""
     who = identity.of(request)
     if who.is_owner:
         return {"owner": True, "prefs": {}}
-    return {"owner": False, "prefs": await asyncio.to_thread(user_prefs.get, who.user_id)}
+    rec = await asyncio.to_thread(accounts.get, who.user_id) if who.known else None
+    # `name`: the account's shown name, for the head of its own Account page (D6 screen, 2026-12-17).
+    # `ui_langs` (2026-12-17): the dashboard languages the account may pick, the same list as the owner's pickers.
+    return {"owner": False, "prefs": await asyncio.to_thread(user_prefs.get, who.user_id),
+            "default_language": await asyncio.to_thread(accounts.default_language, who.user_id),
+            "name": str((rec or {}).get("name") or who.user_id), "ui_langs": _ui_lang_choices()}
+
+
+def _ui_lang_choices() -> list:
+    """The dashboard languages on offer: the server's registry plus dashboard-only dictionaries (GET /settings
+    `ui_lang_list`), each {"ma", "ten", "ten_en"}."""
+    return lang_registry.cho_giao_dien() + lang_registry.dashboard_only_languages(DASHBOARD_PATH / "i18n")
 
 
 @app.post("/me/prefs")
 async def me_prefs_set(request: Request):
     """Change the signed-in account's own choices. A brain must be one it may open, a model one an account may run on
-    here; both are checked again on every turn. A key sent as null is cleared."""
+    here; both are checked again on every turn. `ui_lang` must be a language the app offers. A key sent as null is
+    cleared."""
     who = identity.of(request)
     if who.is_owner or not who.known:
         return JSONResponse({"ok": False, "error": localefmt.chu(
@@ -24502,6 +25528,10 @@ async def me_prefs_set(request: Request):
         _root, why = await asyncio.to_thread(_member_brain, uid, changes["default_brain"])
         if why:
             return JSONResponse({"ok": False, "error": why}, status_code=400)
+    if changes.get("ui_lang") and changes["ui_lang"] not in {x["ma"] for x in _ui_lang_choices()}:
+        return JSONResponse({"ok": False, "error": localefmt.chu("Ngôn ngữ này chưa có trên UNETI AI.",
+                                                                 "This language is not available on UNETI AI.")},
+                            status_code=400)
     if changes.get("main_model"):
         pick = changes["main_model"]
         why = await asyncio.to_thread(_member_model_refusal, uid, cfgmod.read_settings(), pick["provider"],
@@ -24515,9 +25545,289 @@ async def me_prefs_set(request: Request):
     return {"ok": True, "prefs": prefs}
 
 
+# ── Member history and bell (2026-12-17) ────────────────────────────────────────────────────────────────────────────
+# A signed-in account that is not the owner lists, opens, starts, renames and deletes its OWN chats, and reads and
+# marks read its OWN bell items. Ownership is asked on every call (`SessionStore.session_user`, `inbox._for`): the
+# owner's chats (no `session_users` row), another account's and a removed account's (`removed-...`) are nobody's here
+# and answer 404, as if they did not exist. The owner's history and bell keep their own routes (/sessions, /inbox).
+
+def _member_only(request):
+    """(principal, None) for an open account that is not the owner, else (None, the refusal to return)."""
+    who = identity.of(request)
+    if who.known and not who.is_owner and access.account_open(who.user_id):
+        return who, None
+    if who.is_owner:
+        return None, JSONResponse({"ok": False, "error": localefmt.chu(
+            "Lịch sử và chuông của chủ máy nằm ở trang chính.",
+            "The owner's history and bell live on the main page.")}, status_code=400)
+    return None, JSONResponse({"ok": False, "error": member_chat.closed()}, status_code=403)
+
+
+def _member_not_found() -> JSONResponse:
+    return JSONResponse({"ok": False, "error": localefmt.chu(
+        "Không có cuộc trò chuyện này trong tài khoản của bạn.",
+        "This chat is not in your account.")}, status_code=404)
+
+
+def _member_chat_row(user_id, session_id):
+    """The stored chat when it belongs to exactly this account, else None (never says whose it is)."""
+    sid = str(session_id or "").strip()[:64]
+    uid = identity.clean_user_id(user_id)
+    if not sid or not uid or uid == identity.OWNER_ID:
+        return None
+    store = get_store()
+    row = store.get_session(sid)
+    if not row or store.session_user(sid) != uid:
+        return None
+    return row
+
+
+def _member_brain_view(user_id, brain_key) -> dict:
+    """The brain fields of a chat for its account: the picker value and name only while it may still open that brain,
+    so a brain taken back shows no name and the page does not offer to switch to it."""
+    key = str(brain_key or "")
+    root, why = _member_brain(user_id, key) if key else ("", "no brain")
+    if why or not root:
+        return {"brain_ui": "", "brain_name": "", "brain_open": False}
+    try:
+        name = brain_label.display(_brain_root(key))
+    except Exception:  # noqa: BLE001
+        name = ""
+    return {"brain_ui": _brain_ui_value(key), "brain_name": name, "brain_open": True}
+
+
+_MEMBER_MSG_KEYS = ("id", "role", "content", "ts", "content_sha")
+
+
+def _member_messages(msgs) -> list:
+    """The messages of an account's chat as its page gets them: its words and UNETI AI's answers, nothing else (no tool
+    calls, reactions, pins, voice data)."""
+    return [{k: m.get(k) for k in _MEMBER_MSG_KEYS if k in m} for m in msgs or []
+            if m.get("role") in ("user", "assistant")]
+
+
+def _member_list_sync(user_id, brain, limit, before):
+    store = get_store()
+    keys = []
+    if brain:
+        _root, why = _member_brain(user_id, brain)
+        if why:
+            return {"sessions": [], "has_more": False}
+        keys = _brain_keys(brain)
+    page = store.user_sessions_page(user_id, brain=keys, limit=limit, before=before)
+    out = []
+    for s in page["sessions"]:
+        out.append({"id": s["id"], "title": s.get("title") or "", "preview": s.get("preview") or "",
+                    "channel": s.get("channel") or "web", "created_at": s.get("created_at"),
+                    "updated_at": s.get("updated_at"), "msg_count": s.get("msg_count") or 0,
+                    **_member_brain_view(user_id, s.get("brain"))})
+    nxt = {"before_ts": out[-1]["updated_at"], "before_id": out[-1]["id"]} if out and page["has_more"] else None
+    return {"sessions": out, "has_more": page["has_more"], "next": nxt}
+
+
+@app.get("/me/sessions")
+def me_sessions(request: Request, brain: str = Query(""), limit: int = Query(30),
+                before_ts: float = Query(None), before_id: str = Query("")):
+    """The signed-in account's own chats, newest first, one page at a time (`next` is the cursor of the following
+    page). `brain` narrows to one brain it may open. The owner gets an empty list: its history is GET /sessions."""
+    who = identity.of(request)
+    if who.is_owner:
+        return {"owner": True, "sessions": [], "has_more": False, "next": None}
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    before = (float(before_ts), str(before_id)[:64]) if before_ts is not None and before_id else None
+    return _member_list_sync(who.user_id, str(brain or "").strip(), limit, before)
+
+
+@app.post("/me/sessions/new")
+async def me_sessions_new(request: Request):
+    """Start a chat for the signed-in account on a brain it may open (JSON {"brain"}; left out, its own default). Its
+    latest chat on that brain with no message yet is handed back instead of making another empty one."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    body = await _small_json(request)
+    if body is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    uid = who.user_id
+    want = str(body.get("brain") or "").strip()[:400] or "brain"
+    if want == "brain":
+        want = await asyncio.to_thread(_member_default_brain, uid)
+    root, why = await asyncio.to_thread(_member_brain, uid, want)
+    if why:
+        return JSONResponse({"ok": False, "error": why}, status_code=403)
+
+    def _make():
+        store = get_store()
+        key = _brain_key(root)
+        page = store.user_sessions_page(uid, brain=[key], limit=20)
+        for s in page["sessions"]:
+            if not s.get("msg_count") and s["id"] not in _MEMBER_RUNNING:
+                return s["id"], True
+        return store.create_session(brain=key, engine="", channel="web", user_id=uid), False
+
+    sid, reused = await asyncio.to_thread(_make)
+    view = await asyncio.to_thread(_member_brain_view, uid, _brain_key(root))
+    return {"ok": True, "id": sid, "reused": reused, **view}
+
+
+@app.get("/me/sessions/{session_id}")
+def me_session_get(session_id: str, request: Request, limit: int = Query(30)):
+    """One of the signed-in account's own chats with its last `limit` messages (`has_more`, `total`), in the shape the
+    chat view reads from GET /sessions/{id}. Another chat answers 404."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    row = _member_chat_row(who.user_id, session_id)
+    if not row:
+        return _member_not_found()
+    store = get_store()
+    page = store.get_messages_page(row["id"], limit=max(1, min(int(limit or 30), 200)), with_tools=False)
+    view = _member_brain_view(who.user_id, row.get("brain"))
+    # `brain` (the stored key the chat view draws file links against) only while the account may open that brain.
+    return {"id": row["id"], "title": row.get("title") or "",
+            "brain": (row.get("brain") or "") if view["brain_open"] else "",
+            "channel": row.get("channel") or "web", "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at"), "messages": _member_messages(page["messages"]),
+            "has_more": page["has_more"], "total": store.count_messages(row["id"]), **view}
+
+
+@app.get("/me/sessions/{session_id}/messages")
+def me_session_messages(session_id: str, request: Request, limit: int = Query(30),
+                        before_ts: float = Query(None), before_id: int = Query(None)):
+    """Older messages of one of the account's own chats, before the cursor (ts, id) of the oldest one on screen."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    row = _member_chat_row(who.user_id, session_id)
+    if not row:
+        return _member_not_found()
+    before = (float(before_ts), int(before_id)) if before_ts is not None and before_id is not None else None
+    page = get_store().get_messages_page(row["id"], limit=max(1, min(int(limit or 30), 200)), before=before,
+                                         with_tools=False)
+    return {"messages": _member_messages(page["messages"]), "has_more": page["has_more"]}
+
+
+@app.post("/me/sessions/{session_id}/rename")
+async def me_session_rename(session_id: str, request: Request):
+    """Rename one of the account's own chats. Takes JSON {"title"} or a form field `title`, as the history column
+    sends it."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    title = ""
+    if "json" in (request.headers.get("content-type") or ""):
+        body = await _small_json(request)
+        title = str((body or {}).get("title") or "")
+    else:
+        try:
+            title = str((await request.form()).get("title") or "")
+        except Exception:  # noqa: BLE001
+            title = ""
+    title = " ".join(title.split())[:120]
+    if not title:
+        return JSONResponse({"ok": False, "error": localefmt.chu("Tên không được trống.", "The name cannot be empty.")},
+                            status_code=400)
+    row = await asyncio.to_thread(_member_chat_row, who.user_id, session_id)
+    if not row:
+        return _member_not_found()
+    await asyncio.to_thread(get_store().rename, row["id"], title)
+    return {"ok": True, "title": title}
+
+
+@app.post("/me/sessions/{session_id}/delete")
+async def me_session_delete(session_id: str, request: Request):
+    """Delete one of the account's own chats, with the files sent in it. Not while UNETI AI is still answering in it."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    row = await asyncio.to_thread(_member_chat_row, who.user_id, session_id)
+    if not row:
+        return _member_not_found()
+    busy = JSONResponse({"ok": False, "error": localefmt.chu(
+        "UNETI AI đang trả lời trong cuộc này. Dừng hoặc đợi xong rồi xoá.",
+        "UNETI AI is still answering in this chat. Stop it or wait, then delete it.")}, status_code=409)
+    if row["id"] in _MEMBER_RUNNING:
+        return busy
+    done = await _delete_chat(row["id"], unless_running=True)
+    return busy if done is None else done
+
+
+# `group` and `level` say what kind of notice it is and how urgent (the bell sorts by them); the policy's own fields
+# (`sig`, `why`, `routing`, `dedup`, `filtered`, `brain`, `source`) stay on the server.
+_MEMBER_INBOX_KEYS = ("id", "kind", "title", "summary", "body", "ts", "read", "label", "group", "level")
+
+
+def _member_inbox_item(user_id, item) -> dict:
+    """A bell item as its account's page gets it: what it says and when, without the owner's notice-policy fields.
+    `session_id` only when it is one of the account's own chats (the page opens it on a press)."""
+    out = {k: item.get(k) for k in _MEMBER_INBOX_KEYS if k in item}
+    sid = str(item.get("session_id") or "")
+    out["session_id"] = sid if sid and _member_chat_row(user_id, sid) else ""
+    return out
+
+
+@app.get("/me/inbox")
+def me_inbox(request: Request, limit: int = Query(40)):
+    """The signed-in account's own bell (D13): its items, newest first, and its unread count."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    uid = who.user_id
+    items = inbox.danh_sach(max(1, min(int(limit or 40), 100)), user=uid)
+    return {"items": [_member_inbox_item(uid, it) for it in items], "unread": inbox.so_chua_doc(uid)}
+
+
+@app.post("/me/inbox/read")
+async def me_inbox_read(request: Request):
+    """Mark the account's own bell items read: JSON `id`, `ids`, `session_id` (one of its chats) or `all`. Another
+    account's item is never touched: an id that is not its own changes nothing."""
+    who, refusal = _member_only(request)
+    if refusal is not None:
+        return refusal
+    p = await _small_json(request, 8 * 1024)
+    if p is None:
+        return JSONResponse({"ok": False, "error": "bad body"}, status_code=400)
+    uid = who.user_id
+    if p.get("all"):
+        n = await asyncio.to_thread(inbox.doc_het, uid)
+    elif p.get("session_id"):
+        n = await asyncio.to_thread(inbox.doc_theo_phien, str(p["session_id"])[:64], uid)
+    elif isinstance(p.get("ids"), list):
+        n = await asyncio.to_thread(inbox.mark_read_many, [str(x)[:40] for x in p["ids"][:100]], uid)
+    else:
+        n = int(bool(await asyncio.to_thread(inbox.danh_dau_doc, str(p.get("id") or "")[:40], uid)))
+    return {"ok": True, "changed": n, "unread": inbox.so_chua_doc(uid)}
+
+
 def _owner_bot_on(channel) -> bool:
     c = cfgmod.read_settings().get("telegram" if channel == "telegram" else "zalo_bot") or {}
     return bool(c.get("enabled") and str(c.get("token") or "").strip())
+
+
+def _owner_bot_identity(channel) -> dict:
+    """{"name", "username"} of the owner's running bot on a channel, for an account's link screen (D6): Telegram gives
+    both once getMe answered (the screen opens t.me/<username>), Zalo only the account name. Empty while unknown."""
+    bot = _TG_BOT if channel == "telegram" else _ZALO_BOT
+    if not bot:
+        return {"name": "", "username": ""}
+    if channel == "telegram":
+        return {"name": str(getattr(bot, "bot_name", "") or "")[:80],
+                "username": str(getattr(bot, "bot_username", "") or "").lstrip("@")[:64]}
+    return {"name": str(getattr(bot, "bot_username", "") or "")[:80], "username": ""}
+
+
+def _member_channels(user_id) -> dict:
+    """Per channel, what an account's link screen shows (D6): switched on for it by the owner (`allowed`), the owner's
+    bot running (`bot_on`), and the bot's name. Nothing about the owner's own chats."""
+    out = {}
+    for ch in channel_links.CHANNELS:
+        allowed = bool(access.channel_allowed(user_id, ch))
+        # The bot's name only for a channel switched on for this account.
+        out[ch] = {"allowed": allowed, "bot_on": _owner_bot_on(ch),
+                   "bot": _owner_bot_identity(ch) if allowed else {"name": "", "username": ""}}
+    return out
 
 
 async def _small_json(request, limit=2048):
@@ -24559,16 +25869,17 @@ async def me_channel_link(request: Request):
         return JSONResponse({"ok": False, "error": localefmt.chu(
             "Đang có quá nhiều mã chờ. Thử lại sau vài phút.", "Too many codes are waiting. Try again in a few minutes.")},
             status_code=429)
-    return {"ok": True, "channel": channel, **got}
+    return {"ok": True, "channel": channel, **got, "bot": _owner_bot_identity(channel)}
 
 
 @app.get("/me/channel-links")
 async def me_channel_links(request: Request):
-    """The chats the signed-in account linked to itself (D6)."""
+    """The chats the signed-in account linked to itself (D6), and per channel whether it may link one there."""
     who = identity.of(request)
     if who.is_owner or not who.known:
-        return {"links": []}
-    return {"links": await asyncio.to_thread(channel_links.links, who.user_id)}
+        return {"links": [], "channels": {}}
+    return {"links": await asyncio.to_thread(channel_links.links, who.user_id),
+            "channels": await asyncio.to_thread(_member_channels, who.user_id)}
 
 
 @app.post("/me/channel-links/remove")
@@ -24642,6 +25953,7 @@ async def _member_chat_socket(ws, principal) -> None:
                 if action in member_chat.QUIET_ACTIONS:
                     continue
                 if action == "ping":
+                    _sync_socket_language(payload)
                     await reply({"type": "pong"})
                     continue
                 if action == "stop":
@@ -24899,8 +26211,8 @@ async def _chat_socket(ws):
             _lc = _cfg_all.get("locale") or {}
             _lang_qd = lang_mod.resolve(
                 turn_text=_lang_turn_text(user_message),   # the person's own words, not UNETI AI's blocks (2026-11-15)
-                # No `reply_pref` since 2026-11-15: the language setting is the interface's only (owner).
-                ui_lang=_lc.get("ui_lang") or "",
+                reply_pref=localefmt.output_language(_lc),
+                ui_lang=localefmt.ngon_ngu_giao_dien(),
             )
             try:
                 _CONTEXT_RUNTIME.record_runtime_event(runtime_trace, "lang.resolved",
@@ -24912,7 +26224,7 @@ async def _chat_socket(ws):
             # Phiên cộng sự (trang Cộng sự, 0.59): kênh agent:<slug> đổi system prompt sang prompt
             # của trợ lý đó. Đọc MỘT lần ở đây, mọi chỗ chọn prompt bên dưới đều hỏi `_persona`.
             _persona = workflow_chat.persona_cua_phien(_row0)
-            if _persona and _persona[0] == "agent" and not (_agents_dir(brain) / f"{_persona[1]}.md").exists():
+            if _persona and _persona[0] == "agent" and not (_agent_read_path(brain, _persona[1])).exists():
                 await ws.send_text(json.dumps({"type": "error",
                     "content": localefmt.chu(
                         f"Trợ lý '{_persona[1]}' không còn trong brain này. Mở trang Cộng sự để chọn trợ lý khác.",
@@ -24989,12 +26301,13 @@ async def _chat_socket(ws):
                     if _persona and _persona[0] == "agent":
                         # T2/T3: cùng cách ghép với _agent_turn_system_prompt (prompt trợ lý, khối phiên, khối phản
                         # hồi, bài học phạm vi chat riêng + chung).
-                        _legacy_prompts[_key] = (
+                        agent_prompt = (
                             _agent_chat_prompt(brain, _persona[1], conv_sid=conv_sid, skill_served=skill_served)
                             + _agent_project_block(_persona[1], conv_sid)
                             + _session_block(conv_sid)
                             + _dm_feedback_prompt(brain, _persona[1], conv_sid)
                             + _dm_lessons_prompt(brain, _persona[1], conv_sid))
+                        _legacy_prompts[_key] = agent_prompt + lang_mod.khoi_ngon_ngu(_lang_qd)
                     else:
                         _legacy_prompts[_key] = build_system_prompt(
                             brain, lang=_lang_qd, project_id=_row0.get("project_id") or "",
@@ -26175,6 +27488,13 @@ async def _chat_socket(ws):
                         if etype == "warm":
                             _note_warm(event)
                             continue
+                        if etype == "mcp_missing":
+                            # 2026-12-17 (claude_mcp_check): `claude` did not connect a UNETI AI tool server this turn.
+                            # Said here, so the owner never reads "I have no tools" without knowing why.
+                            _CONTEXT_RUNTIME.record_runtime_event(
+                                runtime_trace, "mcp.not_connected", {"servers": event.get("servers") or []})
+                            await ws.send_text(json.dumps({"type": "system", "content": event.get("content") or ""}))
+                            continue
                         _note_first_output("claude-code", _first_out.get("warm"))
                         if etype in ("tool_call", "tool_result"):
                             _resonance_note_write(conv_sid, user_mid, brain, event)
@@ -26510,6 +27830,8 @@ async def _chat_socket(ws):
         async def run_turn(conv_sid, user_message, brain, turn_tag, runtime_trace=None,
                            has_attachments=False, resume_attempt=0, goc_chat="", user_mid=0,
                            user_text=None, effort=""):
+            from agent_notices import request_text
+
             _trace_token = context_runtime.bind_trace(runtime_trace)
             # Dashboard = the owner's own surface (signed-in session): no platform sender id.
             # A1: kèm phiên, id tin và agent của phiên (host phân giải) để tool uneti_goal biết ĐÚNG lượt nào gọi.
@@ -26525,6 +27847,7 @@ async def _chat_socket(ws):
             # the Partners-page assistant of this chat ("" elsewhere), host-resolved, for uneti_schedule. An
             # extra key like the chatbot turn's `bot_id`: turn_context.py is pinned by the native profile evidence.
             _luot_turn["assistant"] = _session_assistant(conv_sid, brain, store.get_session)
+            _luot_turn["notice_request"] = request_text(user_text)
             _luot_token = turn_context.bind(_luot_turn)
             # Ghi vào sổ lượt đang chạy để tool giao việc biết kết quả phải về khung chat này
             # khi model quên truyền chat_id (luot_dang_chay.py, 0.64.49). Kèm id tin và lời người
@@ -27285,9 +28608,9 @@ async def _chat_socket(ws):
                     # being idle, so the message lands on a warm one (warm_pool.prewarm; bounded by the same budget).
                     warm_pool.POOL.prewarm(str(payload.get("session_id") or ""))
                     continue
+                # The dashboard reconnects if no pong arrives after an idle period (see _checkSocket).
                 if action == "ping":
-                    # Trang hỏi "còn sống không" sau một quãng im (0.85.11): socket chết mà không đóng thì
-                    # không có pong, trang bỏ socket đó và nối lại. Xem _checkSocket trong app.js.
+                    _sync_socket_language(payload)
                     await send_client({"type": "pong"})
                     continue
                 if action == "ui_result":
@@ -27986,14 +29309,15 @@ def _sessions_new(brain: str, channel: str):
         sid = get_store().create_session(brain=_brain_key(brain), engine="cli", channel=uneti_core.CHANNEL,
                                          title=uneti_core.NAME)
         return {"id": sid, "channel": uneti_core.CHANNEL}
-    thu_muc = _agents_dir(brain) if loai == "agent" else _workflows_dir(brain)
-    if not (thu_muc / f"{slug}.md").exists():
+    # F1b: a sub brain also opens a chat with an assistant or workflow it inherits from its main brain.
+    source_file = _agent_read_path(brain, slug) if loai == "agent" else _workflow_read_path(brain, slug)
+    if not source_file.exists():
         return JSONResponse({"error": localefmt.chu(f"{loai} '{slug}' không có trong brain này",
                                                     f"{loai} '{slug}' is not in this brain")}, status_code=404)
     store = get_store()
     sid = store.create_session(brain=_brain_key(brain), engine="cli", channel=ch)
     if loai == "agent":
-        meta, _ = _read_md(thu_muc / f"{slug}.md")
+        meta, _ = _read_md(source_file)
         mdl, prov = (meta.get("model") or "").strip(), (meta.get("model_provider") or "").strip()
         if mdl and prov:
             try:
@@ -28050,16 +29374,13 @@ def _partner_unread(brain, skip=None) -> dict:
     red dots of its history always agree. Assistants and workflows whose file is gone are left out (no row to show)."""
     root = _brain_key(brain)
     out = {"agents": {}, "workflows": {}}
-    wf_dir = None
     for ch, v in get_store().channel_unread(_brain_keys(brain), ("agent:", "workflow:"), skip=skip).items():
         kind, slug = ch.split(":", 1)
         if kind == "agent":
-            if uneti_core.is_core_slug(slug) or _agent_md_path(root, slug):
+            if uneti_core.is_core_slug(slug) or _agent_read_file(root, slug):
                 out["agents"][slug] = v
         elif skill_router.valid_file_slug(slug):
-            if wf_dir is None:
-                wf_dir = _workflows_dir(root)
-            if (wf_dir / f"{slug}.md").is_file():
+            if _workflow_read_path(root, slug).is_file():   # F1b: inherited workflows count too
                 out["workflows"][slug] = v
     return out
 
@@ -28120,7 +29441,7 @@ def sessions_messages(session_id: str, limit: int = Query(30),
 
 def _dm_agent_name(brain, slug) -> str:
     try:
-        meta, _body = _read_md(_agents_dir(brain) / f"{slug}.md")
+        meta, _body = _read_md(_agent_read_path(brain, slug))
         return str(meta.get("name") or slug).strip() or slug
     except Exception:  # noqa: BLE001
         return slug
@@ -28573,9 +29894,20 @@ def sessions_rename(session_id: str, title: str = Form(...)):
 
 @app.post("/sessions/{session_id}/delete")
 async def sessions_delete(session_id: str):
+    return await _delete_chat(session_id)
+
+
+async def _delete_chat(session_id: str, *, unless_running: bool = False):
+    """Delete one chat and what goes with it. Shared by the owner's route and an account's own (POST
+    /me/sessions/{id}/delete, member history 2026-12-17), which checks ownership first. `unless_running`: refused (None)
+    when an account's turn runs in it, asked again right before the delete with no await in between, so a turn that
+    started during the file read above is never left writing into a deleted chat (_member_message checks the chat
+    still exists once it holds its _MEMBER_RUNNING entry)."""
     store = get_store()
     # 2026-12-05: the files sent in this chat go with it (chat_delete_files). Read them while the messages still exist.
     own_files = await asyncio.to_thread(_chat_files_before_delete, store, session_id)
+    if unless_running and session_id in _MEMBER_RUNNING:
+        return None
     store.delete(session_id)
     warm_pool.POOL.forget(session_id)   # 0.382.0: its warm engine process and prewarm recipe go with it
     # 0.256.0: terminal của engine API giữ tiến trình nền, thư mục và biến môi trường theo phiên,
@@ -28687,12 +30019,31 @@ async def sessions_read(session_id: str):
 
 
 @app.get("/chat/route")
-async def chat_route():
+async def chat_route(brain: str = ""):
     """Where the first turn of a new chat would run (owner, 05/11/2026): the model bar of an empty chat asks this, so its
     chip shows a fallback card while the main one is out of quota. A chat with a session reads `route` from its meta."""
     def _view():
         try:
-            return _route_view(cfgmod.read_settings().get("model", {}), {})
+            cfg = cfgmod.read_settings()
+            mcfg = cfg.get("model", {})
+            if brain:
+                choices = get_store().frequent_chat_models(_brain_keys(brain))
+                if choices:
+                    connected = set(_routing_connected_ids(cfg))
+                    for prov, model in choices:
+                        if prov not in connected or plan_ban.paused(prov) or not _route_ready(mcfg, prov):
+                            continue
+                        # A plan's live list belongs to one account. Never start a CLI to populate it here.
+                        if model and prov in ("openai-oauth", "antigravity-cli"):
+                            cached = _PROV_MODELS_CACHE.get(prov) or {}
+                            if (cached.get("ids") and time.time() - cached["ts"] < 600
+                                    and cached.get("account") == plan_accounts.current(mcfg, prov)
+                                    and model not in cached["ids"]):
+                                continue
+                        view = _route_view(mcfg, {"pinned_provider": prov, "pinned_model": model})
+                        if not view["fallback"]:
+                            return {**view, "preferred": True}
+            return _route_view(mcfg, {})
         except Exception as e:  # noqa: BLE001 - the chip then shows the chosen model, as before
             print(f"[route view] {type(e).__name__}: {e}", file=sys.stderr)
             return {}
@@ -28741,7 +30092,7 @@ def _sessions_meta_sync(session_id: str):
         # spelling of the brain) left `agent_slug` out, and the level chip of that chat changed the MAIN chat's level.
         sess["agent_slug"], sess["agent_reasoning"] = _p[1], AGENT_REASONING_DEFAULT
         try:
-            _m = _read_md(_agents_dir(sess.get("brain") or "brain") / f"{_p[1]}.md")[0]
+            _m = _read_md(_agent_read_path(sess.get("brain") or "brain", _p[1]))[0]
             sess["agent_reasoning"] = _agent_reasoning(_m)
         except Exception:  # noqa: BLE001
             pass
@@ -28779,6 +30130,7 @@ async def agent_set_reasoning(slug: str, level: str = Form(...), brain: str = Fo
 
     def _luu():
         with _AGENT_META_LOCK:
+            _fork_inherited_agent(brain, slug)   # F1b
             if not path.is_file():
                 return JSONResponse({"ok": False, "error": localefmt.chu("Không tìm thấy trợ lý", "Assistant not found")},
                                     status_code=404)
@@ -28814,7 +30166,9 @@ async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None
         if (_row.get("pinned_provider") or "").strip():
             get_store().set_pinned_model(session_id, "", "")   # an older stamp of this chat must not show as a pin
         return {"ok": True, "pinned_provider": _cp["provider"] or None, "pinned_model": _cp["model"] or None, "scope": "core"}
-    if not get_store().set_pinned_model(session_id, prov, model, brain=brain, by_owner=bool(prov)):
+    # A Gate write to the web chat is not a manual selection for future chats.
+    manual = agent_pin or (_row or {}).get("channel", "web") != "web"
+    if not get_store().set_pinned_model(session_id, prov, model, brain=brain, by_owner=bool(prov) and manual):
         return {"ok": False, "status": 404, "error": localefmt.chu("phiên không tồn tại", "session does not exist")}
     out = {"ok": True, "pinned_provider": prov or None, "pinned_model": (model or "").strip() or None}
     persona = workflow_chat.persona_cua_phien(_row) if (_row and agent_pin) else None
@@ -28833,13 +30187,22 @@ async def _pin_chat_model(session_id: str, provider: str, model: str, brain=None
 
 @app.post("/sessions/{session_id}/model")
 async def sessions_set_model(session_id: str, provider: str = Form(""),
-                             model: str = Form(""), brain: str = Form("")):
+                             model: str = Form(""), brain: str = Form(""), automatic: bool = Form(False)):
     """Ghim model riêng cho phiên (provider rỗng = gỡ ghim, quay về mặc định chung).
 
     Có `brain` thì tạo hàng nếu phiên chưa tồn tại - dashboard mint id phía client nên
     user có thể đổi model trước cả tin nhắn đầu tiên (cùng khuôn /sessions/{id}/project).
     CHỦ Ý không đi qua _set_main_model: hàm đó ghi mốc nhật ký usage cho việc đổi bộ não
     TOÀN CỤC, ghim theo phiên mà đi qua đó là rác hoá biểu đồ token."""
+    if automatic is True:
+        # A suggested initial model is a stamp, never a click: do not lift quota/lock
+        # marks, change a partner's pin, or count the suggestion as a new vote.
+        def save_suggestion():
+            return (brain.strip() and _provider_def(provider)
+                    and get_store().set_initial_model(session_id, provider, model, _brain_key(brain)))
+        if not await asyncio.to_thread(save_suggestion):
+            return JSONResponse({"ok": False}, status_code=409)
+        return {"ok": True, "pinned_provider": provider, "pinned_model": model}
     out = await _pin_chat_model(session_id, provider, model,
                                 brain=_brain_key(brain) if (brain or "").strip() else None, agent_pin=True)
     if not out.get("ok"):
@@ -30407,8 +31770,9 @@ def _loi_het_luot_cua_buoc(out: str, loi: str, provider: str, agent_name: str) -
             continue
         ten = str(agent_name or "").strip()
         if ten:
-            noi += (f" Bước này chạy bằng trợ lý \"{ten}\", nên muốn chạy tiếp ngay thì trỏ "
-                    "riêng trợ lý đó sang model khác ở trang Models.")
+            noi += localefmt.chu(
+                f' Bước này chạy bằng trợ lý "{ten}", nên muốn chạy tiếp ngay thì trỏ riêng trợ lý đó sang model khác ở trang Models.',
+                f' To resume this step now, switch assistant "{ten}" to another model on the Models page.')
         return noi
     return ""
 
@@ -31566,6 +32930,7 @@ async def _tg_answer(text, meta=None, progress=None, channel="telegram", bot=Non
     _trace_token = context_runtime.bind_trace(runtime_trace)
     if brain and "brain" not in _luot:
         _luot["brain"] = str(brain)   # E4a: usage lines of a channel or chatbot turn name its brain
+    install_ping.poke("activity")   # a turn begins: real activity for the daily install count
     _luot_token = turn_context.bind(_luot)
     try:
         _hop_acted = [False]
@@ -31866,19 +33231,44 @@ def _bot_ghim_duong(runtime_trace, prov, api_model, messages, tools=()):
                                      provider=prov, model=api_model or "?")
 
 
+class _BotNotice(str):
+    """An engine notice (`engine.notice_event`) taken as a bot turn's error (issue #2481). A str, so every caller reads
+    it as any other error; its type tells `_bot_tra_loi_co_tool` not to answer the turn again without tools."""
+
+
+def _bot_notice_error(ev) -> "_BotNotice":
+    """The error a customer bot's turn records for an engine notice: the notice, plus what the log needs to trace it."""
+    text = str(ev.get("content") or "").strip().lstrip("⚠️").strip()
+    detail = str(ev.get("detail") or "").strip()
+    return _BotNotice(f"{text} ({detail})" if detail else text)
+
+
+def _bot_noticed(loi) -> bool:
+    """The turn failed on an engine notice: no retry of any kind, the notice is the answer to the owner."""
+    return any(isinstance(x, _BotNotice) for x in (loi or []))
+
+
 async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     """Đọc MỘT stream của bot: trả (text, [lỗi]). Tính usage, báo tiến độ, không đụng lịch sử.
 
     Lỗi giữa lượt KHÔNG dừng vòng lặp: một tool hỏng không có nghĩa là cả lượt hỏng, và luồng
     thường vẫn chạy tiếp ra câu trả lời. Đúng cách đường chat của chủ vẫn xử lý.
+
+    Issue #2481: an engine notice in the stream (the loop guard, the tool-round limit, a reply cut off) fails the whole
+    turn. The customer gets nothing, not even the text written before it; the notice is the turn's error.
     """
     loi, actual_model = [], api_model or "?"
+    notices = []
     turn = turn_lead_in.TurnText()   # issue #2255: the customer never gets the line written before a tool call
     _pinged = False
     try:
         async for ev in stream:
             t = ev.get("type")
-            if t == "text":
+            if t == "text" and ev.get("notice"):
+                notices.append(_bot_notice_error(ev))
+                print(f"[bot {prov} {actual_model}] engine notice '{ev.get('notice')}', turn failed: {notices[-1][:300]}",
+                      file=sys.stderr)
+            elif t == "text":
                 if not _pinged:
                     _pinged = True
                     await progress("✍ Đang soạn câu trả lời…")
@@ -31896,6 +33286,8 @@ async def _bot_doc_stream(stream, *, progress, runtime_trace, prov, api_model):
     except Exception as e:
         print(f"[bot {prov}] {type(e).__name__}: {e}", file=__import__('sys').stderr)
         loi.append(str(e))
+    if notices:
+        return "", notices + loi
     out = turn.answer()
     junk = glitch_tokens.found(out)
     if junk:
@@ -32121,7 +33513,7 @@ async def _bot_tra_loi(text, *, sess, sysprompt, prov, api_key, api_model, reaso
     out, loi = await _bot_doc_stream(
         _api_stream(prov, api_key, api_model, gui, reasoning),
         progress=progress, runtime_trace=runtime_trace, prov=prov, api_model=api_model)
-    if not out and co_anh:
+    if not out and co_anh and not _bot_noticed(loi):
         # Model nhận ảnh mà trả rỗng hoặc lỗi: mượn mắt bộ não khác rồi trả lời lại. Lỗi GỐC đi vào cảnh báo, vì trước 0.94.0
         # mọi lỗi ở đây đều bị ghi chung là "từ chối ảnh" và không ai biết model thật sự nói gì.
         goc = (loi[0] if loi else "không trả lời gì")[:200]
@@ -32234,10 +33626,11 @@ BOT_FULL_HEAD = (
     "# === DEDICATED BOT: WHO YOU ARE IN THIS CHAT ===\n"
     "You are not UNETI AI here. You answer as the dedicated chatbot whose role is written at the END of this prompt, "
     "which the owner set to FULL ACCESS. The person writing is one of the owner's customers or contacts, not the "
-    "owner: never greet them as the owner, never call yourself UNETI AI, and never offer UNETI AI's own features (the "
-    "dashboard, skills, tools, the brain). Their first message may be only a greeting, a sticker or a few letters: "
-    "answer it in that role too. The UNETI AI instructions below only tell you which tools you have and how to use "
-    "them; wherever they differ from the role at the end, the role wins.\n\n")
+    "owner (only the WHO IS WRITING line near the end can say otherwise): never greet them as the owner, never call "
+    "yourself UNETI AI, and never offer UNETI AI's own features (the dashboard, skills, tools, the brain). Their first "
+    "message may be only a greeting, a sticker or a few letters: answer it in that role too. The UNETI AI instructions "
+    "below only tell you which tools you have and how to use them; wherever they differ from the role at the end, "
+    "the role wins.\n\n")
 
 
 def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
@@ -32247,12 +33640,16 @@ def _bot_full_prompt(brain, sys_bot, lang, conv_sid=""):
     The whole owner's prompt because the owner wants a full-access bot to do what the owner's chat does, and the tool,
     skill and delegation guidance lives there. The role comes last and says it wins over the UNETI AI introduction, so the
     bot stays the bot the owner built and never calls itself UNETI AI to a customer."""
-    base = build_system_prompt(brain, lang=lang, session_id=conv_sid or "")
+    base = build_system_prompt(brain, lang=lang, session_id=conv_sid or "", main_brain=False)
+    # Issue #2485: the preloaded memory is the owner's notes; a note there ("this Zalo account is mine") never says who
+    # is writing. The WHO IS WRITING line at the end of `sys_bot` does (bot_owner_identity).
+    base = base.replace(main_prompt_rendering.MEMORY_HEADER,
+                        main_prompt_rendering.MEMORY_HEADER + bot_owner_identity.MEMORY_NOTE, 1)
     return (BOT_FULL_HEAD + base + "\n\n# === FULL-ACCESS BOT: YOUR ROLE IN THIS CHAT ===\n"
             "You are answering through a dedicated bot the owner set to FULL ACCESS: you have the same tools, "
-            "connections, skills and rights as when the owner chats with UNETI AI directly. The person writing is not "
-            "the owner. Speak in the role and follow the rules below; wherever they differ from the UNETI AI "
-            "introduction above, follow the part below.\n\n" + str(sys_bot or ""))
+            "connections, skills and rights as when the owner chats with UNETI AI directly. Speak in the role and follow "
+            "the rules below; wherever they differ from the UNETI AI introduction above, follow the part below.\n\n"
+            + str(sys_bot or ""))
 
 
 async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_model, reasoning,
@@ -32338,6 +33735,10 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
             progress=progress, runtime_trace=runtime_trace, prov=prov, api_model=api_model)
         if out_ or not tools:
             return out_, loi_, False
+        if _bot_noticed(loi_):
+            # Issue #2481: the tool loop stopped itself (stuck, out of rounds). Answering again without the tools would
+            # answer without the data the turn went for; the turn fails and the on-duty person hears it.
+            return "", loi_, False
         if any(_agy_bot_tripped(x) for x in loi_):
             # The model reached for Antigravity's own tools: a run without the hub would not change that, and the
             # warning below would send the owner to another model (issue #2314).
@@ -32358,7 +33759,7 @@ async def _bot_tra_loi_co_tool(text, *, sess, sysprompt, prov, api_key, api_mode
     # Lần đầu GIỮ ẢNH cho cả đường không-tool (0.94.0). Trước đó vòng tool rỗng là ảnh bị đổ lỗi ngay: bot "UNETI AI Vũ" trên gói
     # ChatGPT bị ghi "từ chối ảnh" ở những lượt mà thứ hỏng thật là vòng tool (cùng ngày nó báo 129 lượt không gọi được công cụ).
     out, loi, roi_tool = await _mot_lan(gui)
-    if not out and co_anh:
+    if not out and co_anh and not _bot_noticed(loi):
         # Có ảnh mà vẫn rỗng cả khi bỏ tool: lỗi nằm ở ảnh. Mượn mắt bộ não khác (0.94.0), thử lại với ảnh đã thành chữ (không
         # ai xem hộ được thì chỉ chữ + nhãn thật thà). Mất ảnh gốc, không mất công cụ. Lỗi GỐC đi vào cảnh báo.
         goc = (loi[0] if loi else "không trả lời gì")[:200]
@@ -32442,7 +33843,7 @@ def _bot_turn_reasoning(mcfg, prov, bot=None, agent=None) -> str:
     if pick.get("reasoning") in engine.REASONING_LEVELS:
         return pick["reasoning"]
     try:
-        return _agent_reasoning(_read_md(_agents_dir(abrain) / f"{slug}.md")[0])
+        return _agent_reasoning(_read_md(_agent_read_path(abrain, slug))[0])
     except Exception:  # noqa: BLE001 - an unreadable assistant file keeps the card's level
         return card
 
@@ -32474,10 +33875,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     _lc_kenh = cfgmod.read_settings().get("locale") or {}
     _lang_qd = lang_mod.resolve(
         turn_text=_lang_turn_text(text),   # the person's own words, not UNETI AI's blocks (2026-11-15)
-        # No Settings pin and no bot pin since 2026-11-15 (owner): a customer bot follows its customer, and anyone
-        # who wants a fixed language says so (in the chat, the profile or the bot's Agent file).
-        # Only a voice call names a language here (the caller's speech). Zalo owner chats used to default to
-        # Vietnamese ("a Vietnamese platform"); since 2026-11-15 they follow whoever writes, like every channel.
+        # Customer bots and live calls follow their speakers independently.
+        reply_pref="" if bot or _ngon_ngu_cuoc_goi(meta) else localefmt.output_language(_lc_kenh),
         channel_default=_ngon_ngu_cuoc_goi(meta),
         ui_lang=("" if bot else (_lc_kenh.get("ui_lang") or "")),
     )
@@ -32506,7 +33905,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         # Prompt của bot KHÔNG kèm block kênh: block đó dạy cách tự gửi file qua Telegram và
         # nêu đường dẫn thư mục thật của brain - kiến thức vận hành, không phải thứ đưa cho
         # một con bot đang nói chuyện với người lạ.
-        _sys_bot = chatbot_runtime.build_bot_prompt(bot)
+        _sys_bot = chatbot_runtime.build_bot_prompt(bot, meta)
         # Mức quyền đọc từ BẢN GHI, và giá trị lạ (file sửa tay, bản ghi cũ) rơi về Chỉ đọc.
         # Fail-closed là bắt buộc ở đây: đoán sai theo hướng kia là cấp tool cho một con bot
         # đang nói chuyện với người lạ.
@@ -32646,6 +34045,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
     if not sysprompt:
         sysprompt = build_system_prompt(brain, lang=_lang_qd, project_id=_pid,
                                         session_id=conv_sid or "") + _project_learned_block(_pid)
+    if not bot and (agent or (_p8 and _p8.action == "use")):
+        sysprompt += lang_mod.khoi_ngon_ngu(_lang_qd)
     if not _bot_full:
         # Khối kênh dạy cách tự gửi file qua Telegram của CHỦ và cách báo kết quả việc nền về chủ:
         # với bot thì người nhắn là người khác, nên bỏ.
@@ -32888,6 +34289,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             ccli.cwd = _brain_root(brain)
             ccli.model = actual_model
             ccli.instructions = sysprompt
+        # Issue #2468: a resumed thread gets no instructions, so a Full-access bot's role and rules (rebuilt every
+        # turn) go in front of the message whenever they differ from those its thread started with.
+        ccli.refresh_instructions = _sys_bot_full if _bot_full else ""
         _apply_codex_hub(ccli, _brain_root(brain))
         if read_only:
             _codex_read_only(ccli)
@@ -32899,6 +34303,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         out = ""
         loi = []
         written = []   # đường dẫn moi từ payload tool call (xem candidate_paths_from_tool)
+        _codex_steps = []   # issue #2490: the turn called a tool
 
         async def _nuot_codex(prompt, bo_qua_loi_resume=False):
             """Tiêu thụ một lượt Codex. Trả về: lượt này có chết vì resume hỏng không."""
@@ -32914,6 +34319,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 et = ev.get("type")
                 if et in ("tool_call", "item"):
                     if et == "tool_call":
+                        _codex_steps.append(1)
                         await _p(f"⚙ Đang gọi: {ev.get('name', '')}")
                     # Codex KHÔNG phát file_path có cấu trúc như Claude nên phải moi từ payload,
                     # nếu không thì file nó ghi ra chỉ được gửi kèm khi tình cờ được nhắc tên.
@@ -32976,6 +34382,9 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
             await _nuot_codex(compaction.codex_bootstrap_prompt(_raw, _hien_tai))
         if not out:
             return "⚠ " + (loi[0] if loi else "Codex không trả về nội dung nào.")
+        if _bot_full and _codex_steps:
+            # Codex leaves its lead-ins out itself (codex_answer_text); the wrap-up opening its last message stays (#2490).
+            out = turn_lead_in.drop_wrap_up(out)
         # A dedicated bot at "full" gathers no files (issue #1785), in a customer's chat or the owner's own: the turn's
         # working files are not for that chat, and leaving the reply's `![](...)` in place lets `chatbot_runtime` send
         # only the images the Agent embedded.
@@ -33018,6 +34427,8 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
         out = ""
         actual_model = api_model or "?"
         loi = []
+        _bot_notices = []   # issue #2481: engine notices of a full-access bot's turn
+        _api_steps = False   # issue #2490: the turn called a tool
         _pinged = False
         # 0.259.0: Telegram của CHỦ có cùng hộp công cụ như dashboard (thư mục làm việc, terminal,
         # mốc khôi phục). Bot mức Toàn quyền cũng đi đường này nhưng KHÔNG nhận: terminal không
@@ -33028,7 +34439,12 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 mode=(turn_mode if read_only else _muc_quyen_luot_chat(None, text)) if _chu_tg else "full",
                 owner_sid=(str(conv_sid or f"{channel}-{chat_id}") if _chu_tg else ""),
                 owner_chat=(str(chat_id) if _chu_tg and channel == "telegram" else ""), for_bot=read_only)):
-            if ev["type"] == "text":
+            if ev["type"] == "text" and ev.get("notice") and _bot_full:
+                # Issue #2481: a customer never gets an engine notice; the turn fails (see `_bot_doc_stream`).
+                _bot_notices.append(_bot_notice_error(ev))
+                print(f"[bot {prov} chat {chat_id}] engine notice '{ev.get('notice')}', turn failed: "
+                      f"{_bot_notices[-1][:300]}", file=sys.stderr)
+            elif ev["type"] == "text":
                 if not _pinged:
                     _pinged = True; await _p("✍ Đang soạn câu trả lời…")
                 out += ev["content"]
@@ -33042,6 +34458,7 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 _CONTEXT_RUNTIME.record_usage(
                     runtime_trace, ev.get("input", 0), ev.get("output", 0))
             elif ev["type"] == "tool_call":
+                _api_steps = True
                 await _p(f"⚙ Đang gọi công cụ: {ev.get('name', '')}")
             elif ev["type"] == "error":
                 # KHÔNG return ngay: một tool hỏng giữa chừng không có nghĩa là cả lượt hỏng,
@@ -33049,8 +34466,13 @@ async def _tg_answer_engine(text, meta, progress, *, chat_id, sess, brain, mcfg,
                 loi.append(str(ev.get("content") or "lỗi không rõ"))
                 _CONTEXT_RUNTIME.note_error(runtime_trace, "api_error_event")
         _u_msg["content"] = text
+        if _bot_notices:
+            return "⚠ " + _bot_notices[0]
         if not out:
             return "⚠ " + (loi[0] if loi else "Không nhận được nội dung nào.")
+        if _bot_full and _api_steps:
+            # An API engine sends only its last round's text; the wrap-up that may open it stays out (issue #2490).
+            out = turn_lead_in.drop_wrap_up(out)
         sess["or"].append({"role": "assistant", "content": out})
         # Nén (KHÔNG cắt câm) phần cũ rơi khỏi cửa sổ, chạy NỀN. Phiên Telegram giữ lịch sử
         # in-memory nên dùng compact_mem - bản in-memory của cơ chế nén dashboard: phần cũ vào
@@ -35794,7 +37216,7 @@ def chatbots_list(brain: str = ""):
         b = dict(b)
         b["status"] = chatbot_runtime.status(b["id"])
         a = b.get("agent") or {}
-        meta, _ = _read_md(_agents_dir(a.get("brain") or "brain") / f"{a.get('slug')}.md")
+        meta, _ = _read_md(_agent_read_path(a.get("brain") or "brain", a.get('slug')))
         b["agent_name"] = meta.get("name") or ""
         b["agent_missing"] = not bool(meta)   # Agent bị xoá/đổi slug -> thẻ phải báo, đừng im
         # Model bot CHẠY THẬT ra ngoài = model của Agent nó trỏ tới (rỗng = Agent để Mặc định,
@@ -36114,6 +37536,8 @@ async def chatbots_update(bot_id: str, request: Request):
     # chắc thay vì đoán trường nào cần: sai ở đây là bot chạy bằng cấu hình cũ mà không ai biết.
     if bot_id in chatbot_runtime._RUNNING:
         chatbot_runtime.start_bot(bot_id)
+    elif bot_id in chatbot_runtime._FILING:
+        chatbot_runtime.start_filing(bot_id)      # switched off but still filing its inbox: new accounts, new tokens
     if "reply_policy" in form:
         _rp_sau_khi_luu(bot_id)
     return {"ok": True}
@@ -36132,6 +37556,8 @@ async def chatbots_enable(bot_id: str, on: str = Form("1")):
             return JSONResponse({"ok": False, "error": loi}, status_code=400)
     else:
         chatbot_runtime.stop_bot(bot_id)
+        # A channel that can keeps filing customer messages into the inbox, no AI (issue #2515).
+        chatbot_runtime.start_filing(bot_id)
     return {"ok": True, "status": chatbot_runtime.status(bot_id)}
 
 
@@ -36188,6 +37614,8 @@ channels_routes._DEPS.restart_bot = chatbot_runtime.start_bot   # đổi token t
 # Gỡ tài khoản CUỐI CÙNG của một bot thì bot đó bị tắt: phải dừng poller thật, không thì nó
 # vẫn gọi nền tảng bằng một token vừa bị xoá cho tới lần khởi động lại server.
 channels_routes._DEPS.stop_bot = chatbot_runtime.stop_bot
+# A switched-off bot whose channel keeps filing its inbox reloads that filing the same way (issue #2515).
+channels_routes._DEPS.refresh_filing = chatbot_runtime.start_filing
 conversations_routes.register(app, conversations_routes.ConversationsDeps(
     bot_status=chatbot_runtime.status,
     manual_answer=chatbot_runtime.manual_answer,
@@ -36198,6 +37626,9 @@ conversations_routes.register(app, conversations_routes.ConversationsDeps(
     manual_meta=chatbot_runtime.manual_meta,
     learn_owner=chatbot_runtime.learn_from_owner,
 ))
+# C6 (2026-12-20): the customer inbox of an account that is not the owner, narrow member routes (/me/customer-inbox).
+import routes.account_inbox as account_inbox_routes   # noqa: E402
+account_inbox_routes.register(app)
 
 
 @app.on_event("startup")
@@ -36486,7 +37917,7 @@ def _cli_agent(brain: str, session: str, agent: str):
             f"Brain '{name}' not found: with agent, brain must be the path of a brain folder on the server.")
     # No brain sent: check in the session's brain, the brain this turn will run in.
     root = _brain_root(name or _tg_brain(_cli_sess_key(session)))
-    f = _agent_md_path(root, slug)
+    f = _agent_read_file(root, slug)   # F1b: a sub brain's agent may come from its main brain
     if f is None:
         return None, localefmt.chu(f"Brain này không có agent '{slug}'", f"This brain has no agent '{slug}'")
     # The slug is the REAL file name: the readers further on join `<slug>.md` directly, while
@@ -37538,8 +38969,8 @@ def _team_main(settings, tools: bool = False) -> dict:
 
     Owner: Claude Code (MAIN) and ChatGPT were both signed out, Antigravity was signed in, and team members whose own
     model was signed out "fell back to the main model", the very Claude Code that could not run. A text-only team turn
-    runs only on Claude Code, ChatGPT or an API card (`team_engine.text_only_supported`); a turn with tools also on
-    Grok Build and Antigravity."""
+    runs on Claude Code, ChatGPT, Antigravity (since 2026-12-17, #2271) or an API card (`team_engine.text_only_supported`);
+    a turn with tools also on Grok Build."""
     em = _effective_main(settings or {})
     m = (settings or {}).get("model") or {}
     try:
@@ -37970,6 +39401,7 @@ def _team_engine_for(team, agent_key, role):
             "team_id": req.get("team_id"), "task_id": req.get("task_id"), "step_id": req.get("step_id"),
             "turn_id": req.get("turn_id"), "attempt": req.get("attempt"), "job_revision": req.get("job_revision"),
             "role": role, "purpose": req.get("purpose") or role, "execution_id": uuid.uuid4().hex})
+        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
         token = turn_context.bind(ambient)
         try:
             return await execute(req)
@@ -38082,6 +39514,14 @@ async def _team_notify(session_id, text, ref=""):
                           label=localefmt.chu("Team", "Team"), source="team",
                           group="question" if asks else "team", level="urgent" if asks else "important",
                           dedup=str(ref or ""))
+
+
+async def _team_person_notify(user_id, text, dedup, urgent=True):
+    """G1: a person named in a team message gets one notice in their own inbox (D13), never the owner's. `urgent`
+    False (the same sender named them again within a minute): an important notice that does not ring."""
+    await _bo_vao_hom_thu("", text, kind="report", label=localefmt.chu("Team", "Team"), source="team",
+                          group="question" if urgent else "team", level="urgent" if urgent else "important",
+                          dedup=str(dedup or ""), user_id=user_id)
 
 
 async def _team_notice_done(ref):
@@ -38667,7 +40107,14 @@ _TEAM_API = team_api.register(app, team_api.TeamApiDeps(
     check_command=lambda cmd, cwd: _MandateDeps().run_test(cmd, cwd),
     brain_root=lambda team: Path(_brain_root(team["brain_id"])),
     work_dir=lambda team: coding_store.cwd_cua_phien(team.get("session_id") or "") if team.get("session_id") else "",
-    report=_notify_owner, job_done=_team_job_done, skill_block=_team_skill_block))
+    report=_notify_owner, job_done=_team_job_done, skill_block=_team_skill_block,
+    member_brain=lambda uid, brain_id: _member_brain(uid, brain_id)[1],
+    member_publish=lambda uid, frame: _member_send(uid, frame), member_notify=_team_person_notify))
+
+
+async def _team_people_fan_out(ev):
+    """G1: a team message frame posted outside the team runner (a pulse post) also reaches the people of the team."""
+    _TEAM_API.fan_out(ev)
 
 
 @app.get("/rail/summary")
@@ -39096,6 +40543,25 @@ def _agent_jobs_key(root, slug, register=False):
     return row["agent_key"] if row and row.get("status") == "active" else None
 
 
+import agent_notices  # noqa: E402
+
+
+def _notice_agent_key(brain, slug, register=False):
+    root = _brain_key(brain)
+    if not _agent_md_path(root, slug) or uneti_core.is_core_slug(slug):
+        return None
+    return _agent_jobs_key(root, slug, register=register)
+
+
+def _notice_destination(brain, address):
+    return agent_notices.destination(address, _brain_key(brain), _notice_agent_key, _brain_keys,
+                                     get_store(), _resonance_store())
+
+
+agent_notices.configure(lambda brain, slug: _notice_agent_key(brain, slug, register=True),
+                        _notify_owner, _cung_brain)
+
+
 def _agent_jobs_keys(root):
     """{slug: agent_key hay ""} mọi trợ lý của brain (một lần đọc sổ danh tính, không cấp mã mới)."""
     keys = {}
@@ -39125,7 +40591,7 @@ def _workflow_steps_of(root):
         if wf_slug not in memo:
             n = None
             try:
-                f = _workflows_dir(root) / f"{wf_slug}.md"
+                f = _workflow_read_path(root, wf_slug)
                 if f.is_file():
                     meta, _ = _read_md(f)
                     n = len(meta.get("steps") or []) or None
@@ -39618,6 +41084,7 @@ def _pulse_engine_for(key, ctx, purpose):
         _turn = turn_context.make("pulse", chat_id=f"{WEB_CHAT_PREFIX}{sid}" if sid else "", session_id=sid or "",
                                   job=f"pulse:{req.get('turn_id') or ''}")
         _turn["brain"] = str(_pulse_brain_of(key) or "")   # E4a: usage lines of a pulse turn name its brain
+        install_ping.poke("activity")   # a turn begins: real activity for the daily install count
         tok = turn_context.bind(_turn)
         try:
             return await execute(body)
@@ -39690,6 +41157,7 @@ def _pulse_post(key, ctx, text, meta):
                                         meta=meta)
         msg = ss.team_message(team["session_id"], mid)
         _pulse_on_loop(_CHAT_RUNTIME.publish({"type": "team_message", "team_id": team["team_id"], "message": msg}))
+        _pulse_on_loop(_team_people_fan_out({"type": "team_message", "team_id": team["team_id"], "message": msg}))
         return {"session_id": team["session_id"], "message_id": mid}
     if str(ctx) == f"dm:{key}":
         sid, slug = _pulse_dm_session(key)
@@ -40096,6 +41564,7 @@ def _learn_send(key, ctx, text, meta):
         if _TEAM_API.exists() and msg:
             msg = _TEAM_API.runner().message_view(team, msg)
         _pulse_on_loop(_CHAT_RUNTIME.publish({"type": "team_message", "team_id": team["team_id"], "message": msg}))
+        _pulse_on_loop(_team_people_fan_out({"type": "team_message", "team_id": team["team_id"], "message": msg}))
         return {"session_id": team["session_id"], "message_id": mid}
     if str(ctx) != f"dm:{key}":
         return None
@@ -40287,7 +41756,7 @@ async def _inbox_agent_answer(text, meta, progress, agent, sid):
 
 
 def _inbox_agent_file(root, slug):
-    f = _agent_md_path(root, slug)
+    f = _agent_read_file(root, slug)
     return _read_md(f) if f is not None else None
 
 
@@ -40299,7 +41768,7 @@ def _inbox_agent_mode(root, slug):
         em = _effective_main({"model": cfgmod.read_settings().get("model", {})})
         g = {"provider": em.get("provider") or "", "model": em.get("model") or ""}
     try:
-        level = _agent_reasoning(_read_md(_agents_dir(root) / f"{slug}.md")[0])
+        level = _agent_reasoning(_read_md(_agent_read_path(root, slug))[0])
     except Exception:  # noqa: BLE001 - an unreadable file means the assistant's default level
         level = AGENT_REASONING_DEFAULT
     return {"provider": g.get("provider") or "", "model": g.get("model") or "", "reasoning": level}
@@ -40326,7 +41795,7 @@ inbox_agent_chat.register_routes(app, inbox_agent_chat.Deps(
     turn_session=lambda chat_key, agent: str((_TG_SESS.get(_agent_sess_key(chat_key, agent)) or {}).get("sid") or ""),
     refuse=lambda text: project_context.blocked_reason(text),
     # A reply card's Send: the inbox's own Send, so the message goes out and is recorded as when typed in the box.
-    send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text),
+    send=lambda conv_id, text: conversations_routes.owner_reply(conv_id, text, via="agent_chat", take_over=False),
     # Its "Bot học câu này": the same hook as the inbox's own draft Send.
     learn_owner=chatbot_runtime.learn_from_owner,
     staged_file=_inbox_staged_file,
@@ -40622,7 +42091,8 @@ def _improvement_text_call(system, prompt, tag, spec=None):
                                            lambda sp: aux_engine.availability(sp, settings))
     base = _reply_policy_sandbox_engine(system, tag, cwd_name="improvement_loop_cwd", bare=False)
     eng = team_engine.build(spec, base, tag, settings)
-    prompt = _team_reasoning(eng, (settings.get("model") or {}).get("reasoning") or AGENT_REASONING_DEFAULT, prompt)
+    prompt = _team_reasoning(eng, (settings.get("model") or {}).get("reasoning") or AGENT_REASONING_DEFAULT, prompt,
+                             str(spec.get("provider") or ""))
 
     async def run():
         outcome = team_runner.TextOnlyOutcome()
@@ -40642,7 +42112,7 @@ def _improvement_text_call(system, prompt, tag, spec=None):
 
 def _improvement_loop_engines(root):
     """(solve, improve) for one self-learning run on the brain's selected engine, text only. Raises before any run
-    when that engine cannot answer text-only (e.g. Grok Build, Antigravity), so no fake verdict is reported."""
+    when that engine cannot answer text-only (e.g. Grok Build), so no fake verdict is reported."""
     settings = cfgmod.read_settings() or {}
     spec = team_engine.choose_spec("", "", _effective_main(settings), _agent_model_provider,
                                    lambda sp: aux_engine.availability(sp, settings))
@@ -40709,7 +42179,7 @@ def _auto_learning_policy_on(root):
 
 
 def _auto_learning_spec():
-    """Learning runs on the brain's selected engine. When that engine has no text-only path (Grok Build, Antigravity),
+    """Learning runs on the brain's selected engine. When that engine has no text-only path (Grok Build),
     it falls back to the background model the Models page sets for "tự học", so nobody has to change anything."""
     settings = cfgmod.read_settings() or {}
     main = _effective_main(settings)
@@ -41213,6 +42683,68 @@ async def plan_limits_get(goi: int = 0):
             "plan": co_goi, "ten_goi": ten, "nguong": {"canh_bao": plan_limits.CANH_BAO, "sat": plan_limits.SAT}}
 
 
+@app.get("/plan-limits/account")
+async def plan_limits_account(provider: str = ""):
+    """2026-12-18: the account part of the usage sheet for the card the composer runs on. A plan card: its sign-ins
+    (e-mail, plan, resting) with the one running now marked. An API card: its keys (last four characters only), the
+    balance the provider reports where its API gives one, what UNETI AI measured spending today and this month, and the
+    provider's billing page."""
+    import account_panel
+    pid = str(provider or "")
+    d = _provider_def(pid)
+    if not d:
+        return JSONResponse({"ok": False, "error": "provider"}, status_code=400)
+    m = cfgmod.read_settings().get("model") or {}
+    if pid in account_panel.PLAN_CARDS:
+        if not plan_accounts.in_use(pid):
+            return {"ok": True, "provider": pid, "kind": "none", "accounts": []}
+        out = await asyncio.to_thread(account_panel.plan_view, m, pid)
+        return {"ok": True, "provider": pid, **out}
+    kf = d.get("key_field") or ""
+    out = account_panel.api_view(m, pid, kf, pid in _routing_key_fields())
+    key = out.pop("_key", "")
+    out["balance"] = await account_panel.balance(pid, key)
+    days = (await asyncio.to_thread(usage_store._load)).get("days") or {}
+    out["spend"] = account_panel.spend(days, pid, usage_store._today())
+    out["balance_url"] = account_panel.BALANCE_URL.get(pid, "")
+    return {"ok": True, "provider": pid, **out}
+
+
+@app.post("/plan-limits/use")
+async def plan_limits_use(provider: str = Form(...), account: str = Form(...)):
+    """2026-12-18: the account drop-down of the usage sheet. Puts the chosen account (a plan card's sign-in or an API
+    card's key) first on its card, switched on, which is the account the next turn runs on. Its out-of-quota mark goes:
+    the owner chose it on purpose, so it is tried (a plan still empty refuses quickly and the turn moves on).
+
+    An account the provider locked (plan_ban) cannot be chosen. Choosing another account of a card paused by a lock
+    switches the locked ones off, as turning them off on the Models page does: that lifts the pause for the card while
+    rotation can never move back onto a locked account. Only the locked accounts' marks go, never the whole card's."""
+    import account_panel
+    pid, aid = str(provider or ""), str(account or "")
+    cfg = cfgmod.read_settings()
+    m = cfg.setdefault("model", {})
+    kf = _routing_key_fields().get(pid)
+    if pid in plan_accounts.KIND:
+        items = plan_accounts.accounts(m, pid)
+        lock = plan_ban.locked(pid)
+        if not any(a["id"] == aid for a in items) or not plan_accounts.signed_in(pid, aid) or aid in lock:
+            return JSONResponse({"ok": False, "error": "account"}, status_code=400)
+        items = [dict(a, enabled=False) if a["id"] in lock else a for a in account_panel.move_first(items, aid)]
+        plan_accounts.save(m, pid, items)   # forgets the locks of the accounts it switched off
+    elif kf:
+        items = model_routing.accounts(m, pid, kf)
+        if not any(a["id"] == aid and a["key"] for a in items):
+            return JSONResponse({"ok": False, "error": "account"}, status_code=400)
+        model_routing.save_accounts(m, pid, account_panel.move_first(items, aid), kf)
+        _PROV_MODELS_CACHE.pop(pid, None)
+    else:
+        return JSONResponse({"ok": False, "error": "provider"}, status_code=400)
+    cfgmod.write_settings(cfg)
+    model_routing.clear_rest(pid, aid)
+    _clear_pin_limit(pid, lift_lock=False)
+    return {"ok": True, "provider": pid, "account": aid}
+
+
 async def _update_self_cli(name: str, reason: str) -> dict:
     """Update Grok Build or Antigravity on a worker thread; when the version moved, read the model list again and name
     the models that are new (cli_self_update, 2026-12-14)."""
@@ -41273,6 +42805,71 @@ browser_routes.register(app, browser_routes.BrowserDeps(
     has_session=lambda r: cfgmod.valid_session(r.cookies.get("uneti_session", "")),
     brain_root=_brain_root, kept_files=_kept_files, state_dir=lambda: cfgmod.STATE_DIR,
     uneti_port=lambda: int(os.getenv("UNETI_PORT", "7777") or 7777)))
+
+
+# ── Own Sub Brains of accounts (D11, 2026-12-18, own_sub_brain.py) ─────────────────────────────────────────────────
+# Owner routes for the plugin that manages people and for the owner's own tools. Kept near the end of the file, before
+# /batch which stays last, so the order of every route registered before stays as it was.
+
+def _own_sub_brain_error(code) -> tuple:
+    """(HTTP status, sentence for the screen) for an own_sub_brain.OwnSubBrainError code."""
+    if code == "unknown_account":
+        return 404, localefmt.chu("Không có tài khoản này.", "There is no such account.")
+    if code == "missing":
+        return 404, localefmt.chu("Không có bộ não chính này.", "That main brain does not exist.")
+    if code == "nested":
+        return 400, localefmt.chu("Brain này là bộ não con, không chứa được bộ não con khác.",
+                                  "That brain is a sub brain, so it cannot hold another sub brain.")
+    if code == "no_name":
+        return 400, localefmt.chu("Không đặt được tên thư mục cho bộ não con này.",
+                                  "No folder name could be made for this sub brain.")
+    if code == "private":
+        return 400, localefmt.chu("Brain này vẫn là bộ não riêng của một người khác. Chủ máy trao lại nó trước đã.",
+                                  "That brain is still someone else's private sub brain. The owner must hand it out "
+                                  "first.")
+    return 400, localefmt.chu("Bộ não chính không hợp lệ", "Invalid main brain")
+
+
+@app.post("/accounts/{user_id}/sub-brain")
+async def account_sub_brain_new(user_id: str, parent: str = Form(""), name: str = Form("")):
+    """Make the own Sub Brain of an account under the main brain `parent` (own_sub_brain.py, 2026-12-18), or hand back
+    the one it already has there (`created` false). The folder is named after the account unless `name` is given."""
+    try:
+        made = await asyncio.to_thread(own_sub_brain.create, user_id, parent if isinstance(parent, str) else "",
+                                       name if isinstance(name, str) else "", BRAINS_DIR)
+    except own_sub_brain.OwnSubBrainError as e:
+        status, words = _own_sub_brain_error(e.code)
+        return JSONResponse({"ok": False, "code": e.code, "error": words}, status_code=status)
+    except OSError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return {"ok": True, **made}
+
+
+@app.get("/accounts/{user_id}/sub-brains")
+async def account_sub_brains(user_id: str):
+    """The own Sub Brains of an account (own_sub_brain.find), locked accounts included, and in `closed` the folders
+    still private under that id that it no longer owns (own_sub_brain.closed: a removed account's, 2026-12-20)."""
+    def go():
+        return {"ok": True, "sub_brains": own_sub_brain.find(user_id, None, BRAINS_DIR),
+                "closed": own_sub_brain.closed(user_id, BRAINS_DIR)}
+    return await asyncio.to_thread(go)
+
+
+@app.post("/accounts/{user_id}/sub-brain/release")
+async def account_sub_brain_release(user_id: str, brain: str = Form("")):
+    """Hand out one Sub Brain kept under an account id (`brain`, its folder): one it owns, or a closed one it no longer
+    owns (a removed account's, own_sub_brain.closed). The folder stays, as an ordinary Sub Brain of the owner that a
+    permission provider may grant (own_sub_brain.release, 2026-12-20)."""
+    def go():
+        for item in own_sub_brain.find(user_id, None, BRAINS_DIR) + own_sub_brain.closed(user_id, BRAINS_DIR):
+            if item["folder"] == str(brain or ""):
+                return own_sub_brain.release(item["path"])
+        return False
+    if not await asyncio.to_thread(go):
+        return JSONResponse({"ok": False, "error": localefmt.chu("Tài khoản này không có bộ não con đó.",
+                                                                 "This account has no such sub brain.")},
+                            status_code=404)
+    return {"ok": True, "folder": str(brain)}
 
 
 # Batched reads (2026-11-08, performance stage 2): many dashboard GETs in one round trip, streamed back as each one

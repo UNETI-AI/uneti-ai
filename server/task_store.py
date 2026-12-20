@@ -207,6 +207,18 @@ class TaskStore:
         with self._lock:
             self._db.close()
 
+    def detach_user(self, user_id: str, to: str) -> int:
+        """An account was removed (accounts.remove): its jobs move to `to`, an id no account can take, so a later
+        account with the same id does not inherit them; the dispatcher's `allow` then holds them back for good, as it
+        does for any account that is not open. Returns how many moved."""
+        uid, dest = identity.creator(user_id), identity.clean_user_id(to)
+        if not uid or not dest:
+            return 0
+        with self._lock:
+            cur = self._db.execute("UPDATE tasks SET user_id=? WHERE user_id=?", (dest, uid))
+            self._db.commit()
+            return cur.rowcount or 0
+
     def _schema(self) -> None:
         with self._lock:
             self._db.executescript(
@@ -480,6 +492,11 @@ class TaskStore:
         title = (title or intent or "Task")[:160]
         normalized = norm_title(title)
         owner_of = identity.creator(user_id)
+        # Snapshot before entering the SQLite transaction. Spec and retry paths carry metadata forward.
+        import localefmt
+        languages = localefmt.job_languages(owner_of)
+        if languages:
+            metadata = {**(metadata or {}), "languages": languages}
         ts = now()
         with self._lock:
             self._tx()
@@ -1159,6 +1176,16 @@ class TaskStore:
             except Exception:
                 self._db.rollback()
                 raise
+
+    def queued_users(self, brain_root: str) -> list:
+        """The accounts (stored `user_id`, never the owner's "") with a job queued on this board, sorted."""
+        with self._lock:
+            rows = self._db.execute(
+                """SELECT DISTINCT user_id FROM tasks
+                   WHERE brain_root=? AND status IN ('triage','todo','ready') AND user_id<>''""",
+                (brain_root,),
+            ).fetchall()
+        return sorted(str(r["user_id"]) for r in rows)
 
     def next_candidate(self, brain_root: str, allow=None) -> Optional[dict]:
         """The next job to start on this board. `allow(user_id)` can hold back the jobs of an account (the stored
