@@ -188,10 +188,16 @@ def gate_repo(sid: str, brain: str, repo: Dict[str, Any], force: bool = False) -
                 _last_gate[key] = fp
             return None
         rec = github_repos.find(brain, repo["full_name"]) or {}
-        report = github_gate.run_gate(wt, _base(repo), checks_for(rec, wt))
+        report = github_gate.run_gate(wt, _base(repo), checks_for(rec, wt),
+                                      timeout_s=rec.get("check_timeout_s", github_gate.CHECK_TIMEOUT_S))
         report["full_name"] = repo["full_name"]
+        # A time limit says nothing about this revision. Allow the next attempt even
+        # when only the budget or machine load has changed.
         with _lock:
-            _last_gate[key] = fp
+            if any(r.get("timed_out") for r in report.get("failed", [])):
+                _last_gate.pop(key, None)
+            else:
+                _last_gate[key] = fp
         return report
     finally:
         with _lock:
@@ -464,6 +470,11 @@ def ship(sid: str, brain: str, repo: Dict[str, Any], report: Dict[str, Any]) -> 
 # ============================================================
 # Fix rounds
 # ============================================================
+def _fix_target(row: Dict[str, Any]) -> str:
+    """The repo and optional PR in a fix header distinguish simultaneous fixes in one chat."""
+    return f"repo {row['full_name']}" + (f", PR #{row['pr_number']}" if row.get("pr_number") else "")
+
+
 async def request_fix(row: Dict[str, Any], why: str, details: str, key: str) -> bool:
     """Ask the chat's engine to fix something, as the next turn of that chat. Counted; stuck past the limit."""
     sid, fn = row["sid"], row["full_name"]
@@ -481,8 +492,7 @@ async def request_fix(row: Dict[str, Any], why: str, details: str, key: str) -> 
         return False
     st().update(sid, fn, fix_rounds=rounds, exec="running")
     prompt = "\n".join([
-        f"{FIX_MARKER} {why} (vòng sửa {rounds}/{MAX_FIX_ROUNDS}, repo {fn}"
-        + (f", PR #{row['pr_number']}" if row.get("pr_number") else "") + ")",
+        f"{FIX_MARKER} {why} (vòng sửa {rounds}/{MAX_FIX_ROUNDS}, {_fix_target(row)})",
         details,
         "",
         "Làm đúng thứ tự: 1) tái hiện ĐÚNG lỗi này ở máy, trong thư mục làm việc của repo (chạy lại đúng lệnh đã đỏ); "
@@ -605,6 +615,12 @@ async def _after_turn_repo(sid: str, brain: str, repo: Dict[str, Any], user_mess
             gate = dict(row.get("gate") or {})
             gate.pop("ship_failed", None)
             st().update(sid, fn, gate=gate, exec="done" if row.get("head_sha") else "idle", stuck_reason="")
+        elif row.get("exec") == "running" and row.get("ci") == "red":
+            # request_fix set running before starting this turn. With no patch there is no push
+            # to clear it, and the watcher will not start another fix for the same SHA.
+            header = str(user_message or "").lstrip().partition("\n")[0]
+            if header.startswith(FIX_MARKER) and header.endswith(f", {_fix_target(row)})"):
+                st().update(sid, fn, exec="done")
         # A review round that changed nothing: the author weighed the findings and rejected them (spec 10). Its
         # reasons are in the chat; the findings no longer hold the merge.
         if row and _is_review_turn(user_message) and (row.get("gate") or {}).get("review_open"):
@@ -631,6 +647,11 @@ async def _after_turn_repo(sid: str, brain: str, repo: Dict[str, Any], user_mess
         gate = dict(row.get("gate") or {})
         gate.pop("ship_failed", None)
         row = st().update(sid, fn, gate=gate)
+    if not report["ok"] and any(r.get("timed_out") for r in report.get("failed", [])):
+        reason = github_gate.summary(report)
+        st().update(sid, fn, exec="stuck", stuck_reason=reason)
+        await _say(sid, f"**{fn}**\n{reason}", False)
+        return report
     if not report["ok"]:
         head = await asyncio.to_thread(github_repos.git_out, ["rev-parse", "HEAD"], repo["worktree"])
         why = _c("Kiểm tra ở máy đỏ trước khi đẩy lên", "Local checks failed before push") if not report["secrets"] \
@@ -1782,6 +1803,9 @@ async def run_watcher() -> None:
             print(f"[github watcher] {type(e).__name__}: {e}")
         try:
             await retry_due()
+            from cloud_results import poll
+            from sessions import get_store
+            await asyncio.to_thread(poll, get_store())
         except Exception as e:  # noqa: BLE001
             print(f"[github retry] {type(e).__name__}: {e}")
         await asyncio.sleep(delay)

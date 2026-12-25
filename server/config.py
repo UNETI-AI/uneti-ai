@@ -45,8 +45,8 @@ _DEFAULT = {
     # Ngôn ngữ và locale. TÁCH BA BIẾN có chủ ý (spec đa ngôn ngữ mục 4.1):
     #   ui_lang     chữ trên màn hình      - "" = chưa ai chọn: dashboard đoán theo trình duyệt
     #               rồi ghi lại đây (0.66.0). Bản cài cũ đã lưu "vi" nên không bị đổi.
-    #   reply_lang  UNETI AI trả lời          - always "auto" since 2026-11-15: UNETI AI follows whoever writes and
-    #               Settings only set the interface (owner). Kept because the improvement trials read it; a pin
+    #   output_language: interface (default), auto (follow the message), or a fixed language.
+    #   reply_lang: legacy only. Kept because the improvement trials read it; a pin
     #               saved before moves into the profile at startup (main.migrate_reply_lang_to_profile).
     #   tz/currency locale, KHÁC ngôn ngữ  - người dùng tiếng Anh ở VN vẫn xài UTC+7 và VND
     # Gộp ba cái làm một là chặn đứng ca dùng đáng tiền nhất: chủ Việt, giao diện Việt, brain
@@ -226,6 +226,10 @@ _DEFAULT = {
     # nào cũng bắt đầu ở trạng thái này. Bật lên là quyết định CÓ Ý THỨC của chủ workspace,
     # kèm trách nhiệm tự công bố nội dung AI theo luật/điều khoản nền tảng nơi họ đăng.
     "image": {"strip_c2pa": False},
+    # Daily install count (install_ping.py, decided 2026-12-14): once a day a random install id, the app version and
+    # whether a permission provider is active go to the counting server. On by default; the switch at the bottom of
+    # the Settings page sets this to False, and then nothing at all is sent. See PRIVACY.md.
+    "install_ping": True,
     # Vùng cache media của brain: attachments/ + inbox/. Ảnh là NGUYÊN LIỆU đi qua, không
     # phải tri thức - đọc xong rút thành .md là đủ dùng, nên chúng tự hết hạn thay vì nằm
     # mãi làm phình đĩa VPS. Muốn giữ ảnh lâu dài thì đấu kho ngoài (Drive), đừng để UNETI AI ôm.
@@ -1746,6 +1750,17 @@ def _load_sessions():
 SESSIONS = _load_sessions()
 
 
+# Called after every change of the session store (a session started, renewed or ended). Whoever follows sessions
+# past the request that carried the token registers here: session_sockets closes the open WebSockets of a session
+# that ended. A listener runs in the thread that changed the store and must be quick and never raise.
+_SESSION_LISTENERS = []
+
+
+def on_sessions_changed(listener):
+    if listener not in _SESSION_LISTENERS:
+        _SESSION_LISTENERS.append(listener)
+
+
 def _save_sessions():
     for k in list(SESSION_USERS):
         if k not in SESSIONS:
@@ -1755,6 +1770,11 @@ def _save_sessions():
             {k: ([v, SESSION_USERS[k]] if k in SESSION_USERS else v) for k, v in SESSIONS.items()}))
     except Exception:
         pass
+    for listener in list(_SESSION_LISTENERS):
+        try:
+            listener()
+        except Exception:  # noqa: BLE001 - a listener never stops a sign-in or a sign-out
+            pass
 
 
 def _other_user(user) -> str:
@@ -1889,6 +1909,19 @@ def valid_session(token):
     # A session of an account that was locked or removed is not a session. It is not deleted here: locking already
     # ends the sessions (accounts.set_status), and this line is what holds if the store was changed some other way.
     return account_usable(_key_user(key))
+
+
+def live_session_key(token) -> str:
+    """The store key of `token` when it is a valid session right now, else "". For code that follows a session
+    after the request that carried the token is over, without keeping the token (see session_key_alive)."""
+    return _session_key(token) if valid_session(token) else ""
+
+
+def session_key_alive(key) -> bool:
+    """Is the session stored under `key` (from live_session_key) still one. The same answer valid_session gives
+    for its token, but it reads only: nothing is removed or written, so it can be asked often."""
+    return (bool(key) and key in SESSIONS and not _key_expired(key, _time.time())
+            and account_usable(_key_user(key)))
 
 
 # Sliding expiry (2026-11-10). A session used to die exactly 30 days after login however often it was used, and the
@@ -2328,6 +2361,8 @@ def provision_admin_from_env():
     if not a.get("password_hash"):
         if not cfg.get("setup_done") and not owner_known(cfg):
             cfg["setup_step"] = 2
+            if not cfg.get("locale", {}).get("ui_lang"):
+                cfg.setdefault("locale", {}).update(ui_lang="en", ui_lang_nguon="chon")
         h, salt = hash_password(pw)
         cfg["auth"] = {**kept_totp(cfg), "username": user, "password_hash": h, "salt": salt,
                        "env_applied": marker}

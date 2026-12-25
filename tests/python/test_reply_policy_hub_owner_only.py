@@ -39,6 +39,8 @@ OWN = mcp_hub.OWNER_ONLY_TOOLS
 check("both judge tools are owner-only", {"uneti_reply_policy", "uneti_reply_policy_tune"} <= OWN)
 # 0.173.0: the team-chat tool (creates/deletes teams, writes assistant files) is owner-only too.
 check("uneti_team is owner-only", "uneti_team" in OWN)
+# 2026-12-22: the owner's own computer (open windows, apps, files) is not a customer's to look at or drive.
+check("the desktop tools are owner-only", {"uneti_app_list", "uneti_app_open", "uneti_app_close"} <= OWN)
 
 
 def names(tools):

@@ -144,7 +144,57 @@ check("the partners group is first in the background load", /UU_TIEN = \["congvi
 //    so it is start-up code by nature; chat-render.js gave up its own copy of the toast.
 //    2828 (2026-12-15, +0.2 KB): the overview's Update button asks before an update that would stop an installed pack
 //    or plugin (C2), and sends again on OK. The button is on the first page, so its handler stays start-up code.
-const CEILING = 2_836 * 1024;
+//    2843 (2026-12-16, +15 KB): sub brains in the brain picker (brain-picker.js): groups under each main brain, the
+//    "N sub brains" line, New brain's main-or-sub choice, the (i) text and Reorder by group. The picker button is on
+//    every screen and its panel opens from it, so this stays start-up code by nature.
+//    2855 (2026-12-17, +12 KB): a plugin's item in the side menu and its page inside the frame (E2: rail-layout.js and
+//    console.js), who is signed in (account-mode.js), and the granted-brains-only picker of an account (brains-ui.js,
+//    brain-picker.js). The rail and the picker are on every screen, so this is start-up code by nature.
+//    2864 (2026-12-17, +9 KB): an account's own menu order (D7): the shared Reorder box learned groups, a locked row and
+//    the default-order link (reorder-dialog.js, start-up since 0.454.0), and console.js orders the rail by it on load.
+//    2865 (2026-12-17, +1 KB): the review of that menu order: reset compares without hidden pages (console.js).
+//    2874 (2026-12-17, +9 KB): the member dashboard: a member's page knows it is one before its first request and
+//    never sends an owner route (account-mode.js MEMBER_ROUTES and its fetch net), its menu and page guard
+//    (rail-layout.js, console.js), and the owner-only start-up reads it skips. It must run before every file that
+//    calls the server, so it is start-up code by nature.
+//    2875 (2026-12-17, +1 KB): the member page's one reload after a mode change waits while the chat box holds
+//    unsent text (account-mode.js).
+//    2879 (2026-12-18, +4 KB): the usage ring on an API card and the account part of the usage panel (plan-limit.js
+//    reads GET /plan-limits/account and shows the ring for a key). The ring sits under the chat box of every chat, so
+//    that part is start-up code by nature; drawing the pill, the drop-down and the key panel is the lazy group
+//    "planacct" (plan-account.js).
+//    2880 (2026-12-20, +0.4 KB): each person's own profile picture as the icon of the menu's Account item (console.js
+//    draws it; account-mode.js reads it from the page and checks its address, also for teams.js). The menu is on every
+//    screen, so this is start-up code by nature; the card, its camera icon, the upload and the frame dialog are lazy.
+//    2881 (2026-12-20, +1.5 KB): the customer inbox of an account (C6): console.js asks GET /me/customer-inbox once at
+//    start for a member and opens the Chatbot page in its menu (rail-layout.js setMemberExtra); account-mode.js lists
+//    the three member routes. The menu is on every screen, so this is start-up code by nature; the page, its helpers
+//    and its render call are the lazy group "memberinbox" (member-inbox.js).
+//    2882 (2026-12-21, +0.5 KB): the C6 inbox gate and the first sign-in hold (app.js hands a held session to the
+//    lazy set-password screen) landed together; each fit alone, both together pass 2881 by a few hundred bytes. Both
+//    run at start by nature; their screens stay lazy.
+//    2883 (2026-12-21, +1.1 KB): a chat switch batches only that chat's own reads. fetch-gop.js gained aside() and
+//    endMoment(), and app.js marks every chat load made ahead of need. Both files wrap or make the very first reads,
+//    so this is start-up code by nature; it removes up to 35 wasted reads from each partner click.
+//    2887 (2026-12-21, +4.5 KB): signing out removes every chat copy from the browser in every open tab. chat-cache.js
+//    gained the one sign-out step, the check every writer of chat data makes before it stores (app.js, fetch-gop.js,
+//    chat-goal.js) and the listener that makes other tabs leave. The check must exist before the first message is
+//    stored and the listener before another tab signs out, so this is start-up code by nature.
+//    2888 (2026-12-24, +1.9 KB): paid Store packs. console.js takes the activation code out of the address bar
+//    (`#license-code=`) before any module loads, and the locked page's Upgrade opens the pack's Store card
+//    (locked-page.js, rail-layout.js). The code must leave the address bar on the first paint, so this is start-up
+//    code by nature; the Store card, Buy and Enter code stay in the lazy group "packs" (packs.js).
+//    2889 (2026-12-24, +1.0 KB): the purchase email sign-in of a paid pack. console.js also drops a
+//    `#license-handoff=` from the address bar on first paint, the locked page gains "I have bought it", and a pack
+//    installed from the sign-in checklist brings its menu item in at once (window.UnetiReloadPluginMenu). The
+//    sign-in box itself stays in the lazy group "packs" (packs.js).
+//    2890 (2026-12-24, +0.2 KB): paid packs (2888, 2889) and the staff AI accounts landed together; each fit alone, both
+//    together pass 2889 by a few hundred bytes. Both live in start-up scripts that every page needs.
+//    2892 (2026-12-24, +1.2 KB): the Partners page of an account (console.js): the menu asks GET /me/agents beside the
+//    inbox, and asks both and the plugin items again when the account comes back to the page, so a right given while it
+//    is signed in shows up. The menu is on every screen, so this is start-up code by nature; the page itself is the
+//    lazy group "account" (member-agents.js).
+const CEILING = 2_900 * 1024;
 const size = eager.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, "dashboard", f)).size, 0);
 check("start-up JS stays under " + Math.round(CEILING / 1024) + " KB (3,572 KB before 2026-11-23, 3,208 KB after)", size <= CEILING,
   Math.round(size / 1024) + " KB in " + eager.length + " files");

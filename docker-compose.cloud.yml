@@ -1,0 +1,9 @@
+# Optional overlay. Use with the existing Compose project after sandbox verification.
+services:
+  uneti:
+    environment:
+      UNETI_CLOUD_PICKER: "${UNETI_CLOUD_PICKER:-1}"
+      UNETI_CLOUD_CODEX: "${UNETI_CLOUD_CODEX:-}"
+      UNETI_CLOUD_CLAUDE: "${UNETI_CLOUD_CLAUDE:-}"
+      UNETI_CLOUD_CLAUDE_LOGIN: "${UNETI_CLOUD_CLAUDE_LOGIN:-}"
+      UNETI_CLOUD_VERIFIED: "${UNETI_CLOUD_VERIFIED:-[]}"

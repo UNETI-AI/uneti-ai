@@ -31,31 +31,39 @@ The protocol (JSON-RPC 2.0, one JSON object per line on stdin and stdout), as ag
 - session/prompt {sessionId, prompt: [{type: "text", text}]} -> session/update notifications, then the reply
   {stopReason, usage: {inputTokens, outputTokens, cachedReadTokens, thoughtTokens, totalTokens}} for THIS turn
   (inputTokens leaves the cached part out). The notification usage_update.used is the thread's size.
-- `--dangerously-skip-permissions` approves every tool. Without it (`--sandbox` for suggest), agy 1.5.15 still wrote a
-  file without asking; a session/request_permission that does come is answered here: allow on full/auto, reject
-  otherwise.
+- `--dangerously-skip-permissions` approves every tool. Without it, agy reads and writes inside its working folder and
+  the system temp folder without asking and sends session/request_permission for anything else (measured on 1.5.32,
+  D9, 2026-12-16: HOME, the state folder, a folder next to its own, every shell command). That request is answered
+  here: allow on full/auto, reject otherwise. `--sandbox` changed nothing measurable, and 1.5.32 no longer lists it.
 - EOF on stdin ends the process.
 
 Same contract as agy_warm.run, so main.py does not know which one served the turn, plus one event: `thinking`. The
 owner's dashboard chat comes here (main sets `cli.stream_turns`), and so does every customer bot turn (`cli.bot_turn`,
 issue #2314), on this path only. A bot turn is held to the bot's own access on the same model, never moved to another:
-- its MCP servers are the bot's hub entry as "uneti" (the bot's brain and level, X-Uneti-Bot) or, with no tools, a
-  server with none (mcp_null_server.py), plus that empty server under the name of every server in the HOME config,
-  which agy loads on its own and which holds the owner's hub and the owner's own servers (bot_servers);
-- every permission request is rejected unless it is a call to that "uneti" (BOT_POLICY), and the process runs with
-  `--sandbox`, never `--dangerously-skip-permissions`, in an empty folder of its own;
-- agy 1.5.15 runs some tools without asking, so any step that is not a "uneti" call ends the turn at once (the
-  tripwire): the turn is cancelled, the process stopped, its text dropped, and `cli.bot_tripped` names the step;
+- the bot's hub entry (its own brain and level, X-Uneti-Bot) gets a fresh name for the session. Every HOME
+  name including "uneti" is masked with a server offering no tools. A text-only turn has only those empty servers.
+- every permission request is rejected unless it is a call to that registered hub (BOT_POLICY). The process runs with
+  `--sandbox` when agy lists it, never `--dangerously-skip-permissions`, in an empty folder of its own, with TMPDIR
+  inside that folder (antigravity_cli.bot_temp_env), so the folder is the one place agy reaches without asking;
+- agy still runs file steps in that folder without asking, so any step that is not a "uneti" call ends the turn at
+  once (the tripwire): the turn is cancelled, the process stopped, its text dropped, and `cli.bot_tripped` names the
+  step. On 1.5.32 the step's first notice comes under 10 ms before it completes;
 - no warm process, no resumed thread, and no stream-json or one-shot fallback, which would load HOME's servers as
   they are. Anything that fails before the message is sent
 raises agy_warm.Fallback and AntigravityCLI.query tries the stream-json path, then one-shot (a bot turn reports the error instead).
 UNETI_AGY_ACP=0 turns this path off, for the owner's chat only.
+
+A run of the owner's below Full access (`cli.hub_only`, 2026-12-23) is held the same way without the tripwire: the hub at
+the run's level is its only MCP server, every other permission request is rejected, and its working folder is an empty
+scratch folder. The parts are the ones D8 and D9 measured on 1.5.32; the whole was only run against the test double.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -138,22 +146,22 @@ def request_line(rid: int, method: str, params: dict) -> str:
     return _line({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
 
 
-def hub_call(name: str, args, servers=()) -> bool:
-    """A tool step that calls the "uneti" MCP server and nothing else: `mcp_uneti_<tool>`, or `call_mcp_tool` with
-    ServerName "uneti". `servers` (longest first, as server_names gives them) settles a name another server's prefix
+def hub_call(name: str, args, servers=(), hub_name=HUB_NAME) -> bool:
+    """A tool step that calls the session's registered hub, either directly or through call_mcp_tool.
+    An empty hub_name denies all calls. `servers` (longest first, as server_names gives them) settles a name another server's prefix
     also fits, such as a HOME server called "uneti_x". Anything else, native tools first, is not."""
     import antigravity_cli
     low = str(name or "").strip().lower()
-    if not low:
+    if not low or not hub_name:
         return False
     if low == antigravity_cli._MCP_CALL.lower():
         named = {str(k).lower(): v for k, v in args.items()} if isinstance(args, dict) else {}
-        return str(named.get("servername") or "").strip().lower() == HUB_NAME
-    names = sorted({str(n) for n in (servers or ()) if n} | {HUB_NAME}, key=len, reverse=True)
+        return str(named.get("servername") or "").strip().lower() == hub_name
+    names = sorted({str(n) for n in (servers or ()) if n} | {hub_name}, key=len, reverse=True)
     for server in names:
         prefix = f"mcp_{server}_".lower()
         if low.startswith(prefix) and len(low) > len(prefix):
-            return server.lower() == HUB_NAME
+            return server.lower() == hub_name
     return False
 
 
@@ -175,14 +183,14 @@ def native_step(update, st: dict) -> str:
     tid, name, args = step_name(update)
     if tid and (tid in st["tools"] or tid in st["hub_ids"]):
         return ""
-    if hub_call(name, args, st.get("servers") or ()):
+    if hub_call(name, args, st.get("servers") or (), st.get("hub_name", HUB_NAME)):
         if tid:
             st["hub_ids"].add(tid)
         return ""
     return name or "tool"
 
 
-def answer_request(msg: dict, mode: Optional[str], hub_ids=(), servers=()) -> str:
+def answer_request(msg: dict, mode: Optional[str], hub_ids=(), servers=(), hub_name=HUB_NAME) -> str:
     """agy's own request to the client. A permission request is allowed on full/auto and rejected otherwise (any
     unknown mode rejects); on BOT_POLICY only a "uneti" call (`hub_call`, or a step `native_step` let through, in
     `hub_ids`) is allowed. Anything else is "method not found" so agy never waits on it."""
@@ -192,7 +200,7 @@ def answer_request(msg: dict, mode: Optional[str], hub_ids=(), servers=()) -> st
         if str(mode or "") == BOT_POLICY:
             call = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
             tid, name, args = step_name({**call, "sessionUpdate": "tool_call"})
-            allow = bool(tid and tid in (hub_ids or ())) or hub_call(name, args, servers)
+            allow = bool(tid and tid in (hub_ids or ())) or hub_call(name, args, servers, hub_name)
         else:
             allow = str(mode or "").strip().lower() in ("full", "auto")
         pick = None
@@ -292,8 +300,8 @@ def bot_servers(cli) -> list:
 def mcp_servers(cli) -> list:
     """The MCP servers UNETI AI passes to the session (see the module docstring): the workspace mcp_config entries of
     the turn's folder, then the hub entry of this turn, which replaces a workspace "uneti". A bot turn: bot_servers."""
-    if getattr(cli, "bot_turn", False):
-        return bot_servers(cli)
+    if getattr(cli, "bot_turn", False) or getattr(cli, "hub_only", False):
+        return bot_servers(cli)      # below Full access a HOME or workspace server would act past the hub's level
     out: dict = {}
     try:
         p = Path(str(cli.cwd)).expanduser() / ".agents" / "mcp_config.json"
@@ -309,10 +317,21 @@ def mcp_servers(cli) -> list:
         s = acp_server("uneti", hub)
         if s:
             out["uneti"] = s
+    elif getattr(cli, "private_hub", False):
+        out[HUB_NAME] = null_server(HUB_NAME)
     return list(out.values())
 
 
-def with_turn_key(servers: list, key: str) -> list:
+def hub_alias(cli) -> str:
+    """The hub's name in the threads of one chat below Full access: nobody outside can guess it, and it stays the same."""
+    import mcp_hub
+    # A dashboard chat has a new tag every turn; its warm_key is the chat itself.
+    chat = getattr(cli, "warm_key", "") or getattr(cli, "tag", "")
+    seed = f"{mcp_hub.hub_token()}\0{chat}\0{getattr(cli, 'hub_vault', '')}"
+    return f"{HUB_NAME}_{hashlib.sha256(seed.encode('utf-8')).hexdigest()[:8]}"
+
+
+def with_turn_key(servers: list, key: str, hub_name=HUB_NAME) -> list:
     """`servers` with `key` as the X-Uneti-Turn header of the hub entry ("uneti", http), the way the Claude and Codex
     engines send it. agy takes MCP servers once per session, so the key is a lane key (turn_lane.Lane): fixed for the
     process, pointed at each turn while it runs and at nobody between turns. Left out of the fingerprint, which is
@@ -320,7 +339,7 @@ def with_turn_key(servers: list, key: str) -> list:
     import turn_context
     out = []
     for s in servers:
-        if isinstance(s, dict) and s.get("name") == "uneti" and s.get("type") == "http":
+        if isinstance(s, dict) and s.get("name") == hub_name and s.get("type") == "http":
             heads = [h for h in (s.get("headers") or []) if not (isinstance(h, dict)
                                                                  and h.get("name") == turn_context.HEADER)]
             s = {**s, "headers": heads + [{"name": turn_context.HEADER, "value": key}]}
@@ -392,7 +411,7 @@ async def _call(proc, lines, rid: int, method: str, params: dict, mode, timeout:
             continue
         if msg.get("method"):
             if "id" in msg:
-                await _write(proc, answer_request(msg, mode))
+                await _write(proc, answer_request(msg, mode, hub_name=""))
             continue
         if msg.get("id") != rid:
             continue
@@ -405,13 +424,13 @@ async def _call(proc, lines, rid: int, method: str, params: dict, mode, timeout:
 
 
 async def open_session(argv: list, env, cwd: str, want: str, model, effort, mode, servers: Optional[list] = None,
-                       timeout: float = SETUP_TIMEOUT_S, lane: Optional[turn_lane.Lane] = None):
+                       timeout: float = SETUP_TIMEOUT_S, lane: Optional[turn_lane.Lane] = None, hub_name=HUB_NAME):
     """Start `agy acp` and make its session ready: resume `want` (or open a new one when it does not come back) with
     `servers` as its MCP servers, then set the model and effort. Returns (proc, lines, session_id, lost, last_id).
     `lane`: its key rides on the hub entry as X-Uneti-Turn (with_turn_key). Raises Fallback."""
     servers = list(servers or [])
     if lane is not None:
-        servers = with_turn_key(servers, lane.key)
+        servers = with_turn_key(servers, lane.key, hub_name)
     try:
         proc = await asyncio.to_thread(agy_warm._spawn, argv, cwd, env)
     except Exception as e:  # noqa: BLE001
@@ -580,15 +599,42 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
     loop = asyncio.get_running_loop()
     bot = bool(getattr(cli, "bot_turn", False))
     # A bot turn: a new process and thread every time, permissions by BOT_POLICY (module docstring, issue #2314).
-    warm_key = "" if bot else str(getattr(cli, "warm_key", "") or "")
+    # A turn in a scratch folder keeps no process either: the folder is emptied before the next turn. Its thread resumes.
+    scratch = bool(getattr(cli, "_in_scratch", False))
+    warm_key = "" if bot or scratch else str(getattr(cli, "warm_key", "") or "")
+    if scratch and getattr(cli, "warm_key", ""):
+        # The process parked by the chat's last turn has not seen this one: the next turn opens the thread anew.
+        warm_pool.POOL.forget(str(cli.warm_key))
     want = "" if bot else str(cli.session_id or "").strip()
-    policy = BOT_POLICY if bot else cli.mode
+    # A turn below Full access (AntigravityCLI.hub_only) is held like a bot's, without the tripwire: agy's own steps stay
+    # inside its scratch folder, everything it has to ask for is refused unless it calls the hub.
+    held = bot or bool(getattr(cli, "hub_only", False))
+    policy = BOT_POLICY if held else cli.mode
     if bot:
         cli.bot_tripped = ""
-    argv = cli.acp_args()
     env = cli.engine_env()
     cwd = str(cli.cwd)
+    import brain_wall                # in the argv, so the fingerprint and a prewarm carry it too
+    argv = cli.acp_args()
+    argv = brain_wall.command(argv, cwd, own_sandbox="--sandbox" in argv)
     servers = mcp_servers(cli)
+    # #2580. Some versions resolve name collisions with a suffix. Never infer trust from a
+    # suffix in model input. Register our own unambiguous name and match only that exact name.
+    hub_name = HUB_NAME
+    if held:
+        hub_name = ""
+        reserved = {s["name"].lower() for s in servers}
+        for index, entry in enumerate(servers):
+            if entry.get("name") == HUB_NAME and entry.get("type") == "http":
+                hub_name = HUB_NAME
+                # A bot turn is a new thread every time. Below Full access a thread may continue: the same chat keeps the
+                # same name, so the calls already in it still make sense.
+                steady = "" if bot else hub_alias(cli)
+                while hub_name in reserved:
+                    hub_name, steady = steady or f"{HUB_NAME}_{secrets.token_hex(4)}", ""
+                servers[index] = dict(entry, name=hub_name)
+                servers.append(null_server(HUB_NAME))
+                break
     # Only the hub entry UNETI AI wrote for this turn gets the turn key: a workspace "uneti" may point anywhere.
     keyed = isinstance(getattr(cli, "hub_entry", None), dict)
     why: dict = {}
@@ -611,7 +657,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
             lane = turn_lane.Lane() if keyed else None
             proc, lines, sid, lost, last = await open_session(argv, env, cwd, want, cli.model,
                                                               getattr(cli, "effort", None), policy,
-                                                              servers, lane=lane)  # raises Fallback
+                                                              servers, lane=lane, hub_name=hub_name)  # raises Fallback
             handle = AcpHandle(proc, lines, sid, last, lane)
             if lost:
                 why["cold"] = "thread_lost"
@@ -665,6 +711,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
         deadline = (time.monotonic() + cap) if cap > 0 else None
         pieces: list = []
         st = new_state(server_names(cli, servers))
+        st["hub_name"] = hub_name
         errors: list = []
         used_tool = after_tool = maybe_running = False
         status = ""
@@ -687,27 +734,30 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
                 if "id" in msg:
                     try:
                         await asyncio.to_thread(agy_warm._write, proc,
-                                                answer_request(msg, policy, st["hub_ids"], st["servers"]))
+                                                answer_request(msg, policy, st["hub_ids"], st["servers"], hub_name))
                     except (OSError, ValueError):
                         pass
                     continue
                 params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
                 if method != "session/update" or str(params.get("sessionId") or sid) != sid:
                     continue
-                if bot:
-                    native = native_step(params.get("update"), st)
-                    if native:
-                        # The tripwire: a bot turn reached for agy's own tools. Stop here, before anything it read
-                        # can reach the answer; the `finally` below stops the process.
-                        cli.bot_tripped = native
-                        print(f"[antigravity acp] bot turn {cli.tag}: native step {native[:80]!r}, turn stopped",
-                              file=sys.stderr)
-                        try:
-                            await asyncio.to_thread(agy_warm._write, proc, _line(
-                                {"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}}))
-                        except (OSError, ValueError):
-                            pass
-                        return
+                # D8 (engine_grants.py): an account given Antigravity's own tools runs its steps in its own empty
+                # folder; permission requests still go to BOT_POLICY, so nothing outside that folder is reached.
+                # native_step still runs on that path: it is what remembers a "uneti" step's id (st["hub_ids"]), so
+                # a permission request agy titles generically ("Calling a tool") for that step is still allowed.
+                native = native_step(params.get("update"), st) if held else ""
+                if native and bot and not getattr(cli, "bot_native_ok", False):
+                    # The tripwire: a bot turn reached for agy's own tools. Stop here, before anything it read
+                    # can reach the answer; the `finally` below stops the process.
+                    cli.bot_tripped = native
+                    print(f"[antigravity acp] bot turn {cli.tag}: native step {native[:80]!r}, turn stopped",
+                          file=sys.stderr)
+                    try:
+                        await asyncio.to_thread(agy_warm._write, proc, _line(
+                            {"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}}))
+                    except (OSError, ValueError):
+                        pass
+                    return
                 n = len(pieces)
                 for out in translate(params.get("update"), st):
                     t = out["type"]
@@ -765,7 +815,7 @@ async def run(cli, prompt: str) -> AsyncIterator[dict]:
         errors = [localefmt.chu("Antigravity CLI chưa đăng nhập. Gõ `agy` một lần trên máy chạy UNETI AI.",
                                 "Antigravity CLI is not signed in. Type `agy` once on the machine running UNETI AI.")
                   if agy._la_loi_chua_dang_nhap(e) else e for e in errors]
-        if (not bot and not ok and not text and not used_tool and not timed_out
+        if (not bot and not getattr(cli, "private_hub", False) and not ok and not text and not used_tool and not timed_out
                 and any(agy._la_loi_tam_thoi(e) for e in errors)):
             # Nothing done yet and the provider may only be busy: the one-shot path retries with a pause.
             cli.retry_one_shot = True

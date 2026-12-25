@@ -45,6 +45,7 @@ TIMINGS = ROOT / "tests" / "test_timings.json"
 CHAY_RIENG = frozenset({
     "test_khoi_dong_cham.py", "test_settings_khong_treo_theo_cli.py",
     "test_dua_token_claude.py", "test_terminal.py", "test_claude_khong_tu_dang_xuat.py", "test_channels_pane_brief.py",
+    "test_memory_index_incremental.py",
 })
 
 
@@ -61,7 +62,9 @@ def child_env(base=None) -> dict:
         sys.path.remove(str(PY_DIR))
     env = _live_env.scrub(dict(os.environ if base is None else base))
     env.update(PYTHONIOENCODING="utf-8", UNETI_NO_REAL_JUDGE_ENGINE="1", UNETI_NO_REAL_REVIEW_ENGINE="1",
-               UNETI_NO_REAL_TEAM_ENGINE="1", UNETI_NO_STT_MODEL_DISCOVERY="1")
+               UNETI_NO_REAL_TEAM_ENGINE="1", UNETI_NO_STT_MODEL_DISCOVERY="1",
+               UNETI_INSTALL_PING_URL="",   # no test reaches the real install counter (server/install_ping.py)
+               UNETI_RELEASE_FEED_URL="")   # nor GitHub for VERSION and release files (server/release_feed.py)
     return env
 
 

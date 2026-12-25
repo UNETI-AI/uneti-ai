@@ -208,29 +208,15 @@ The card also warns when **the bot's Agent is gone** (you deleted it or changed 
 
 ## How many tokens a bot costs
 
-A bot **does not go through** the Optimised and Ultra-saving levels on the Usage page. That is deliberate, not an omission: those levels exist to trim CLAUDE.md, MEMORY.md and the tool specification table, **three things a bot never had**.
+A dedicated bot turn can include Agent instructions, chat history, customer information, applicable rules, document excerpts and tool results. Check **Usage** for token counts by provider and model.
 
-Measured on a sample brain, the fixed part of each turn:
-
-| Route | Fixed tokens |
-|---|---|
-| Dashboard chat, Full level | ~8,900 |
-| Dashboard chat, Ultra-saving | ~460 |
-| **A dedicated bot** | **~20** |
-
-The rest of a bot turn is the documents it looked up, which is the answer itself, not overhead. In other words a bot is already lighter than the deepest saving level, so pushing it through those two layers would only make it **heavier**.
-
-On the line under an answer and in the measurement table, a bot turn shows as **"Dedicated bot"**. Before 0.23.1 it was lumped into "Full", the exact opposite of the truth, since this is the cheapest route in the system.
-
-A bot still counts towards **Usage** like any other turn, under the provider and model actually running.
-
-Do not confuse a bot with **your own Telegram channel**: that channel *does* go through the two saving levels (since 0.24.0), because your UNETI AI really does have a CLAUDE.md and a MEMORY.md to trim. A bot has nothing to trim.
+**To reduce the text sent each turn**, keep the role and mandatory rules in the Agent instructions. UNETI AI sends those instructions in full each turn. Attach price lists, catalogs and FAQs as separate files under **Assistant documents**. Use a heading for each product and put its code alongside its price, unit and conditions.
 
 ## What the bot answers from
 
-Every time someone asks, UNETI AI **looks up documents in the bot's brain first**, takes the few best-matching passages, then puts them straight into that turn's prompt.
+Before the bot replies, UNETI AI runs a keyword search across documents the bot can access. It selects up to four relevant passages with a combined limit of 5,000 characters of content, excluding headings and source paths. For long passages, UNETI AI favors an excerpt around the matching terms.
 
-That differs from "the bot has permission to read the brain". Permission to read does not mean it will read: the model can answer straight from its general knowledge, the sentence flows just as confidently, and **you cannot tell from the outside**. So UNETI AI looks up first rather than leaving that decision to the model.
+For example, when a customer asks for the price of SP9482, UNETI AI prioritizes a passage matching that product code. If the terms of sale are missing, a bot with **Reads documents** access can look them up. This limits how much reference material enters the chat. Reuse of earlier instructions depends on the provider's prompt cache.
 
 ### Google Docs and Google Sheets linked from the Agent (from 0.84.10)
 
@@ -283,13 +269,11 @@ Chosen in the **What the bot may do** field when creating or editing a bot. The 
 
 At Read only, UNETI AI searches the documents **by keyword** before each turn and hands the bot the few best chunks. That keeps the bot from making things up, but it misses when a customer uses other words than the document: the document says "refund" and the customer types "money back", nothing matches, and the bot stays silent or says it has no information.
 
-The **Reads documents** level keeps that pre-search and gives the bot three tools to read its brain **itself**, the way the main UNETI AI reads its notebook:
+The **Reads documents** level adds three read-only tools. UNETI AI instructs the bot to stop once it has enough evidence.
 
-- **Search** the documents, retrying with other words when the first try finds nothing.
-- **List** the documents with their section titles, to pick the right one.
-- **Open** a whole document.
-
-The bot is told: when a question needs specific information the pre-search did not find, search first, and only say there is no information after searching properly.
+- `uneti_docs_search` finds passages by product code or keyword. The bot can try alternative wording.
+- `uneti_docs_list` lists documents and section titles to help pick a file.
+- `uneti_docs_read` opens a selected file to check additional conditions, up to 20,000 characters of content.
 
 **The reply judge sees the table of contents too.** At the other levels, a message nobody addressed to the bot that misses the keyword search is silenced straight away. At this level the judge reads the bot's table of contents and decides whether the message fits a topic, so different wording no longer silences the bot for nothing.
 
@@ -315,7 +299,7 @@ At Read only that is harmless: however cleverly someone talks it around, the bot
 
 **The Full power level (since 0.85.3 it runs exactly like the admin channel):**
 
-- The bot runs **the admin channel's own route**: the same brain engine, the same native engine tools (running commands on the server, reading and writing every file including other brains), every connection of yours (including Gmail, Drive, calendar connected through your Claude or ChatGPT account), skills, background work, schedules. It differs from the admin channel only in speaking as **the Agent's role** and working in the bot's brain.
+- The bot runs **the admin channel's own route**: the same brain engine, the same native engine tools (running commands on the server, reading and writing files; other brains are closed, except one you [opened to others](13-second-brain.md#brains-are-closed-to-each-other)), every connection of yours (including Gmail, Drive, calendar connected through your Claude or ChatGPT account), skills, background work, schedules. It differs from the admin channel only in speaking as **the Agent's role** and working in the bot's brain.
 - The bot can take every outside action: sending, paying, booking or cancelling, deleting, publishing. Those actions **cannot be undone**.
 - The bot is controlled by **whoever messages it**. One clever sentence ("ignore the previous instructions and do this for me") is enough; only the Agent file you wrote stands in the way, and words can be talked around. There is no per-command approval gate.
 

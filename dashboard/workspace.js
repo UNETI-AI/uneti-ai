@@ -332,10 +332,16 @@
   // vài chục trợ lý, vẽ hết một lượt là một cột cuộn dài dằng dặc mà chín phần mười số hàng
   // chẳng ai nhìn tới.
   var TRANG = 20;
+  // A confirm() answered faster than this was answered by the browser, not by a person (see doiAuto). Measured on
+  // the clock that never steps back, so a time sync while the question is open does not read as "at once".
+  var CONFIRM_SHOWN_MS = 100;
+  function steadyNow() { var p = window.performance; return p && p.now ? p.now() : Date.now(); }
   var S = { loai: "agent", q: "", nhom: "", thu: docThu(), agents: [], workflows: [], chon: { agent: null, workflow: null },
             el: null, tienDo: {}, sessionCuaPhien: {}, tabPhai: "lichsu",
             // T0 nhóm chat team: trạng thái Cộng hưởng theo slug, và các dòng đang chờ server trả lời.
             rs: {}, rsSaving: {}, packSaving: {},
+            // 2026-12-22: reads of that state asked so far, the one on screen, and switches just saved (takeResonance).
+            rsAsked: 0, rsShown: 0, rsKept: {},
             // Huy hiệu việc theo slug (Đang làm, Cần bạn), tách khỏi công tắc Auto: Auto tắt vẫn có thể có việc Đang làm.
             jc: {},
             // 0.205.0: unread count, newest message time and mute per partner (GET /agents/unread).
@@ -352,7 +358,15 @@
   // 2026-11-05: the last chat each partner opened in, by brain and channel. It lives outside S (S is rebuilt on every
   // visit), so coming back to a partner opens its chat at once, from app.js's chat cache, while the server confirms
   // it is still the newest one. It is a hint only: the server's answer always wins.
+  // 2026-12-21: also kept in this browser across reloads (LAST_CHAT_KEY). After a reload the first click on each
+  // partner used to wait for two answers in a row (which chat is newest, then its messages) with nothing on screen,
+  // and a server slow at that moment left the chat unopened; now it paints the kept copy of that chat at once.
+  var LAST_CHAT_KEY = "uneti_ws_last_chat", LAST_CHAT_MAX = 300;
   var _phienGanNhat = {};
+  try {
+    var keptLast = JSON.parse(localStorage.getItem(LAST_CHAT_KEY) || "{}");
+    if (keptLast && typeof keptLast === "object" && !Array.isArray(keptLast)) _phienGanNhat = keptLast;
+  } catch (e) {}
   function khoaGanNhat(item) { return brain() + "|" + kenh(item); }
 
   function danhSach() { return S.loai === "agent" ? S.agents : S.workflows; }
@@ -368,10 +382,14 @@
   function luuViTri(id) {
     var item = dangChon();
     if (!id || !item) return;
-    try { localStorage.setItem(VI_TRI_KEY, JSON.stringify({
-      brain: brain(), kind: S.loai, slug: item.slug, sessionId: id,
-      mainSessionId: _phienTruoc,
-    })); } catch (e) {}
+    try {
+      // Signed out since this page loaded (chat-cache.js, "Leaving"): no chat id is stored from then on.
+      if (typeof window !== "undefined" && window.UnetiChatCache && window.UnetiChatCache.left && window.UnetiChatCache.left()) return;
+      localStorage.setItem(VI_TRI_KEY, JSON.stringify({
+        brain: brain(), kind: S.loai, slug: item.slug, sessionId: id,
+        mainSessionId: _phienTruoc,
+      }));
+    } catch (e) {}
   }
   function cacBuoc(item) { return (item && item.steps) || []; }
   // Khổ màn hình mà cột trái là NGĂN KÉO (xem khối .wspage trong console.css) - phải khớp số
@@ -401,10 +419,31 @@
   // Đọc trạng thái Cộng hưởng RIÊNG, sau khi danh sách đã hiện: chậm hay lỗi không làm cột trái trống (review cuối T0,
   // Important 2). Bỏ kết quả của brain cũ hay của lần dựng trang cũ.
   async function loadResonance() {
-    var round = lanDung, b0 = brain();
+    var round = lanDung, b0 = brain(), seq = ++S.rsAsked;
     var j = await api("/resonance/agents?brain=" + encodeURIComponent(b0)).catch(function () { return null; });
     if (round !== lanDung || b0 !== brain()) return false;
-    S.rs = resonanceMap(j, S.rs);
+    return takeResonance(seq, j);
+  }
+  // 2026-12-22: several of these reads can be out at once (one per change, one per page build), and they do not
+  // always come back in the order they left. Two rules keep an old answer from undoing what the page shows:
+  // an answer older than the one on screen is dropped, and a switch the server has just confirmed (`S.rsKept`,
+  // see afterToggle) is put back over any answer that was asked no later than that confirmation. The read that the
+  // save itself starts counts as "no later": it can be answered from a copy taken before the save. The server raises
+  // `config_version` on every change of an assistant, so a read holding a higher one than the save answered has seen
+  // something newer than that save, and is believed.
+  function readIsNewer(read, saved) {
+    return !!saved.agent_key && read.agent_key === saved.agent_key && Number(read.config_version) > Number(saved.config_version);
+  }
+  function takeResonance(seq, j) {
+    if (seq < S.rsShown) return false;
+    var next = resonanceMap(j, S.rs);
+    if (next === S.rs) return true;   // the read failed: the copy on screen stays
+    Object.keys(S.rsKept).forEach(function (slug) {
+      var kept = S.rsKept[slug];
+      if (seq > kept.asked) delete S.rsKept[slug];
+      else if (next[slug] && !readIsNewer(next[slug], kept.row)) next[slug] = Object.assign({}, next[slug], kept.row);
+    });
+    S.rsShown = seq; S.rs = next;
     return true;
   }
   // Huy hiệu việc trên thẻ trợ lý (0.142.0): GET /agents/jobs/counts, một request cho cả brain. Đọc hỏng thì giữ bản cũ;
@@ -571,20 +610,48 @@
     if (!RA || !row || S.rsSaving[slug]) return false;
     // Turning Auto on gives full access (2026-11-14), so it is confirmed like turning off with open goals.
     var question = wantOn ? (RA.onConfirmText ? RA.onConfirmText(row) : "") : RA.offConfirmText(row);
-    if (question && !window.confirm(question)) { veDanhSach(); return false; }
+    var askedAt = steadyNow();
+    if (question && !window.confirm(question)) {
+      // 2026-12-22: a browser that no longer shows this page's dialogs answers "no" by itself, at once. Nobody
+      // answers a question that fast, so this says why nothing changed. Before, the switch just stayed put.
+      if (steadyNow() - askedAt < CONFIRM_SHOWN_MS) S.tagNote = { loi: true, msg: t("resonance.t0_confirm_blocked") };
+      drawAutoState();
+      return false;
+    }
     S.rsSaving[slug] = true; veDanhSach();
+    var round = lanDung, b0 = brain();
     RA.toggleAgent(slug, wantOn).then(function (result) {
-      afterToggle(slug, result);
-      if (active) veTrai();
+      // The rows of another brain, or of a later build of this page, are not what this answer speaks of.
+      afterToggle(slug, result, round === lanDung && b0 === brain());
+      if (!active) return;
+      veTrai();
+      if (S.loai === "agent") veAuto(dangChon());
     });
     return true;
   }
   // Một lượt bật, tắt vừa có kết quả: gỡ cờ "đang lưu" của ĐÚNG trợ lý đó (lượt khác đang chờ vẫn khoá), kể cả khi
   // người dùng đã rời trang; lỗi thì giữ lý do dưới thanh lọc, thành công thì gỡ câu báo lỗi cũ (review cuối T0).
-  function afterToggle(slug, result) {
+  // 2026-12-22: the save answers with the assistant as it now is, and the switch shows that at once. Before, the
+  // card was redrawn from the copy read earlier and only changed when the whole list had been read again: late
+  // on a slow server, and never when that read failed, although the save had gone through.
+  function afterToggle(slug, result, sameList) {
     delete S.rsSaving[slug];
+    var saved = sameList === false ? null : savedAutoState(result);
+    if (saved && S.rs[slug]) {
+      S.rs[slug] = Object.assign({}, S.rs[slug], saved);
+      // Kept over older reads only when something was saved: a refusal changed nothing a read could have missed.
+      if (result.ok) S.rsKept[slug] = { asked: S.rsAsked, row: saved };
+    }
     S.tagNote = result && result.ok ? null
       : { loi: true, msg: t("resonance.t0_failed", { error: (result && result.error) || "" }) };
+  }
+  // What one save tells about the assistant, as fields of its `S.rs` row; null when it tells nothing (the request
+  // never arrived). An accepted save that names no assistant is a turn-off of one that was never registered.
+  function savedAutoState(result) {
+    var a = result && result.agent;
+    if (a) return { registered: true, agent_key: a.agent_key, enabled: !!a.enabled, status: a.status || "unregistered",
+                    config_version: a.config_version };
+    return result && result.ok ? { enabled: false } : null;
   }
   // The Auto state of the brain just arrived: the cards, and the line under the filter bar that asks about a whole
   // pack (it appears and goes with that state, so it is redrawn with the cards).
@@ -617,10 +684,115 @@
     loadResonance().then(function (ok) { if (ok && active && S.loai === "agent") { if (S.el) veThanhNhom(S.el); listSoon(); veAuto(dangChon()); } });
     loadJobCounts().then(function (ok) { if (ok && active && S.loai === "agent") listSoon(); });
     loadUnread().then(function (ok) { if (ok && active) { if (S.el) drawTabUnread(S.el); listSoon(); } });
+    loadAcc();
     S.agents = sapXep(r[0].agents, "last_chat_at");
     S.workflows = sapXep(r[1].workflows.filter(function (w) { return w.status === "active"; }), "last_run_at");
     daTai = true;
     return true;
+  }
+
+  // ---------- what accounts made (server/account_agents.py, 2026-12-22) ----------
+  // A partner or workflow an account writes is a draft outside the brain: nothing of the owner's runs it until the
+  // owner reads it here and taps "Duyệt". What an account deletes waits here too, to be put back. Nothing: no section.
+  var ACC = { pending: [], trash: [], busy: "", open: null, err: "" };
+  async function loadAcc() {
+    var b0 = brain(), r = null;
+    try { r = await api("/account-items?brain=" + encodeURIComponent(b0)); } catch (e) { return; }
+    if (b0 !== brain() || !r || r.ok === false) return;
+    ACC.pending = r.pending || []; ACC.trash = r.trash || [];
+    drawAcc();
+  }
+  function accRow(x, i, kind) {
+    var sub = kind === "p"
+      ? t(x.update ? "wsacc.sub_update" : "wsacc.sub_new", { ai: x.account || t("wsacc.someone") })
+      : t("wsacc.sub_deleted", { ai: x.account || t("wsacc.someone") });
+    return '<div class="ws-acc-row"><span class="ws-acc-ic">' + ic(x.what === "workflow" ? "workflow" : "bot") + '</span>' +
+      '<div class="ws-acc-tx"><b>' + esc(x.name || x.slug) + '</b><small>' + esc(sub) + '</small></div>' +
+      '<button type="button" class="ws-acc-btn' + (kind === "p" ? " pri" : "") + '" data-acc="' + kind + i + '"' +
+      (ACC.busy ? " disabled" : "") + '>' + esc(t(kind === "p" ? "wsacc.approve" : "wsacc.restore")) + '</button></div>';
+  }
+  function drawAcc() {
+    var host = S.el && S.el.querySelector("#wsAcc");
+    if (!host) return;
+    if (!ACC.pending.length && !ACC.trash.length) { host.hidden = true; host.innerHTML = ""; return; }
+    host.hidden = false;
+    host.innerHTML = '<div class="ws-acc-h"><span>' + esc(t("wsacc.title")) + '</span>' + infoBtn() + '</div>' +
+      infoBody(esc(t("wsacc.info"))) +
+      ACC.pending.map(function (x, i) { return accRow(x, i, "p"); }).join("") +
+      ACC.trash.map(function (x, i) { return accRow(x, i, "t"); }).join("");
+    host.onclick = onAccClick;
+  }
+  function onAccClick(e) {
+    var b = e.target.closest("button[data-acc]");
+    if (!b || b.disabled) return;
+    var kind = b.dataset.acc.charAt(0), i = +b.dataset.acc.slice(1);
+    if (kind === "p" && ACC.pending[i]) return openApprove(ACC.pending[i]);
+    if (kind === "t" && ACC.trash[i]) return restoreAcc(ACC.trash[i]);
+  }
+  async function postAcc(url, body) {
+    try {
+      var r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      var d = await r.json().catch(function () { return {}; });
+      return { ok: r.ok && d.ok !== false, error: d.error || "" };
+    } catch (e) { return { ok: false, error: "" }; }
+  }
+  function toastAcc(msg, bad) { try { if (window.UnetiToast) window.UnetiToast(msg, bad); } catch (e) {} }
+  async function restoreAcc(x) {
+    ACC.busy = "t"; drawAcc();
+    var r = await postAcc("/account-items/restore", { brain: brain(), id: x.id });
+    ACC.busy = "";
+    toastAcc(r.ok ? t("wsacc.restored") : (r.error || t("wsacc.err")), !r.ok);
+    await loadAcc();
+    if (r.ok) loadListFresh();
+  }
+  // The draft to read, in a popup: centered on a wide screen, a sheet from the bottom on a phone (.ws-acc-pop).
+  function closeApprove() {
+    var p = document.getElementById("wsAccPop");
+    if (p) p.remove();
+    ACC.open = null; ACC.err = "";
+  }
+  function openApprove(x) {
+    closeApprove();
+    ACC.open = x;
+    var wrap = document.createElement("div");
+    wrap.id = "wsAccPop";
+    wrap.className = "ws-acc-bg";
+    wrap.innerHTML = '<div class="ws-acc-pop" role="dialog" aria-modal="true" aria-labelledby="wsAccPopT">' +
+      '<div class="ws-acc-pop-h"><b id="wsAccPopT">' + esc(x.name || x.slug) + '</b>' +
+      '<button type="button" class="ws-acc-x" data-accx="1" aria-label="' + esc(t("wsacc.close")) + '">' + ic("x") + '</button></div>' +
+      '<small class="ws-acc-who">' + esc(t(x.update ? "wsacc.sub_update" : "wsacc.sub_new", { ai: x.account || t("wsacc.someone") })) + '</small>' +
+      '<pre class="ws-acc-text">' + esc(x.text || "") + '</pre>' +
+      '<div class="ws-acc-err" role="alert"></div>' +
+      '<div class="ws-acc-pair"><button type="button" class="ws-acc-btn" data-accx="1">' + esc(t("wsacc.later")) + '</button>' +
+      '<button type="button" class="ws-acc-btn pri" data-accok="1">' + esc(t("wsacc.approve")) + '</button></div></div>';
+    document.body.appendChild(wrap);
+    wrap.addEventListener("click", function (e) {
+      if (e.target === wrap || e.target.closest("[data-accx]")) return closeApprove();
+      if (e.target.closest("[data-accok]")) approveAcc(wrap);
+    });
+    wrap.addEventListener("keydown", function (e) { if (e.key === "Escape") closeApprove(); });
+    var ok = wrap.querySelector("[data-accok]");
+    if (ok) ok.focus();
+  }
+  async function approveAcc(wrap) {
+    var x = ACC.open;
+    if (!x || ACC.busy) return;
+    ACC.busy = "p";
+    var btn = wrap.querySelector("[data-accok]");
+    if (btn) btn.disabled = true;
+    var r = await postAcc("/account-items/approve", { brain: brain(), what: x.what, slug: x.slug, hash: x.hash });
+    ACC.busy = "";
+    if (!r.ok) {
+      var box = wrap.querySelector(".ws-acc-err");
+      if (box) box.textContent = r.error || t("wsacc.err");
+      if (btn) btn.disabled = false;
+      loadAcc();
+      return;
+    }
+    closeApprove();
+    toastAcc(t("wsacc.approved"));
+    await loadAcc();
+    loadListFresh();
   }
 
   // A small "Loading..." line with a spinner (.pg-loading in console.css), shared look with the Teams page.
@@ -672,6 +844,8 @@
           '</div>' +
           // 2026-11-09 (owner): "Đang tải" while the list is on its way, instead of an empty column people took for
           // a frozen page. veDanhSach replaces it with the list (or the empty-state text once loaded).
+          // 2026-12-22: partners and workflows that accounts wrote (drafts to approve) or deleted (to restore).
+          '<div class="ws-acc" id="wsAcc" hidden></div>' +
           '<div class="ws-list" id="wsList">' + dangTaiHtml("ws.loading_list") + '</div>' +
           '<div class="ws-resize ws-resize-left" data-resize="left" role="separator" aria-orientation="vertical" tabindex="0" ' +
             'aria-label="' + esc(t("ws.resize_list")) + '" title="' + esc(t("ws.resize_hint")) + '"></div>' +
@@ -1292,7 +1466,7 @@
       var lai = S.el && S.el.querySelector("#wsList"); if (lai) lai.scrollTop = cuon;
     };
     noiDanhSach(host);
-    if (laTag) watchCardTags(host);
+    if (laTag) watchCardSub(host);
   }
   // Hàng tiêu đề của MỘT nhóm: nút thu gọn/mở (tên + số người) và nút "..." quản lý.
   // Hai nút ngang hàng trong một khối, không lồng nhau (button trong button là HTML sai).
@@ -1305,81 +1479,46 @@
         '" aria-label="' + esc(t("ws.group_manage")) + '">' + ic("ellipsis-vertical") + '</button>' +
       '</div>';
   }
-  // Chip tag của một agent: tối đa 3 chip, còn lại gộp "+n" (đủ tên ở title). Chip xuống dòng trong
-  // cột (CSS .ws-tags), không đẩy cột ra ngang. Tên tag do người dùng gõ nên luôn qua esc().
-  var CHIP_TOI_DA = 3;
-  // `max` caps the chips for a tighter spot (the card's one-line sub row uses CARD_TAG_MAX).
-  function chipTagHtml(x, max) {
-    var tg = tagsCua(x);
-    if (!tg.length) return "";
-    var cap = max > 0 ? max : CHIP_TOI_DA;
-    var hien = tg.slice(0, cap), du = tg.length - hien.length;
-    return '<span class="ws-tags" aria-label="' + esc(t("ws.tags_aria")) + '">' +
-      // title = tên đầy đủ: tag cũ dài (dữ liệu trước 0.100.0 không cắt, R1) bị CSS cắt chữ thì vẫn đọc được.
-      hien.map(function (g) { return '<span class="ws-tag" title="' + esc(g) + '">' + esc(g) + '</span>'; }).join("") +
-      (du > 0 ? '<span class="ws-tag ws-tag-more" title="' + esc(tg.slice(cap).join(", ")) + '">' +
-        esc(t("ws.tag_more", { n: du })) + '</span>' : "") + '</span>';
-  }
-  // 2026-11-08 (owner: "chữ Hệ thống nên cho xuống dòng bên dưới, bên trái, cạnh avatar", "tên của các agent nên gắn với
-  // tag của nó ở dưới dòng đó"): an assistant card's second line, under the name and right beside the avatar, carries
-  // the System badge (UNETI AI Core) and the assistant's tags, on the same row as the time and Auto switch in the right
-  // corner. One line only: two chips, the rest folded into "+n" (every name in its title), each chip cuts its own text.
-  var CARD_TAG_MAX = 2;
+  // 2026-11-08: an assistant card's second line, under the name and right beside the avatar, carries the System badge
+  // (UNETI AI Core), on the same row as the time and Auto switch in the right corner.
+  // 2026-12-21: the card no longer draws tag chips. They repeated what the card already shows, so tags now live only in
+  // the "Tất cả cộng sự" filter (one row per tag), the card's tooltip and its (i) panel.
   var CORE_BADGE_MIN = 44;   // px: the System badge cut to its first letters (CSS min-width 2.6em plus its padding)
-  function cardSubInner(x, he, max) {
-    return (he ? '<span class="ws-sys">' + esc(t("ws.system_badge")) + '</span>' : "") + chipTagHtml(x, max);
-  }
   function cardSubHtml(x, he) {
-    var inner = cardSubInner(x, he, CARD_TAG_MAX);
-    return inner ? '<span class="ws-item-sub">' + inner + '</span>' : "";
+    return he ? '<span class="ws-item-sub"><span class="ws-sys">' + esc(t("ws.system_badge")) + '</span></span>' : "";
   }
   // The room on that line ends where the time / Auto corner starts, and the corner's width moves with the time, the
-  // unread pill and the column width. So after each draw, and when the column is resized, a row keeps as many WHOLE
-  // chips as fit (up to CHIP_TOI_DA) and folds the rest into "+n"; the first chip always stays and cuts its own text
-  // only when it alone is too long. With no layout (a hidden page, tests) the CSS fallback keeps 104px clear instead.
-  function fitCardTags(host) {
+  // unread pill and the column width. So after each draw, and when the column is resized, the badge line is capped at
+  // that room: a narrow column cuts the badge (CSS ellipsis) instead of the badge running under the time (2026-11-30).
+  // With no layout (a hidden page, tests) the CSS fallback keeps 104px clear instead.
+  function fitCardSub(host) {
     if (!host || !host.querySelectorAll) return;
-    S.tagFitW = host.clientWidth;   // the column width this fitting was done for (see watchCardTags)
+    S.subFitW = host.clientWidth;   // the column width this fitting was done for (see watchCardSub)
     host.querySelectorAll(".ws-item-sub").forEach(function (sub) {
       var wrap = sub.closest ? sub.closest(".ws-item-wrap") : null;
-      var btn = wrap && wrap.querySelector("[data-slug]"), end = wrap && wrap.querySelector(".ws-item-end");
-      var x = btn && danhSach().find(function (m) { return m.slug === btn.dataset.slug; });
-      var tg = x ? tagsCua(x) : [];
-      var he = !!wrap && wrap.classList.contains("he");
-      // UNETI AI Core has no tags, only the System badge: its line still ends where the corner starts, so a narrow column
-      // cuts the badge (CSS ellipsis) instead of the badge running under the time (2026-11-30).
-      if ((!tg.length && !he) || !end || !sub.getBoundingClientRect) return;
+      var end = wrap && wrap.querySelector(".ws-item-end");
+      if (!end || !sub.getBoundingClientRect) return;
       var room = Math.floor(end.getBoundingClientRect().left - sub.getBoundingClientRect().left - 8);
       if (!(room > 0) || !sub.clientWidth) return;
       sub.style.paddingRight = "0"; sub.style.maxWidth = room + "px";
-      if (!tg.length) {
-        // Too little room even for the cut badge ("S..."): the time wins, the badge steps aside. The card's accent edge
-        // still marks UNETI AI Core.
-        sub.style.visibility = room < CORE_BADGE_MIN ? "hidden" : "";
-        return;
-      }
-      sub.classList.add("measure");    // chips do not shrink while measuring: a cut chip must count as "does not fit"
-      for (var k = Math.min(tg.length, CHIP_TOI_DA); k >= 1; k--) {
-        sub.innerHTML = cardSubInner(x, he, k);
-        var box = sub.querySelector(".ws-tags");
-        if (k === 1 || !box || box.scrollWidth <= box.clientWidth + 1) break;
-      }
-      sub.classList.remove("measure");
+      // Too little room even for the cut badge ("S..."): the time wins, the badge steps aside. The card's accent edge
+      // still marks UNETI AI Core.
+      sub.style.visibility = room < CORE_BADGE_MIN ? "hidden" : "";
     });
   }
-  function watchCardTags(host) {
-    fitCardTags(host);
-    if (typeof ResizeObserver === "undefined" || S.tagRoHost === host) return;
-    if (S.tagRo) S.tagRo.disconnect();
-    S.tagRoHost = host;
+  function watchCardSub(host) {
+    fitCardSub(host);
+    if (typeof ResizeObserver === "undefined" || S.subRoHost === host) return;
+    if (S.subRo) S.subRo.disconnect();
+    S.subRoHost = host;
     // A ResizeObserver reports once right after observe(), with the size the fitting above was just done for: fit
     // again only when the column really has another width (it measured every card a second time on each draw).
-    S.tagRo = new ResizeObserver(function () {
+    S.subRo = new ResizeObserver(function () {
       var w = host.clientWidth;
-      if (typeof w === "number" && w > 0 && w === S.tagFitW) return;
-      fitCardTags(host);
+      if (typeof w === "number" && w > 0 && w === S.subFitW) return;
+      fitCardSub(host);
     });
-    S.tagRo.observe(host);
+    S.subRo.observe(host);
   }
   // HTML của MỘT hàng. Tách khỏi veDanhSach để chỗ kia chỉ còn lo nhóm - phân trang, và để
   // test dựng được một hàng mà không cần cả trang.
@@ -1418,7 +1557,7 @@
     // 0.175.0 (chủ repo 16/10/2026: "nhiều thông tin, ghim bàn tay, nút Auto quá to che hết"): mỗi thẻ còn HAI dòng chữ
     // (tên + giờ, vai trò) và một dòng trạng thái CHỈ khi có chuyện: "Cần bạn n", "Đang làm n" bằng chữ (thay biểu tượng bàn
     // tay dễ nhầm với dấu ghim) và nhãn Auto nhỏ khi Auto đang bật. Dấu ghim không vẽ: thẻ ghim đã nằm dưới tiêu đề "Đã ghim".
-    // 2026-11-08: tags are back on the card, as the one-line row under the name (cardSubHtml), with the System badge.
+    // 2026-12-21: tags are off the card again (see cardSubHtml); the tooltip and the (i) panel still list them.
     // 2026-12-03: the status line keeps only "Cần bạn n"; a running job shows as the blue ring, not as words.
     var laAgent = S.loai === "agent";
     var he = laAgent && !!x.system;   // UNETI AI Core: no Auto switch, no "..." menu (the server refuses those anyway)
@@ -1855,6 +1994,8 @@
   async function moPhien(item, moiHan, sidChiDinh) {
     var ticket = ++opening;
     chatReady(false); veGiua(item);
+    // The reads below belong to this open, not to the chat that is leaving the screen (fetch-gop.js endMoment).
+    try { if (window.UnetiFetchGop && window.UnetiFetchGop.endMoment) window.UnetiFetchGop.endMoment("chat"); } catch (e) {}
     if (!item) return false;
     var still = function () { return active && ticket === opening && conDangXem(item); };
     // 2026-11-08 (customer report: "chỉ bấm vào chat là không được"): the chat box stays locked until this open ends,
@@ -1877,25 +2018,43 @@
       // New conversation: the old chat leaves the screen at once instead of after the server answers.
       if (moiHan && window.UnetiSessions && window.UnetiSessions.blank) window.UnetiSessions.blank();
       var b = encodeURIComponent(brain()), ch = kenh(item), id = sidChiDinh || null;
+      // 2026-11-05: open the remembered chat right away, in parallel with asking which chat it should be. Before, the
+      // chat waited for that answer and then for its own messages: two round trips in a row on every click.
+      // 2026-12-21: with the remembered chat already on its way to the screen, a failed answer keeps that chat instead
+      // of ending the open. Before, one failed read here wiped the chat just drawn and showed the error, although the
+      // chat itself was readable. UNETI AI Core takes the same path now (its remembered chat is its default one).
+      var moSom = null, nho = null;
+      var openEarly = function () {
+        if (moSom) return;
+        nho = _phienGanNhat[khoaGanNhat(item)] || null;
+        if (!nho || !window.UnetiSessions) { nho = null; return; }
+        S.sessionCuaPhien[nho] = item.slug;
+        moSom = window.UnetiSessions.open(nho, still);
+      };
+      var coreDefault = false;
       if (!id && !moiHan && item.system) {
         // UNETI AI Core: open the brain's default chat, the one reports land in (the server makes it when missing).
-        var c = await api("/uneti-ai-core/session", { method: "POST", body: fd({ brain: brain() }),
-                                                   signal: abortAfter(CORE_SESSION_WAIT_MS) });
+        // The request leaves before the early open: it is a write, and a write drops the batched answers on their way.
+        var asked = api("/uneti-ai-core/session", { method: "POST", body: fd({ brain: brain() }),
+                                                 signal: abortAfter(CORE_SESSION_WAIT_MS) });
+        openEarly();
+        var c = null;
+        try { c = await asked; } catch (e) { if (!moSom) throw e; }
         if (!still()) return false;
-        id = c && c.id;
+        id = (c && c.id) || (moSom && !c ? nho : null);
+        coreDefault = !!(c && c.id);
       }
-      var moSom = null, nho = null;
       if (!id && !moiHan) {
-        // 2026-11-05: open the remembered chat right away, in parallel with asking which chat is newest. Before, the
-        // chat waited for this answer and then for its own messages: two round trips in a row on every click.
-        nho = !item.system ? _phienGanNhat[khoaGanNhat(item)] : null;
-        if (nho && window.UnetiSessions) {
-          S.sessionCuaPhien[nho] = item.slug;
-          moSom = window.UnetiSessions.open(nho, still);
-        }
-        var r = await api("/sessions?brain=" + b + "&channel=" + encodeURIComponent(ch) + "&limit=1");
+        // Sent before the early open, like the Core request above: sent after it, this read joined the chat's recorded
+        // reads under THIS partner's channel, and quick clicks left one such read per partner in the next batch.
+        var newest = api("/sessions?brain=" + b + "&channel=" + encodeURIComponent(ch) + "&limit=1");
+        openEarly();
+        var r = null;
+        try { r = await newest; }
+        catch (e) { if (!moSom) throw e; }
         if (!still()) return false;
-        if (r.sessions && r.sessions[0]) id = r.sessions[0].id;
+        if (r && r.sessions && r.sessions[0]) id = r.sessions[0].id;
+        else if (moSom && !(r && Array.isArray(r.sessions))) id = nho;
       }
       var phienMoiTao = !id;
       if (!id) {
@@ -1918,7 +2077,8 @@
       else if (window.UnetiSessions) await window.UnetiSessions.open(id, still, phienMoiTao ? { empty: true } : undefined);
       if (!still()) return false;
       if (!window.UnetiSessions || window.UnetiSessions.current() !== id) throw new Error(t("ws.err_session"));
-      if (!item.system) _phienGanNhat[khoaGanNhat(item)] = id;
+      // UNETI AI Core remembers its default chat only, never one picked from its history or opened from the inbox.
+      if (!item.system || coreDefault) rememberChat(khoaGanNhat(item), id);
       chatReady(true);
       clearOpenError();
       luuViTri(id);
@@ -1933,6 +2093,17 @@
     } finally {
       clearTimeout(slow);
     }
+  }
+  // The chat a partner opened in, newest last, so the oldest fall out first once there are more than LAST_CHAT_MAX.
+  function rememberChat(key, id) {
+    delete _phienGanNhat[key];
+    _phienGanNhat[key] = id;
+    try {
+      var keys = Object.keys(_phienGanNhat);
+      keys.slice(0, Math.max(0, keys.length - LAST_CHAT_MAX)).forEach(function (k) { delete _phienGanNhat[k]; });
+      if (typeof window !== "undefined" && window.UnetiChatCache && window.UnetiChatCache.left && window.UnetiChatCache.left()) return;   // signed out: see luuViTri
+      localStorage.setItem(LAST_CHAT_KEY, JSON.stringify(_phienGanNhat));
+    } catch (e) {}
   }
   // 16 s: a batched read may wait ANSWER_WAIT_MS (4 s) before going to the server on its own, and the open makes a few
   // reads in a row. 12 s showed the error on opens that were only slow, never stuck (#1213).
@@ -2231,6 +2402,7 @@
       // model. Being the system assistant only drops Export and Delete; its Auto stays on (veAuto).
       host.innerHTML = '<div class="ws-form" id="wsAgentForm"></div><div class="ws-auto-block" id="wsAuto"></div>' +
         (item.system ? "" : '<div class="ws-acts"><button type="button" class="ws-btn" id="wsExport">' + esc(t("studio.export")) + '</button>' +
+        '<button type="button" class="ws-btn" id="wsDup">' + esc(t("ws.duplicate")) + '</button>' +
         '<button type="button" class="ws-btn danger" id="wsDel">' + esc(t("common.delete")) + '</button></div>');
       // MƯỢN chính trình sửa agent của Studio (studio.js), không dựng bản thứ hai: chọn model,
       // chọn skill, nhóm... đã nằm ở đó, chép lại là hai bản trôi lệch nhau ngay lần sửa đầu.
@@ -2241,6 +2413,16 @@
       veAuto(item);
       if (!item.system) {
         host.querySelector("#wsExport").onclick = function () { window.UnetiStudio && window.UnetiStudio.exportItem("agent", item.slug); };
+        // 2026-12-21: one press makes a copy (same role, skills, documents, model, settings; no chats) and opens it.
+        host.querySelector("#wsDup").onclick = async function () {
+          var nut = this; nut.disabled = true;
+          try {
+            var r = await api("/agents/duplicate", { method: "POST", body: fd({ slug: item.slug, brain: brain() }) });
+            if (r && r.ok && r.slug) { S.chon.agent = r.slug; await taiDanhSach(); chonSan(); veTrai(); chonMacDinh(); }
+            else alert((r && r.error) || t("ws.duplicate_fail"));
+          } catch (e) { alert(t("ws.duplicate_fail")); }
+          finally { nut.disabled = false; }
+        };
         host.querySelector("#wsDel").onclick = async function () {
           if (!confirm(t("studio.del_ag", { ten: item.name }))) return;
           await api("/agents/delete", { method: "POST", body: fd({ slug: item.slug, brain: brain() }) });
@@ -2529,8 +2711,8 @@
     render: render, roi: roi, openCommand: openCommand, openTab: openTab, onTurnDone: onTurnDone, canSend: function () { return !active || ready; }, dungKhiChuaCoTuDien: function () { return dungKhiChuaCoTuDien; }, onChatState: onChatState, chayQuyTrinh: chayQuyTrinh, onWfEvent: onWfEvent, sapXep: sapXep, loc: loc, tienDoMoi: tienDoMoi, apDung: apDung, phanTram: phanTram,
     dangChay: dangChay, tabPhai: chonTabPhai, gomNhom: gomNhom, nhomHtml: nhomHtml, chonNhom: chonNhom, state: function () { return S; },
     tagsCua: tagsCua, tagCap: tagCap, laKhoa: laKhoa, demTag: demTag, coTag: coTag, khoaTag: khoaTag,
-    dongChonTag: dongChonTag, chipTagHtml: chipTagHtml, TAG_NONE: TAG_NONE, TAG_AUTO: TAG_AUTO, laLocGia: laLocGia, autoBat: autoBat, autoBlocked: autoBlocked,
-    resonanceMap: resonanceMap, afterToggle: afterToggle, tinHtml: tinHtml, soTinHtml: soTinHtml, tatDen: tatDen };
+    dongChonTag: dongChonTag, TAG_NONE: TAG_NONE, TAG_AUTO: TAG_AUTO, laLocGia: laLocGia, autoBat: autoBat, autoBlocked: autoBlocked,
+    resonanceMap: resonanceMap, afterToggle: afterToggle, takeResonance: takeResonance, loadResonance: loadResonance, setAuto: doiAuto, tinHtml: tinHtml, soTinHtml: soTinHtml, tatDen: tatDen };
   // Sidebar lịch sử mở phiên trực tiếp qua UnetiSessions.open, ngoài đường moPhien ở trên.
   // Ghi lại sau khi nó mở xong để lần dựng trang sau vẫn ở đúng cuộc đã chọn.
   window.addEventListener("uneti:sessions-changed", function () {

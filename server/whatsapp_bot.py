@@ -522,6 +522,8 @@ class WhatsAppBot(HangLuot):
             await self._send(client, chat, localefmt.chu(
                 "Bạn không có quyền dùng bot UNETI AI này.", "You are not allowed to use this UNETI AI bot."))
             return
+        if await self._refused(client, chat, meta):
+            return
         text = await self._message_text(client, msg, chat)
         if not text:
             return

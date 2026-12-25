@@ -303,6 +303,15 @@ EXTEND_TEXT = {"daily_turns": "Chủ nhóm cho nhóm thêm {n} lần trả lời
                "task_steps": "Chủ nhóm cho việc \"{title}\" thêm {n} bước."}
 # Chỗ của "người điều phối" trên dòng kết cục khi tin thường gửi lúc nhóm chưa có điều phối (0.142.0).
 LEADER_SLOT = "__leader__"
+# G1 (2026-12-17): the authors whose messages an agent or judge prompt may read. A signed-in person ("member") is left
+# out everywhere: agent turns run with the owner's rights, so a person's words must never steer them.
+AGENT_VISIBLE_AUTHORS = ("owner", "agent", "system")
+
+
+def _not_sent_text() -> str:
+    """The one refusal a person reads when their message cannot be stored, whatever the internal reason."""
+    return localefmt.chu("Không gửi được tin này. Thử lại sau ít phút.", "This message could not be sent. Try again in a "
+                         "few minutes.")
 # Phiên bản nghĩa của `providers_unlimited` trong hộp cấp quyền (0.142.0: provider thật của lượt).
 PROVIDERS_GRANT_V = 2
 REASON_LABEL = {"on_point": "Đúng ý", "wrong_facts": "Sai dữ kiện", "missing": "Thiếu ý", "too_long": "Quá dài",
@@ -491,8 +500,12 @@ class TeamRunner:
                  acceptance: Any = None, check_command: Optional[Callable] = None,
                  brain_root: Optional[Callable] = None, work_dir: Optional[Callable] = None,
                  job_done: Optional[Callable] = None, skill_block: Optional[Callable] = None,
-                 recall_block: Optional[Callable] = None):
+                 recall_block: Optional[Callable] = None, router: Optional[Callable] = None):
         self.teams = teams
+        # 2026-12-21: `router(team, prompt) -> str` (async), one small model call that picks the ONE member who answers
+        # a message naming nobody, and how hard the message is (team_router.py). None: the leader answers, as before.
+        self.router = router
+        self._route_effort: dict = {}     # (team_id, message_id, agent_key) -> "low" | "medium" | "high"
         # 2026-11-27: `recall_block(brain_id, agent_key, query) -> str`, the passages of the member's own long-term
         # memory that match this turn (agent_recall.py). A large memory is no longer preloaded whole, and a text-only
         # turn cannot search it itself, so the host puts what matches in the prompt. None: no recall block.
@@ -859,6 +872,9 @@ class TeamRunner:
             raise TeamError("phiên trò chuyện của nhóm không còn (kho phiên đã khôi phục về bản cũ)")
         out = {"team_id": team_id, "session_id": sid, "text": text, "task_id": None, "replies": [], "notes": []}
         old = self.sessions.message_by_client_id(sid, cmid)
+        if old is not None and old.get("author_kind") == "member":
+            raise TeamError(localefmt.chu("Mã tin này đã thuộc về tin của người khác.",
+                                          "This message id already belongs to someone else's message."))
         if old is not None:
             # Gửi lại sau rớt mạng: trả đúng tin cũ (và việc cũ), không thêm lượt.
             out.update(message_id=old["id"], created=False)
@@ -931,10 +947,73 @@ class TeamRunner:
             out["merge"] = True
             self.teams.queue_replies(team_id, mid, targets)
             self._publish_replies(team_id, mid)
+            if self.router is not None and not wanted:
+                # A message naming nobody: the router may hand it to one member before anyone reads the context
+                # (`run_message`). The leader's reply is queued already, so a restart or a failed router still answers.
+                out["route"] = True
         elif not wanted:
             out["notes"].append("no_leader")
             # Tin thường mà nhóm chưa có điều phối: tin vẫn có dòng kết cục nhìn thấy, chọn điều phối xong bấm Thử lại.
             self._blocked_replies(team, mid, [LEADER_SLOT], "no_leader")
+        return out
+
+    def post_member(self, team_id: str, user_id: str, text: str, *, client_msg_id: str = "",
+                    people: Optional[list] = None) -> dict:
+        """Store a signed-in person's message and publish it (G1). Nothing else: no agent reply, no judge, no job, no
+        attachment, no pulse wake. Who may post is checked by the caller (team_people.may_enter); this checks the team
+        and the message. `people`: account ids the message names, kept only for active people of the team other than
+        the sender; the caller notifies them. A resend with the same `client_msg_id` returns the stored message."""
+        import team_people
+        team = self._team(team_id)
+        # Every refusal here is read by the person: words of the moment's language, never an internal error.
+        if team["status"] == "archived":
+            raise TeamError(localefmt.chu("Nhóm đã lưu trữ, không gửi tin được.", "The team is archived."))
+        text = str(text or "").strip()
+        if not text:
+            raise TeamError(localefmt.chu("Tin đang trống.", "The message is empty."))
+        if len(text) > team_people.TEXT_MAX:
+            raise TeamError(localefmt.chu("Tin dài quá {n} ký tự.", "The message is longer than {n} characters.",
+                                          n=team_people.TEXT_MAX))
+        cmid = team_people.stored_client_id(user_id, client_msg_id)
+        if not cmid:
+            raise TeamError(localefmt.chu("Trang chưa gửi mã của tin. Tải lại trang rồi gửi lại.",
+                                          "The page sent no message id. Reload the page and send again."))
+        sid = team["session_id"]
+        if self.sessions.get_session(sid) is None:
+            raise TeamError(_not_sent_text())
+        out = {"team_id": team_id, "session_id": sid, "people": []}
+        old = self.sessions.message_by_client_id(sid, cmid)
+        if old is not None:
+            if old.get("author_kind") != "member" or old.get("author_ref") != user_id:
+                raise TeamError(_not_sent_text())
+            out.update(message_id=int(old["id"]), created=False)
+            return out
+        named = []
+        for uid in list(people or [])[:team_people.PEOPLE_MAX]:
+            uid = str(uid or "").strip()
+            if uid and uid != user_id and uid not in named:
+                row = self.teams.person(team_id, uid)
+                if row and row["status"] == "active":
+                    named.append(uid)
+        try:
+            # Role "member", not "user": every path that reads a chat's messages for a model, learning, recall, a PR
+            # description or an export takes only "user" and "assistant" rows, so a person's words never pass for the
+            # owner's there.
+            mid, created = self.sessions.append_team_message(sid, "member", text, author_kind="member",
+                                                             author_ref=user_id, client_msg_id=cmid,
+                                                             meta={"people": named} if named else None)
+        except ValueError as ex:
+            log.warning("team post_member refused: %s", ex)
+            raise TeamError(_not_sent_text())
+        out.update(message_id=mid, created=created, people=named if created else [])
+        if created:
+            self.teams.touch(team_id)
+            msg = self.sessions.team_message(sid, mid)
+            if msg is not None:
+                msg["author_name"] = team_people.display_name(user_id)
+                msg["author_avatar"] = team_people.avatar_url(user_id)
+            self._publish({"type": "team_message", "team_id": team_id, "message": msg})
+        self.teams.set_person_read(team_id, user_id, mid)
         return out
 
     def _blocked_replies(self, team: dict, mid: int, keys: list, reason: str, detail: str = "") -> None:
@@ -1242,7 +1321,8 @@ class TeamRunner:
 
         try:
             return await self._turn(team, key, role, body, reply_to=mid, vet=self._vet_reply, on_engine=started,
-                                    on_wait=waiting, on_result=answered)
+                                    on_wait=waiting, on_result=answered,
+                                    effort=self._route_effort.pop((team_id, int(mid), key), ""))
         finally:
             for m, _t in (texts if isinstance(texts, list) else [(mid, texts)]):
                 self._steer_read.discard((team_id, int(m), key))
@@ -1493,9 +1573,12 @@ class TeamRunner:
 
     def _judge_history(self, team: dict) -> list:
         """Lịch sử gần đây CHỈ của nhóm này cho prompt phán xử."""
-        rows = self.sessions.team_messages_after(team["session_id"], 0, 12)
+        # G1: people's messages never reach a judge prompt (`people=False`), and none is ever labelled as the system.
+        rows = self.sessions.team_messages_after(team["session_id"], 0, 12, people=False)
         out = []
         for m in rows:
+            if m["author_kind"] not in AGENT_VISIBLE_AUTHORS:
+                continue
             who = ("Chủ nhóm" if m["author_kind"] == "owner" else
                    self._name(team, m["author_ref"]) if m["author_kind"] == "agent" else "Hệ thống")
             out.append({"who": who, "text": m["content"]})
@@ -1505,7 +1588,7 @@ class TeamRunner:
         """Thành viên đang hoạt động kèm tín hiệu cho cổng code: việc mở (người nhận hay điều phối), tin gần đây (30 phút)."""
         q = self.tasks.team_queue(team["team_id"])
         jobs = list(q.get("running") or []) + list(q.get("waiting") or []) + list(q.get("blocked") or [])
-        recent = self.sessions.team_messages_after(team["session_id"], 0, 20)
+        recent = self.sessions.team_messages_after(team["session_id"], 0, 20, people=False)
         cutoff = self.clock() - 1800.0
         out = []
         for i, m in enumerate(self.teams.members(team["team_id"])):
@@ -1540,9 +1623,88 @@ class TeamRunner:
                 "addressed_names": [self._name(team, k) for k in addressed if k and k != LEADER_SLOT],
                 "caps": self._judge_caps(team), "history": self._judge_history(team)}
 
+    def _route_ctx(self, team_id: str, mid: int) -> Optional[dict]:
+        """What the router reads (worker thread): the members with one role line each and the last few messages. None
+        when there is nothing to choose (team paused, fewer than two members, no leader)."""
+        team = self.teams.get(team_id)
+        if not team or team["status"] != "active" or not team.get("leader_key"):
+            return None
+        members = []
+        for m in self.teams.members(team_id):
+            info = self.agent_info(team["brain_id"], m["agent_key"])
+            if not info:
+                continue
+            role = str(info.get("role") or "").strip() or str(info.get("system") or "").strip().split("\n", 1)[0]
+            members.append({"agent_key": m["agent_key"], "name": info.get("name") or info.get("slug") or m["agent_key"],
+                            "role_text": role})
+        if len(members) < 2 or team["leader_key"] not in [m["agent_key"] for m in members]:
+            return None
+        recent = [r for r in self._judge_history(team)]
+        rows = self.sessions.team_messages_after(team["session_id"], 0, 12, people=False)
+        if rows and int(rows[-1].get("id") or 0) == int(mid) and recent:
+            recent = recent[:-1]          # the new message is shown on its own, not among the earlier ones
+        return {"team": team, "members": members, "recent": recent}
+
+    def _route_apply(self, team_id: str, mid: int, text: str, pick: dict) -> Optional[str]:
+        """Hand the queued reply to the member the router picked (worker thread). Returns who answers, None when the
+        leader's reply already left the queue (it answers, at its own level)."""
+        team = self.teams.get(team_id)
+        if not team or team["status"] != "active":
+            return None
+        leader, key = team["leader_key"], pick["agent_key"]
+        if key != leader:
+            if not self.teams.is_active_member(team_id, key) or not self._daily_left_for(team, key):
+                key = leader
+            elif not self.teams.reroute_reply(team_id, mid, leader, key):
+                return None
+        self._route_effort[(team_id, int(mid), key)] = pick["effort"]
+        while len(self._route_effort) > 500:
+            self._route_effort.pop(next(iter(self._route_effort)))
+        try:
+            self.teams.log_event(team_id, "message_routed", "router", None,
+                                 {"message_id": int(mid), "to": key, "effort": pick["effort"]})
+        except Exception:  # noqa: BLE001 - the log line is a courtesy
+            pass
+        if key != leader:
+            self._publish_replies(team_id, mid)
+            self._pulse("pulse_wake", key, f"team:{team_id}", "direct_call")
+        self._judge_direct(team, mid, text, [key])
+        return key
+
+    async def _route(self, submitted: dict) -> None:
+        """One small model call decides who answers a message naming nobody (team_router.py). On success exactly that
+        member answers and the judge batch is skipped: nobody else reads the context for this message. Any failure
+        leaves `submitted` as it was, which is the path before the router (leader answers, then the judge batch)."""
+        import team_router
+        team_id, mid = submitted["team_id"], int(submitted["message_id"])
+        text = str(submitted.get("text") or "")
+        ctx = await self._io(self._route_ctx, team_id, mid)
+        if ctx is None:
+            return
+        team = ctx["team"]
+        ask = team_router.prompt(team["name"], text, ctx["recent"], ctx["members"], team["leader_key"])
+        raw = await asyncio.wait_for(self.router(team, ask), team_router.TIMEOUT_S)
+        pick = team_router.parse(raw, ctx["members"])
+        if pick is None:
+            return
+        key = await self._io(self._route_apply, team_id, mid, text, pick)
+        if key is None:
+            return
+        submitted["replies"] = [key]
+        submitted["addressed"] = [key]
+        submitted["routed"] = {"to": key, "effort": pick["effort"]}
+        submitted["judge"] = False
+
     async def run_message(self, submitted: dict) -> list:
         """Sau khi chủ gửi tin: lượt trả lời theo @ hay ô điều phối (như cũ), rồi bộ phán xử cho người KHÔNG được gọi.
         Phán xử chạy SAU câu trả lời trực tiếp để thấy câu đó (tránh nói trùng)."""
+        if submitted.get("route") and submitted.get("replies"):
+            try:
+                await self._route(submitted)
+            except asyncio.CancelledError:
+                raise
+            except Exception as ex:  # noqa: BLE001 - a broken router leaves the leader's queued reply in place
+                log.warning("team router failed for %s: %s: %s", submitted.get("message_id"), type(ex).__name__, ex)
         outcomes = await self.run_replies(submitted) if submitted.get("replies") else []
         if self.judge is not None and submitted.get("judge"):
             try:
@@ -1660,6 +1822,8 @@ class TeamRunner:
                               kind: str = "message", via_key: str = "") -> dict:
         team = await self._io(self._team, team_id)
         msg = await self._io(self.sessions.team_message, team["session_id"], int(source_mid)) or {}
+        if msg.get("author_kind") not in AGENT_VISIBLE_AUTHORS:
+            msg = {}   # G1: a person's message is never handed to an agent turn
         who = ("Chủ nhóm" if msg.get("author_kind") == "owner" else
                await self._io(self._name, team, msg.get("author_ref") or ""))
         text = str(msg.get("content") or "")
@@ -1793,7 +1957,7 @@ class TeamRunner:
         payload = first.get("payload") or {}
         mid = int(payload.get("message_id") or 0)
         msg = self.sessions.team_message(team["session_id"], mid) if mid else None
-        if not msg:
+        if not msg or msg.get("author_kind") not in AGENT_VISIBLE_AUTHORS:
             cancel(waits)
             return None
         keys = {w["agent_key"]: (w, it.get("reason_id")) for w, it in zip(waits, items)}
@@ -2291,7 +2455,10 @@ class TeamRunner:
         kèm trích kết quả, và (T4 0.170.0) phần luôn giữ: việc đang mở với yêu cầu gốc, nguồn đóng góp của kết quả gần
         nhất, phản hồi chưa xem xét (`team_long_memory`). Chỉ dữ liệu của chính nhóm này; mỗi mục một truy vấn có chỉ mục
         và trần dòng, có trần ký tự. Rỗng khi cửa sổ đã phủ hết phiên."""
-        older = self.sessions.team_message_count(team["session_id"]) - int(shown)
+        # G1: people's messages are not in the prompt, so they are not counted either. A team that never had a person
+        # keeps the plain count, which an index answers alone (the filtered one reads every row).
+        people = not self.teams.ever_had_people(team["team_id"])
+        older = self.sessions.team_message_count(team["session_id"], people=people) - int(shown)
         if older <= 0:
             return []
         import team_long_memory
@@ -2344,6 +2511,9 @@ class TeamRunner:
             snippet = ("..." if start else "") + text[start:start + 200] + ("..." if start + 200 < len(text) else "")
             out.append({"id": m["id"], "ts": m["ts"], "author_kind": m["author_kind"], "author_ref": m["author_ref"],
                         "task_id": m.get("task_id"), "snippet": snippet})
+            if m["author_kind"] == "member":
+                import team_people
+                out[-1]["author_name"] = team_people.display_name(m["author_ref"])
         return out
 
     # ───────────── phản hồi (T2, spec mục 14) ─────────────
@@ -2671,13 +2841,38 @@ class TeamRunner:
         # prompt: cửa sổ tin GẦN NHẤT của chính phiên nhóm này, gồm cả tin cũ của chủ và câu trả lời trước của các
         # thành viên (kể cả của bạn), có trần số tin và số ký tự (review T1, R2). Tin sau lượt trước của bạn có nhãn "mới".
         after = self.sessions.last_message_id_by(sid, agent_key)
-        recent = self.sessions.team_messages_after(sid, 0, NEW_MSG_LIMIT)
-        # 0.436.0: a message that is also an input of this step is written once, in the Inputs part below (it used to be
-        # in the prompt twice, in full here). Only when the Inputs copy loses nothing: it fits the input cap, or the
-        # step's report stands in for it.
-        input_ids = {int(x) for x in ((step or {}).get("input_refs") or []) if str(x).isdigit()}
+        # G1: without people's messages. An agent turn runs with the owner's rights; a person's words must not steer it.
+        recent = self.sessions.team_messages_after(sid, 0, NEW_MSG_LIMIT, people=False)
+        # #2592. Give explicit inputs priority over recent history. A result without a report
+        # can borrow up to the whole history budget so the next step reads its ending too.
+        inputs, input_ids = [], set()
+        history_space = NEW_MSG_CHARS
+        for ref in ((step or {}).get("input_refs") or []):
+            if not str(ref).isdigit() or int(ref) in input_ids:
+                continue
+            m = self.sessions.team_message(sid, int(ref))
+            if not m or m["author_kind"] not in AGENT_VISIBLE_AUTHORS:
+                continue
+            input_ids.add(int(ref))
+            who = "Chủ nhóm" if m["author_kind"] == "owner" else self._name(team, m["author_ref"])
+            content = str(m["content"] or "")
+            report = (m.get("meta") or {}).get("report")
+            if report and (report.get("summary") or report.get("files")):
+                body = team_step_report.input_text(content, report, INPUT_CHARS, m["id"])
+            else:
+                cap = INPUT_CHARS + history_space
+                body = content
+                if len(content) > cap:
+                    marker = f"\n[... tin #{m['id']}, lược phần giữa ...]\n"
+                    head = cap // 2
+                    tail = cap - head - len(marker)
+                    body = content[:head] + marker + content[-tail:]
+                history_space -= max(0, len(body) - INPUT_CHARS)
+            inputs.append(f"[#{m['id']} {who}] {body}")
         rendered, size = [], 0
         for m in reversed(recent):
+            if m["author_kind"] not in AGENT_VISIBLE_AUTHORS:
+                continue
             who = ("Chủ nhóm" if m["author_kind"] == "owner" else
                    self._name(team, m["author_ref"]) if m["author_kind"] == "agent" else "Hệ thống")
             if m["author_kind"] == "agent" and m["author_ref"] == agent_key:
@@ -2685,12 +2880,12 @@ class TeamRunner:
             mark = " mới" if int(m["id"]) > int(after) else ""
             content = str(m["content"] or "")
             report = (m.get("meta") or {}).get("report")
-            if int(m["id"]) in input_ids and (len(content) <= INPUT_CHARS or report):
+            if int(m["id"]) in input_ids:
                 content = "(nội dung ở phần Đầu vào bên dưới)"
             elif report:
                 content = team_step_report.input_text(content, report, INPUT_CHARS, m["id"])
             row = f"[#{m['id']}{mark} {who}] {content}"
-            if size + len(row) > NEW_MSG_CHARS:
+            if size + len(row) > history_space:
                 break
             rendered.append(row)
             size += len(row)
@@ -2725,15 +2920,6 @@ class TeamRunner:
                 lines.append(f"Bước của bạn: {ROLE_LABEL.get(step['kind'], step['kind'])}")
                 if step.get("brief"):
                     lines.append(f"Nội dung bước: {step['brief']}")
-                inputs = []
-                for ref in step.get("input_refs") or []:
-                    m = self.sessions.team_message(sid, int(ref)) if str(ref).isdigit() else None
-                    if m:
-                        who = "Chủ nhóm" if m["author_kind"] == "owner" else self._name(team, m["author_ref"])
-                        # 0.436.0: a long result with an end-of-step report is read as its summary and files.
-                        body = team_step_report.input_text(m["content"], (m.get("meta") or {}).get("report"),
-                                                           INPUT_CHARS, m["id"])
-                        inputs.append(f"[#{m['id']} {who}] {body}")
                 if inputs:
                     lines.append("Đầu vào:")
                     lines.extend(inputs)
@@ -2952,7 +3138,7 @@ class TeamRunner:
 
     async def _turn(self, team: dict, agent_key: str, role: str, body: str, *, task: Optional[dict] = None,
                     step: Optional[dict] = None, reply_to=None, vet=None, on_engine=None, on_wait=None,
-                    judge_meta: Optional[dict] = None, on_result=None) -> dict:
+                    judge_meta: Optional[dict] = None, on_result=None, effort: str = "") -> dict:
         """Một lượt của thành viên (spec 9.1): giữ chỗ (kèm kiểm trần), khoá bận, kiểm, dựng engine, mốc gọi engine,
         gọi, kiểm kết cục, chấp nhận đầu ra (kiểm muộn + ghi bài học), đăng tin. Mọi I/O chặn chạy ở luồng phụ (R5).
 
@@ -3014,6 +3200,9 @@ class TeamRunner:
                 await self._io(self._refund_if_unmarked, turn_id)
                 return {"status": prep["pre"], "before_engine": True, "turn_id": turn_id}
             fn, req = prep["fn"], prep["req"]
+            if effort:
+                # 2026-12-21: how hard the router found the message; the host lowers the turn's thinking level by it.
+                req["effort"] = effort
 
             async def engine_started(engine: Optional[str] = None, model: Optional[str] = None) -> None:
                 nonlocal marked
@@ -3094,7 +3283,8 @@ class TeamRunner:
                 calls = getattr(ex, "team_tool_calls", None)
                 return {"status": "error", "error": msg[:500], "detail": detail[:500], "turn_id": turn_id,
                         "reason": kind, "tool_calls": calls if isinstance(calls, int) else None,
-                        "engine": prep["engine"]}
+                        "engine": getattr(ex, "team_quota", {}).get("provider") or prep["engine"],
+                        "team_quota": getattr(ex, "team_quota", {})}
             finally:
                 if ctx_tok is not None:
                     turn_context.reset(ctx_tok)

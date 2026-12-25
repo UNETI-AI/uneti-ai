@@ -17,6 +17,10 @@ Nếu máy đã dùng cổng 7777 cho chương trình khác, bộ cài sẽ dừ
 
 Trên Windows, bấm đúp `UNETI AI.bat` trong thư mục cài đặt để mở phần mềm. Muốn phần mềm tự chạy khi mở máy, chạy `uneti-autostart.bat`.
 
+## Dùng chung cho nhiều phòng ban
+
+Một bản cài có thể dùng cho cả trường: quản trị tạo phòng, trưởng phòng tự thêm người và chia quyền trong phòng mình. Xem [hướng dẫn phòng ban](uneti/PHONG-BAN.md).
+
 ## Cập nhật
 
 Bản mới được lấy từ phần mềm gốc, chạy kiểm thử rồi quản trị viên duyệt mới phát hành. Phần mềm báo có bản mới ở trang Cài đặt → Cập nhật.

@@ -163,7 +163,14 @@ def invalidate():
     _cache["hosts"] = None
 
 
-def navigation_decision(path: str, sec_fetch_site):
+def started_elsewhere(sec_fetch_site) -> bool:
+    """True when another page started this request: Sec-Fetch-Site "cross-site" or "same-site" (any other value but
+    "none" and "same-origin"). Missing is a client that is not a browser (curl, a CLI), "none" a typed address or a
+    bookmark. For a templated route with a side effect (view_as.py) that `navigation_decision` cannot list by path."""
+    return (sec_fetch_site or "").strip().lower() not in ("", "none", "same-origin")
+
+
+def navigation_decision(path: str, sec_fetch_site, sec_fetch_dest=None):
     """Chặn GET có tác dụng phụ khi bị TRANG KHÁC kích hoạt. Hàm THUẦN - dễ test.
 
     Cho qua khi Sec-Fetch-Site là:
@@ -172,13 +179,18 @@ def navigation_decision(path: str, sec_fetch_site):
       - 'same-origin' → chính dashboard gọi (studio.js dùng URL tương đối)
     Chặn 'cross-site' và 'same-site': cả hai đều nghĩa là một trang khác khởi xướng.
 
+    2026-12-22: a link or a picture INSIDE the dashboard is 'same-origin' too, and its address can come from text the
+    owner only reads (a note, a customer's message). The dashboard starts these routes from its own code (EventSource),
+    which sends Sec-Fetch-Dest 'empty'; 'same-origin' with any other destination is refused. Header missing: let through,
+    as above.
+
     Đánh đổi đã biết: trình duyệt quá cũ không gửi Sec-Fetch-Site sẽ lọt. Chấp nhận, vì siết
     hơn nữa (bắt buộc phải có header) sẽ khoá luôn curl/CLI - thứ mà cả hệ đang dựa vào.
     """
     if path not in SIDE_EFFECT_GET:
         return None
-    site = (sec_fetch_site or "").strip().lower()
-    if site in ("", "none", "same-origin"):
+    site, dest = (str(x or "").strip().lower() for x in (sec_fetch_site, sec_fetch_dest))
+    if not started_elsewhere(site) and not (site == "same-origin" and dest not in ("", "empty")):
         return None
     return 403, localefmt.chu("lệnh có tác dụng phụ chỉ chạy được từ chính dashboard",
                               "commands with side effects can only run from the dashboard itself")

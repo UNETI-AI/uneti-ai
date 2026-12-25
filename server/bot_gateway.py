@@ -197,9 +197,12 @@ def merge_meta(old, new):
     out = dict(new)
     if old.get("ad") and not out.get("ad"):
         out["ad"] = old["ad"]
-    for k in TURN_MEDIA_KEYS:
-        if old.get(k) and not out.get(k):
-            out[k] = old[k]
+    if old.get("recordings"):
+        out["recordings"] = list(old["recordings"]) + list(new.get("recordings") or [])
+    if not any(new.get(k) for k in TURN_MEDIA_KEYS):
+        for k in TURN_MEDIA_KEYS:
+            if old.get(k):
+                out[k] = old[k]
     if isinstance(old.get("conversation_metadata"), dict) and old["conversation_metadata"]:
         out["conversation_metadata"] = {**old["conversation_metadata"], **(out.get("conversation_metadata") or {})}
     times = sorted(set(received_times(old) + received_times(new)))
@@ -209,6 +212,16 @@ def merge_meta(old, new):
     return out
 
 
+def queue_sender(meta) -> str:
+    """The group member a queued message is from ("" in a private chat, or when the channel does not say). Issue #2372:
+    messages queued while a group's turn runs are merged per member, never into another member's turn."""
+    m = meta if isinstance(meta, dict) else {}
+    if str(m.get("chat_type") or "private") == "private":
+        return ""
+    return str(m.get("user_id") or m.get("username") or "")
+
+
+MAX_QUEUED_MEMBERS = 20   # group members with their own queued turn behind the first one (a stranger flood stays bounded)
 GATHER_MAX_TEXTS = 20   # messages gathered while waiting for a customer to finish (noi_tin trims by characters)
 GATHER_CAP_S = 60       # never wait longer than this in total, however often the customer keeps sending
 ARRIVING_TICK_S = 0.25  # how often a due gathering looks again while a message of its chat is still arriving
@@ -241,6 +254,28 @@ class HangLuot:
     `_cho`, `_stop`.
     """
 
+    # Who may use this bot at all: gate_fn(text, meta) -> None (allowed) or {"reply": ...} (refused, "" = stay quiet).
+    # Set by `owner_channels` on the owner's channels. It runs before commands, /stop and attachments, where
+    # `precheck_fn` runs after them (a customer bot answers /id to people it does not talk to yet).
+    gate_fn = None
+
+    async def _refused(self, client, chat, meta) -> bool:
+        """True when `gate_fn` turns this sender away; its reply, if any, is sent here. Fails CLOSED: a gate that breaks
+        lets nobody in. A channel calls it before it downloads or transcribes anything, `_dispatch` calls it again."""
+        if self.gate_fn is None:
+            return False
+        try:
+            refusal = self.gate_fn("", meta or {})
+        except Exception as e:  # noqa: BLE001
+            print(f"[bot gate] {type(e).__name__}: {e}", file=sys.stderr)
+            return True
+        if refusal is None:
+            return False
+        reply = str((refusal or {}).get("reply") or "")
+        if reply:
+            await self._send(client, chat, reply)
+        return True
+
     @property
     def _steer_meta(self):
         """chat -> meta of the latest message held for its running turn (created on first use: the channel classes
@@ -257,6 +292,14 @@ class HangLuot:
         d = self.__dict__.get("_gathering_d")
         if d is None:
             d = self.__dict__["_gathering_d"] = {}
+        return d
+
+    @property
+    def _queued_members(self):
+        """chat -> [{texts, meta}] of other group members queued behind the turn in `_cho` (issue #2372), in order."""
+        d = self.__dict__.get("_queued_members_d")
+        if d is None:
+            d = self.__dict__["_queued_members_d"] = {}
         return d
 
     @property
@@ -301,6 +344,8 @@ class HangLuot:
         return bool(t and not t.done())
 
     async def _dispatch(self, client, chat, text, meta=None):
+        if await self._refused(client, chat, meta):
+            return
         # Lệnh bắt đầu bằng /
         if text.startswith("/"):
             head = text.split(maxsplit=1)
@@ -316,6 +361,7 @@ class HangLuot:
                 # cần nuốt để khỏi gửi trùng câu báo dừng) nên task kết thúc "bình thường" và
                 # `task.cancelled()` ở `_xong_luot` không bao giờ True.
                 self._cho.pop(chat, None)
+                self._queued_members.pop(chat, None)
                 steer_inbox.INBOX.drop(self._steer_sid(chat))   # 0.213.0: and what was sent for the turn mid-way
                 res = await self.command_fn("stop", "", chat, meta) if self.command_fn else None
                 # Chế độ người thật không có câu mặc định: "⏹ Đã dừng." là tiếng của máy. Bot
@@ -382,7 +428,20 @@ class HangLuot:
         hàng chờ không được phình theo. Quá trần thì giữ mấy câu ĐẦU - câu hỏi thật gần như
         luôn nằm ở đó, phần đuôi thường là sốt ruột nhắn thêm.
         """
-        o = self._cho.setdefault(chat, {"texts": [], "meta": meta})
+        who = queue_sender(meta)
+        head = self._cho.get(chat)
+        if head is not None and who and queue_sender(head.get("meta")) not in ("", who):
+            # Issue #2372: in a group, another member's messages wait as their own turn, in the order they came; the
+            # turn runs with the meta of the member it answers (name, tag, quote), never someone else's.
+            more = self._queued_members.setdefault(chat, [])
+            o = next((b for b in more if queue_sender(b.get("meta")) == who), None)
+            if o is None:
+                if len(more) >= MAX_QUEUED_MEMBERS:
+                    return
+                o = {"texts": [], "meta": meta}
+                more.append(o)
+        else:
+            o = self._cho.setdefault(chat, {"texts": [], "meta": meta})
         o["meta"] = merge_meta(o.get("meta"), meta)
         if len(o["texts"]) >= MAX_CHO_TIN:
             return
@@ -413,9 +472,30 @@ class HangLuot:
             "📥 Đã nhận, UNETI AI làm tin này ngay sau câu đang trả lời.",
             "📥 Got it, UNETI AI handles this right after the current answer."))
 
+    def _carry_if_waiting(self, chat, meta, previous, text):
+        """Defer a private reply only if the next turn can take all of its question.
+        Keep previously filed words separate from new ones to avoid duplicate inbox rows."""
+        waiting = self._cho.get(chat)
+        if not waiting or self._stop or len(previous) >= 2:
+            return False
+        nxt = waiting.get("meta") or {}
+        if (nxt.get("chat_type") != "private" or nxt.get("comment") or
+                nxt.get("user_id") != meta.get("user_id") or nxt.get("chat_id") != meta.get("chat_id")):
+            return False
+        words = waiting.get("texts") or []
+        if not any(words) or len("\n".join([*previous, text, *words])) > MAX_CHO_KY_TU:
+            return False
+        waiting["previous"] = [*previous, text]
+        waiting["meta"] = merge_meta(meta, nxt)
+        return True
+
     async def _turn(self, client, chat, text, meta=None):
         if self.giau_trang_thai:
-            # Customer-facing bots keep their own rule: messages sent meanwhile are merged into the next turn.
+            if (meta or {}).get("chat_type") == "private" and not meta.get("comment") and meta.get("user_id"):
+                current = dict(meta)
+                previous = current.pop("_queued_questions", [])
+                meta = dict(current, _queued_questions=previous,
+                            _defer_if_waiting=lambda: self._carry_if_waiting(chat, current, previous, text))
             return await self._handle_turn(client, chat, text, meta)
         sid = self._steer_sid(chat)
         token = steer_inbox.INBOX.open(sid)
@@ -437,14 +517,16 @@ class HangLuot:
         """Issue #1873: a customer often sends a thought as several messages (an ad's prefilled question, then two
         quick-reply taps 12 seconds later). Answering the first at once sent two separate replies. Wait until the chat
         has been quiet for `wait` seconds, then answer everything in ONE turn, as personal Zalo has done since 0.128.0."""
-        task = asyncio.create_task(self._gather_then_answer(client, chat, text, meta, wait))
-        self._current[chat] = task
-        task.add_done_callback(lambda t, c=chat: self._xong_luot(client, c, t))
-
-    async def _gather_then_answer(self, client, chat, text, meta, wait):
+        # Publish the buffer before scheduling. Two lookups can finish in the same
+        # event-loop tick, before the gathering task has run its first instruction.
         now = time.monotonic()
         g = {"texts": [(arrival_key(meta), str(text or ""))], "meta": meta, "last": now, "start": now}
         self._gathering[chat] = g
+        task = asyncio.create_task(self._gather_then_answer(client, chat, g, wait))
+        self._current[chat] = task
+        task.add_done_callback(lambda t, c=chat: self._xong_luot(client, c, t))
+
+    async def _gather_then_answer(self, client, chat, g, wait):
         try:
             while True:
                 now = time.monotonic()
@@ -467,8 +549,25 @@ class HangLuot:
         """Dọn task đã xong (tránh phình theo thời gian) rồi chạy nốt phần đang xếp hàng."""
         if self._current.get(chat) is task:
             self._current.pop(chat, None)
+            self._gathering.pop(chat, None)  # also when cancelled before the coroutine started
         cho = self._cho.pop(chat, None)
         # Bị /stop cắt ngang thì bỏ luôn hàng chờ: người ta bảo dừng chứ không bảo trả lời tiếp.
-        if not cho or not cho.get("texts") or task.cancelled() or self._stop:
+        if task.cancelled() or self._stop:
+            self._queued_members.pop(chat, None)
             return
-        self._chay_luot(client, chat, "\n".join(cho["texts"]), cho.get("meta"))
+        more = self._queued_members.get(chat)
+        if more:
+            # The next group member's queued turn (issue #2372) runs after this one, or now when this one is empty.
+            nxt = more.pop(0)
+            if not more:
+                self._queued_members.pop(chat, None)
+            if cho and cho.get("texts"):
+                self._cho[chat] = nxt
+            else:
+                cho = nxt
+        if not cho or not cho.get("texts"):
+            return
+        meta = cho.get("meta")
+        if cho.get("previous"):
+            meta = dict(meta, _queued_questions=cho["previous"])
+        self._chay_luot(client, chat, "\n".join(cho["texts"]), meta)

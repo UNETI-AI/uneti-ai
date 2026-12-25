@@ -111,6 +111,7 @@ body.in-console .hud-actions { display: none; }
 }
 .rail-item .rail-ico { flex: 0 0 auto; line-height: 0; display: flex; align-items: center; justify-content: center; }
 .rail-item .rail-ico svg { width: 19px; height: 19px; }
+.rail-item .rail-ico .rail-av { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; display: block; margin: -1.5px; }
 .rail-item .rail-lbl {
   font-family: var(--font-ui); font-size: 13.5px; letter-spacing: 0.1px; opacity: 0.95;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -119,6 +120,13 @@ body.in-console .hud-actions { display: none; }
    the row, the same red as the unread dot on a chat in the history; on a folded group's header too. */
 .rail-dot { flex: none; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--red); }
 .rail-grp-lbl .rail-dot { margin-right: 4px; }
+/* 2026-12-21: a locked item for a paid feature (server/locked_slots.py): dimmer than its neighbours, a small lock at the
+   right edge. A tap opens its intro page; it is never a dead row. */
+.rail-item.locked .rail-ico, .rail-item.locked .rail-lbl { opacity: 0.7; }
+.rail-item.locked:hover .rail-ico, .rail-item.locked:hover .rail-lbl,
+.rail-item.locked.active .rail-ico, .rail-item.locked.active .rail-lbl { opacity: 1; }
+.rail-lock { flex: none; margin-left: auto; line-height: 0; color: var(--text3); opacity: 0.8; }
+.rail-lock svg { width: 15px; height: 15px; }
 .rail-item:hover { color: var(--text); background: var(--surface-2); }
 .rail-item.active { color: var(--accent); background: var(--accent-wash-2); }
 .rail-item.active::before {
@@ -645,6 +653,7 @@ button.ord-mi:hover, button.ord-mi:focus-visible { background: var(--bg3); }
   }
   .rail.collapsed .rail-item { justify-content: center; padding: 9px 0; gap: 0; }
   .rail.collapsed .rail-item .rail-lbl { display: none; }       /* giấu chữ, chỉ còn icon */
+  .rail.collapsed .rail-item .rail-lock { display: none; }
   .rail.collapsed .rail-item .rail-dot { position: absolute; top: 6px; right: 12px; margin: 0; } /* chấm nằm ở góc icon */
   .rail.collapsed .rail-brand-text { display: none; }           /* thu gọn: chỉ còn dấu ấn, chữ không vừa */
   .rail.collapsed .rf-meta { display: none; }                   /* giấu version/tác giả cho vừa bề ngang hẹp, chỉ còn nút */
@@ -785,6 +794,12 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .fm-search-snip { margin-top: 3px; color: var(--text3); font-size: 12px; }
 .fm-search-kind { flex: none; color: var(--text3); font-size: 11px; border: 1px solid var(--hairline); border-radius: 99px; padding: 2px 7px; }
 .fm-search-row .fm-row-act { opacity: 1; }
+.fm-list.fm-window { --fm-slot: 52px; overflow-anchor: none; }
+.fm-window > * { flex: none; }
+.fm-window > .fm-row { box-sizing: border-box; height: var(--fm-slot); }
+@media (max-width: 700px) {
+  .fm-list.fm-window { --fm-slot: 76px; }
+}
 .fm-row-act { display: flex; gap: 5px; opacity: .6; transition: .15s; }
 .fm-row:hover .fm-row-act, .fm-row:focus-within .fm-row-act { opacity: 1; }
 @media (hover: none) { .fm-row-act { opacity: 1; } }
@@ -897,6 +912,23 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
   width: min(100%, 620px); }
 .settings-card { min-width: 0; padding: 14px; border: 1px solid var(--glass-brd); border-radius: 12px; background: var(--surface-1); }
 .settings-card.compact { max-width: 520px; margin-top: 16px; }
+/* Bottom of the Settings page (2026-12-14): the daily install count switch next to the version. Body 17px, nothing under
+   16px, the switch is a 48px target; the explanation is behind the closed (i). */
+.settings-foot { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding: 4px 15px 8px; }
+.settings-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.settings-foot-lbl { min-width: 0; font-size: 17px; line-height: 1.45; color: var(--text); }
+.settings-foot-lbl .info-i { vertical-align: middle; margin-left: 6px; }
+.settings-foot-ver { font-size: 16px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.ic-sw { flex: none; display: grid; place-items: center; width: 60px; height: 48px; padding: 0; border: 0;
+  background: none; cursor: pointer; }
+.ic-sw .ic-tr { position: relative; display: block; width: 52px; height: 30px; border-radius: 999px;
+  background: var(--surface-3, var(--bg3)); border: 1px solid var(--glass-brd); transition: background .15s; }
+.ic-sw .ic-kn { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: #fff; box-shadow: var(--shadow-1); transition: left .15s; }
+.ic-sw[aria-checked="true"] .ic-tr { background: var(--accent-solid, var(--accent)); border-color: var(--accent-solid, var(--accent)); }
+.ic-sw[aria-checked="true"] .ic-kn { left: 25px; }
+.ic-sw:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 12px; }
+.ic-sw:disabled { opacity: .6; cursor: default; }
 
 /* Share links page (rebuilt 2026-11-06). Every row is a link LIVE on the Internet, so its actions are always visible
    icons, never hidden behind a menu; on a narrow screen they drop under the text block instead of being pushed out.
@@ -928,6 +960,10 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .share-info { min-width: 0; flex: 1 1 260px; }
 .share-name { font-weight: 600; color: var(--text-hi); overflow-wrap: anywhere; }
 .share-path { font-size: 12px; color: var(--text2); margin-top: 2px; overflow-wrap: anywhere; }
+.share-warn { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; color: var(--warn-ink, var(--text2)); }
+.share-warn .ic { width: 16px; height: 16px; flex: none; }
+.share-to { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; color: var(--text2); overflow-wrap: anywhere; }
+.share-to .ic { width: 15px; height: 15px; flex: none; color: var(--text3); }
 .share-url { display: inline-block; margin-top: 6px; font-size: 12px; color: var(--accent);
   overflow-wrap: anywhere; }
 .share-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 12px; color: var(--text2); }
@@ -1024,6 +1060,26 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 /* Trang duy nhất chiếm TRỌN khung: terminal đo chiều cao thật để tính ra số dòng, nên khung
    phải cao cố định và tự cuộn bên trong chứ không để cả trang trôi. console.js gắn/gỡ lớp này. */
 .cview-body.cview-flush { padding: 0; overflow: hidden; }
+/* E2 (2026-12-17): a plugin's page, opened from its menu item, fills the page area; the plugin draws the rest. */
+.plugin-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }
+.plugin-gone { padding: 24px 16px; font-size: 16px; color: var(--text2); }
+/* Member dashboard (2026-12-17): an account that is not the owner (html.is-member, account-mode.js) does not get the
+   widgets that read owner routes: engine banner, status line, cockpit buttons, model bar and model, effort and limit
+   chips (the member's brain is set by the owner), voice call and dictation (the member chat takes typed messages only,
+   so no + menu either), mascot and star. The history column, its drawer button, New chat and the bell stay: they read
+   the member's own routes (/me/sessions, /me/inbox); the bell's filter menu and push row are the owner's. */
+.is-member #engineBanner, .is-member #statusLine, .is-member #studioOpenBtn, .is-member #settingsBtn,
+.is-member #modelBar, .is-member #voiceBtn, .is-member #dictBtn, .is-member #unetiPet, .is-member .rf-star,
+.is-member .sn-wrap, .is-member .mb-chip, .is-member #effBtn, .is-member #limitBtn, .is-member #plusBtn,
+.is-member #plusMenu, .is-member #notiFilterBtn, .is-member #notiFilterMenu, .is-member #notificationPush { display: none !important; }
+/* A member's history column is the compact one (no tab row): New chat leaves room for the corner fold button. */
+.chatpage-side.cside-gon .cside-new { margin-right: 42px; }
+/* The line shown in place of a page only the owner can use (console.js renderOwnerOnly). */
+.owner-only { max-width: 520px; margin: 0 auto; padding: 40px 20px; text-align: center; font-size: 17px; color: var(--text2); }
+.owner-only p { margin: 0 0 18px; }
+.owner-only-back { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px;
+  padding: 0 20px; border-radius: 14px; border: 0; background: var(--accent-solid); color: var(--on-accent); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+.owner-only-back svg { width: 20px; height: 20px; flex: none; }
 .code-page { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .code-panel { flex: 1; min-height: 0; display: flex; }
 .code-empty {
@@ -1973,6 +2029,67 @@ label.acc-ck { cursor: pointer; }
 .kho-btn-go { background: transparent; color: var(--danger-ink, #b3261e);
   border-color: var(--border); }
 .kho-btn-go:hover { border-color: var(--danger-ink, #b3261e); }
+/* "Back to the previous version" (E3a): its own row under the main buttons, full width, 48px. Two classes so the
+   phone rule `.kho-btn { min-height: 44px }` further down does not shrink it. */
+.kho-nut .kho-btn-lui { flex: 1; min-height: 48px; display: inline-flex; align-items: center;
+  justify-content: center; gap: 8px; }
+.kho-nut .kho-btn-lui svg { width: 17px; height: 17px; }
+/* Paid packs (2026-12-22): Buy, Enter code, Change code and Remove code. Each 48px, 16px words, on one line. Two
+   classes so the phone rule `.kho-btn { min-height: 44px }` further down does not shrink them. */
+.kho-nut .kho-btn-ma { flex: 1; min-width: 0; min-height: 48px; font-size: 16px; display: inline-flex;
+  align-items: center; justify-content: center; gap: 8px; white-space: nowrap; text-decoration: none; }
+.kho-nut .kho-btn-ma svg { width: 18px; height: 18px; flex: none; }
+.kho-nut a.kho-btn-ma.kho-btn-chinh { color: #fff; }
+.kho-nut .kho-btn-ma-xoa { color: var(--danger-ink, #b3261e); }
+.kho-ma-dong { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600;
+  color: var(--ok-ink, #2f855a); }
+.kho-ma-dong svg { width: 18px; height: 18px; flex: none; }
+.kho-ma-form { gap: 10px; }
+.kho-ma-nhan { font-size: 16px; font-weight: 600; }
+.kho-ma-o { width: 100%; min-height: 48px; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; }
+.kho-ma-loi { font-size: 16px; color: var(--danger-ink, #b3261e); }
+.pkm-canh.kho-ma-canh { font-size: 17px; }
+.kho-ma-canh-chu { display: flex; align-items: flex-start; gap: 10px; }
+.kho-ma-canh-chu svg { width: 18px; height: 18px; flex: none; margin-top: 3px; color: var(--danger-ink, #b3261e); }
+#pkMaHuy, #pkMaLuu, #pkNhapLai, #pkGiaHan { min-height: 48px; padding: 0 20px; }
+.pkm-chan a.mp-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+/* Paid packs, purchase email sign-in (2026-12-22): Buy and "I have bought it" one under the other on the card; the
+   dialog is one column, body 17px, nothing under 16px, every button 48px with its words on one line. */
+.kho-nut.kho-nut-paid { flex-direction: column; }
+.kho-nut.kho-nut-paid .kho-btn-ma { flex: none; width: 100%; }
+.kho-nut .kho-btn-ma span { overflow: hidden; text-overflow: ellipsis; }
+.pkm-than.sgn { font-size: 17px; line-height: 1.5; gap: 12px; padding-bottom: 16px; }
+.sgn-label { font-size: 16px; font-weight: 600; }
+.sgn-input { width: 100%; min-height: 48px; font-size: 17px; box-sizing: border-box; }
+.sgn-error { font-size: 16px; color: var(--danger-ink, #b3261e); }
+.sgn-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0;
+  border: 0; background: none; color: var(--accent-ink, var(--accent)); font: inherit; font-size: 16px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; }
+.sgn-link svg { width: 18px; height: 18px; flex: none; }
+.sgn-sent { font-size: 17px; color: var(--text2); overflow-wrap: anywhere; }
+.sgn-boxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; max-width: 360px; }
+.sgn-digit { width: 100%; min-width: 0; height: 56px; box-sizing: border-box; padding: 0; text-align: center; font: inherit;
+  font-size: 24px; font-weight: 700; border: 1px solid var(--border); border-radius: 12px; background: var(--sunken, var(--bg2));
+  color: var(--text); }
+.sgn-digit:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.sgn-digit:disabled { opacity: .6; }
+.sgn-text { margin: 0; font-size: 17px; }
+.sgn-muted { color: var(--text2); }
+.sgn-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sgn-row { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 17px; }
+.sgn-row + .sgn-row { border-top: 1px solid var(--border); }
+.sgn-mark { flex: none; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; }
+.sgn-mark svg { width: 22px; height: 22px; }
+.sgn-mark .pkm-quay { width: 20px; height: 20px; }
+.sgn-row.done .sgn-mark { color: var(--green, #2f855a); }
+.sgn-row.todo { color: var(--text2); }
+.sgn-row.fail .sgn-mark { color: var(--danger-ink, #b3261e); }
+.pkm-canh.sgn-ask { font-size: 17px; }
+.sgn-ask-text { display: flex; align-items: flex-start; gap: 10px; }
+.sgn-ask-text svg { width: 18px; height: 18px; flex: none; margin-top: 4px; color: var(--danger-ink, #b3261e); }
+.sgn-done-line { display: flex; align-items: center; gap: 12px; font-size: 17px; }
+.sgn-done-line svg { width: 26px; height: 26px; flex: none; color: var(--green, #2f855a); }
+.pkm-chan .mp-btn.sgn-btn { min-height: 48px; padding: 0 20px; font-size: 16px; white-space: nowrap; }
 /* An empty search in one tab: the offer to run it on the All tab sits under the message, on the same left edge. */
 .kho-search-all { display: flex; margin-top: 12px; }
 
@@ -2433,15 +2550,6 @@ label.acc-ck { cursor: pointer; }
   text-overflow: ellipsis; white-space: nowrap; }
 .ws-item-text small { font-size: 11.5px; color: var(--text3); overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
-/* Tag của agent (0.100.0): chip xuống dòng trong cột, mỗi chip tự cắt chữ, không đẩy cột ra ngang. */
-.ws-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; min-width: 0; }
-/* Khối chữ mặc định chỉ rộng bằng dòng dài nhất, nên hai chip ngắn cũng bị đẩy xuống hai dòng: hàng
-   có chip thì khối chữ giãn hết phần còn lại của hàng. */
-.ws-item-text:has(> .ws-tags) { flex: 1 1 auto; }
-.ws-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px;
-  background: var(--surface-2); color: var(--text2); border: 1px solid var(--line, transparent); }
-.ws-tag-more { color: var(--text3); }
 .ws-tag-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; padding: 6px 8px;
   border-radius: 8px; font-size: 12px; line-height: 1.4; background: var(--info-wash); color: var(--info-ink);
   overflow-wrap: anywhere; flex-basis: 100%; }
@@ -3638,6 +3746,8 @@ body.aa-crop-open { overflow:hidden; }
 .tm-ava-c0 { background: #5b7bd5; } .tm-ava-c1 { background: #2f8f80; } .tm-ava-c2 { background: #c0703b; }
 .tm-ava-c3 { background: #8c62c4; } .tm-ava-c4 { background: #c4566e; } .tm-ava-c5 { background: #4f8f3f; }
 .tm-ava-c6 { background: #a8822a; } .tm-ava-c7 { background: #3f86b3; }
+.tm-ava-img { overflow: hidden; background: var(--surface-3); }
+.tm-ava-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 /* Ảnh trợ lý thật (bộ UnetiAvatar) trong khung tròn; ảnh nhóm ghép từ ảnh thành viên (1, 2 chéo, 3 tam giác, lưới 2x2,
    ô đếm "+N"). Viền màu nền tách các ảnh chồng nhau. */
@@ -3809,6 +3919,9 @@ body.aa-crop-open { overflow:hidden; }
 .tm-head[hidden] { display: none; }
 .tm-who { font-weight: 600; color: var(--text); }
 .tm-role, .tm-result, .tm-star { border-radius: 6px; padding: 0 6px; background: var(--surface-2); }
+/* G1: a signed-in person's message: name and person mark at full size, so it never reads like a system line. */
+.tm-msg-person .tm-head, .tm-msg-person .tm-who { font-size: 16px; }
+.tm-person { display: inline-flex; align-items: center; gap: 3px; font-size: 16px; }
 .tm-result { background: var(--green); color: var(--on-accent, #fff); }
 .tm-star .ic, .tm-tag .ic, .tm-decision .ic, .tm-late .ic, .tm-pin .ic { margin-right: 3px; }
 .tm-tag { display: inline-flex; align-items: center; border: 1px solid var(--border); background: none; color: var(--accent);
@@ -4515,21 +4628,17 @@ span.tmp-lead { cursor: default; }
 .ws-sys { flex: 0 0 auto; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.5;
   color: var(--accent); background: var(--accent-wash); border: 1px solid var(--accent); }
 .ws-item-wrap.he > .ws-item { border-left: 3px solid var(--accent); border-radius: 9px; }
-/* 2026-11-08 (owner): the card's second line, under the name and beside the avatar: System badge, then tag chips. One
-   line, never wrapping, level with the time and Auto corner on the right. workspace.js fitCardTags sizes it up to that
-   corner and folds the chips that would be cut into "+n"; only the first chip may shrink, and only when it is alone.
-   Before that runs (hidden page) the last line of the text keeps 104px clear for the corner (rule above). */
+/* 2026-11-08: the card's second line, under the name and beside the avatar, holds the System badge (UNETI AI Core). Tag
+   chips left the card on 2026-12-21. One line, never wrapping, level with the time and Auto corner on the right.
+   workspace.js fitCardSub caps it at that corner. Before that runs (hidden page) the last line of the text keeps 104px
+   clear for the corner (rule above). */
 .ws-item-sub { display: flex; align-items: center; gap: 4px; min-width: 0; margin-top: 4px; overflow: hidden; }
-/* The System badge shrinks like the first chip when the corner needs the room (narrow column): its own ellipsis, never
+/* The System badge shrinks when the corner needs the room (narrow column): its own ellipsis, never
    under the time. */
 .ws-item-sub .ws-sys { flex: 0 1 auto; min-width: 2.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 12px; padding: 0 7px; line-height: 16px; }
-.ws-item-sub .ws-tags { flex: 0 1 auto; flex-wrap: nowrap; margin-top: 0; overflow: hidden; }
-.ws-item-sub .ws-tag { flex: none; font-size: 12px; line-height: 16px; }
-.ws-item-sub .ws-tag:first-child { flex: 0 1 auto; min-width: 2.6em; }
-.ws-item-sub.measure .ws-tag:first-child { flex: none; }
 @media (max-width: 900px) {
-  .ws-item-sub .ws-sys, .ws-item-sub .ws-tag { font-size: 14px; line-height: 20px; }
+  .ws-item-sub .ws-sys { font-size: 14px; line-height: 20px; }
 }
 .ws-item-time { flex: none; font-size: 12px; color: var(--text3); font-variant-numeric: tabular-nums; }
 
@@ -5523,6 +5632,44 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
 .ro-ic svg { width: 16px; height: 16px; }
 .ro-err { padding: 6px 16px 0; font-size: 16px; color: var(--red, #d64545); }
 .ro-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px 16px; }
+/* D7 (2026-12-17): the grouped box (an account's menu order): rows of 58px with a 48px handle and 48px arrows, group
+   headers, Chat locked on top, one big Save and the default-order link. A sheet from the bottom on a phone. */
+.ro-grouped { font-size: 17px; }
+.ro-grouped .mp-head { align-items: center; gap: 10px; }
+.ro-grouped .mp-title { flex: 1; font-size: 19px; letter-spacing: 0; }
+.ro-grouped .mp-x { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
+.ro-grouped .mp-x svg { width: 20px; height: 20px; }
+.ro-grouped .ro-list { padding: 0 12px; }
+.ro-g { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; margin: 14px 0 2px; border-radius: 12px;
+  background: var(--surface-2); font-weight: 700; font-size: 17px; }
+.ro-g:first-child { margin-top: 4px; }
+.ro-g svg { width: 20px; height: 20px; color: var(--text2); flex: none; }
+.ro-g-n { margin-left: auto; font-weight: 500; color: var(--text2); font-size: 16px; }
+.ro-box.ro-grouped .bp-row { min-height: 58px; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--hairline); border-radius: 0; }
+.ro-box.ro-grouped .ro-sub .bp-row:last-child { border-bottom: 0; }
+.ro-box.ro-grouped .bp-grip { width: 48px; height: 48px; touch-action: none; }
+.ro-box.ro-grouped .bp-grip svg { width: 22px; height: 22px; }
+.ro-box.ro-grouped .bp-arrow { width: 48px; height: 48px; border-radius: 12px; }
+.ro-box.ro-grouped .bp-arrow svg { width: 20px; height: 20px; }
+.ro-grouped .ro-ic { width: 24px; justify-content: center; }
+.ro-grouped .ro-ic svg { width: 21px; height: 21px; }
+.ro-box.ro-grouped .bp-label { font-size: 17px; font-weight: 400; }
+.ro-fixed .bp-label { font-weight: 600; }
+.ro-pad { width: 48px; flex: none; }
+.ro-lock { color: var(--text2); padding-right: 6px; display: inline-flex; flex: none; }
+.ro-lock svg { width: 18px; height: 18px; }
+.ro-foot-g { flex-direction: column; align-items: stretch; }
+.ro-save { min-height: 48px; border: 0; border-radius: 14px; background: var(--accent-solid); color: var(--on-accent); font: inherit;
+  font-size: 17px; font-weight: 600; cursor: pointer; }
+.ro-save:disabled { opacity: .5; }
+.ro-reset { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; background: none; border: 0;
+  color: var(--text2); font: inherit; font-size: 16px; text-decoration: underline; cursor: pointer; }
+.ro-reset svg { width: 18px; height: 18px; }
+@media (max-width: 860px) {
+  .mp-overlay.ro-sheet { align-items: flex-end; }
+  .ro-sheet .ro-box { width: 100%; max-width: none; max-height: 92dvh; border-radius: 24px 24px 0 0;
+    padding-bottom: env(safe-area-inset-bottom); }
+}
 .cside-group { display: flex; align-items: center; }
 .cside-reorder { margin-left: auto; border: 0; background: none; color: var(--text3); width: 26px; height: 22px; border-radius: 6px;
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
@@ -5629,6 +5776,47 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   body:not(.kb-open) .chat-hello::before, body:not(.kb-open) .chat-hello::after, body:not(.kb-open) .chat-hello img { display: none; }
 }
 
+/* What accounts made (workspace.js, 2026-12-22): drafts the owner approves and items to restore. docs/dev/design-style.md:
+   body 17px, nothing under 16px, buttons 48px on one line, a popup centered on a wide screen and a sheet on a phone. */
+.ws-acc { margin: 6px 0 10px; padding: 12px; border: 1px solid var(--accent-line); background: var(--accent-wash);
+  border-radius: 16px; display: flex; flex-direction: column; gap: 8px; font-size: 17px; }
+.ws-acc[hidden] { display: none; }
+.ws-acc-h { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; }
+.ws-acc-h span { flex: 1; min-width: 0; }
+.ws-acc-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ws-acc-ic { flex: none; display: inline-flex; color: var(--accent-ink); }
+.ws-acc-ic svg { width: 20px; height: 20px; }
+.ws-acc-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ws-acc-tx b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-acc-tx small, .ws-acc-who { font-size: 16px; color: var(--text2); overflow-wrap: anywhere; }
+.ws-acc-btn { flex: none; min-height: 48px; padding: 0 16px; border-radius: 14px; font: inherit; font-size: 17px;
+  font-weight: 600; white-space: nowrap; cursor: pointer; background: var(--btn-fill); color: var(--text);
+  border: 1px solid var(--btn-line); }
+.ws-acc-btn.pri { background: var(--accent-solid); color: var(--on-accent); border-color: transparent; }
+.ws-acc-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ws-acc-btn:focus-visible, .ws-acc-x:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.ws-acc-bg { position: fixed; inset: 0; z-index: 1200; background: rgba(0, 0, 0, .4); display: flex;
+  align-items: center; justify-content: center; padding: 16px; }
+.ws-acc-pop { width: min(560px, 100%); max-height: min(80vh, 720px); display: flex; flex-direction: column; gap: 10px;
+  background: var(--bg2); color: var(--text); border-radius: 20px; padding: 16px; font-size: 17px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
+.ws-acc-pop-h { display: flex; align-items: center; gap: 10px; }
+.ws-acc-pop-h b { flex: 1; min-width: 0; font-size: 18px; overflow-wrap: anywhere; }
+.ws-acc-x { flex: none; width: 48px; height: 48px; border-radius: 14px; border: 0; background: transparent;
+  color: var(--text2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.ws-acc-text { flex: 1; min-height: 120px; overflow: auto; margin: 0; padding: 12px; border-radius: 12px;
+  background: var(--bg); border: 1px solid var(--border); font: inherit; font-size: 16px; white-space: pre-wrap;
+  overflow-wrap: anywhere; }
+.ws-acc-err { color: var(--danger-ink); font-size: 16px; }
+.ws-acc-err:empty { display: none; }
+.ws-acc-pair { display: flex; gap: 10px; }
+.ws-acc-pair .ws-acc-btn { flex: 1; }
+@media (max-width: 600px) {
+  .ws-acc-bg { align-items: flex-end; padding: 0; }
+  .ws-acc-pop { width: 100%; max-height: 88vh; border-radius: 20px 20px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+}
+.wspage.ws-mini .ws-acc { display: none; }
+
 /* ===== The same scene behind the other empty starting screens (2026-12-13) =====
    Owner: every empty starting screen gets the backdrop, not only a new chat. Where:
    - Partners: the chat with a partner or a workflow before its first message;
@@ -5670,3 +5858,4 @@ button.tm-quote-src:hover, button.tm-quote-src:focus-visible { border-color: var
   .tm-page:has(> .tm-list .tm-guide) > .tm-chat:not(.edit-on),
   .ht-wrap .ht-thread:has(> .ht-thread-empty) { background: none; }
 }
+

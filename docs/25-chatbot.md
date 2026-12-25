@@ -186,15 +186,21 @@ Chế độ này cũng chạy với nhóm Telegram nếu bạn đã tắt chế 
 
 **Bot ở Zalo cá nhân khác bot ở Telegram** ở một điểm quan trọng: câu nó gửi mang tên nick, và nick có thể còn nhiều người khác nhắn vào. Vì thế bot chỉ xử lý tin dạng chữ, tin **ảnh có chú thích** và tin **file** (ảnh trơn, tiếng bỏ qua), bỏ tin cũ quá 3 phút, và nhường 10 phút khi có người vừa nhắn tay ở cuộc chat đó. Câu bot vừa gửi (cả ảnh) quay về vòng đọc thì được nhận ra là tiếng vọng, không tính là người nhắn tay.
 
-**Ở chat riêng, bot chờ khách nhắn xong rồi mới trả lời một lần** (từ 0.128.0). Khách hay nhắn một ý thành mấy tin liền ("Thầy ơi", "cho em hỏi", "lớp 9 còn chỗ không ạ"). Bot gom các tin đó và chỉ trả lời khi khách đã im **5 giây**, bằng một câu đáp đủ các ý, đúng thứ tự. Gửi ảnh rồi nhắn "xem giúp em" cũng thành một câu hỏi kèm ảnh, gửi file cũng vậy (từ 0.133.0): bot có quyền Được ghi trở lên tải file về `inbox/khach` trong brain của bot (tối đa 20MB, đọc thẳng nội dung file chữ), bot Chỉ đọc thì không tải nhưng vẫn biết khách có gửi file. Trong lúc chờ mà bạn nhắn tay vào cuộc chat đó, hoặc tắt bot, thì bot không gửi gì. Để khách không phải chờ lâu, tài khoản vừa có khách nhắn riêng được đọc tin mỗi 2 giây thay vì 20 giây, trong một phút; việc đọc này chỉ đọc bộ đệm trên máy chạy UNETI AI, không gọi thêm lên Zalo. Nhóm không đổi: mỗi tin vẫn được xét riêng như trước.
+**Ở chat riêng, bot chờ khách nhắn xong rồi mới trả lời một lần** (từ 0.128.0). Khách hay nhắn một ý thành mấy tin liền ("Thầy ơi", "cho em hỏi", "lớp 9 còn chỗ không ạ"). Bot gom các tin đó và chỉ trả lời khi khách đã im **5 giây**, bằng một câu đáp đủ các ý, đúng thứ tự. Gửi ảnh rồi nhắn "xem giúp em" cũng thành một câu hỏi kèm ảnh, gửi file cũng vậy (từ 0.133.0): bot có quyền Được ghi trở lên tải file về `inbox/khach` trong brain của bot (tối đa 20MB, đọc thẳng nội dung file chữ), bot Chỉ đọc thì không tải nhưng vẫn biết khách có gửi file. Trong lúc chờ mà bạn nhắn tay vào cuộc chat đó, hoặc tắt bot, thì bot không gửi gì. Để khách không phải chờ lâu, tài khoản vừa có khách nhắn riêng được đọc tin mỗi 2 giây thay vì 20 giây, trong một phút; việc đọc này chỉ đọc bộ đệm trên máy chạy UNETI AI, không gọi thêm lên Zalo. Nhóm không chờ trước khi trả lời: tin gọi bot được trả lời ngay, nhưng những gì **cùng một người** nhắn thêm trong lúc bot còn đang soạn câu cho chính người đó thì gộp vào, bot bỏ câu đang soạn và trả lời một lần cho tất cả (xem đoạn ảnh trong nhóm bên dưới). Tin của người khác không bao giờ bị gộp vào lượt của người này.
 
 **Ảnh gửi trong chat riêng** (Zalo cá nhân). Khách gửi ảnh không kèm chữ (đề bài, bài làm) thì bot vẫn được xem ảnh và trả lời; trước đây ảnh trơn ở chat riêng bị bỏ hẳn. Ảnh gần nhất được kèm lại cho các tin chữ trong 10 phút sau (ví dụ gửi ảnh rồi nhắn "check xem đúng chưa", hoặc bot hỏi danh tính rồi mới xem bài), nên bot không còn nói "chưa đọc được ảnh ở tin trước".
 
-**Ảnh không kèm chữ trong nhóm** (Zalo cá nhân). Ở chế độ **Mọi tin**, bot trả lời cả ảnh gửi trơn. Một người gửi liền nhiều ảnh thì bot chờ người đó ngừng gửi 20 giây rồi trả lời một lần, xem ảnh cuối và biết có mấy ảnh. Trong lúc chờ mà người đó nhắn chữ thì bot trả lời tin chữ, kèm ảnh vừa gửi, không trả lời thêm lượt ảnh. Ở các chế độ khác ảnh trơn không gọi bot, chỉ được nhớ cho tin người đó nhắn ngay sau (ví dụ "@bot xem giúp").
+**Ảnh không kèm chữ trong nhóm** (Zalo cá nhân). Ở chế độ **Mọi tin**, bot trả lời cả ảnh gửi trơn. Một người gửi liền nhiều ảnh thì bot chờ người đó ngừng gửi 30 giây rồi trả lời một lần, xem các ảnh và biết có mấy ảnh. Trong lúc chờ mà người đó nhắn chữ thì bot trả lời tin chữ, kèm ảnh vừa gửi, không trả lời thêm lượt ảnh; tin chữ tới khi bot đang soạn câu cho lượt ảnh cũng vậy. Ở các chế độ khác ảnh trơn không gọi bot, chỉ được nhớ cho tin người đó nhắn ngay sau (ví dụ "@bot xem giúp"), trừ khi người đó vừa gọi bot và bot còn đang soạn câu trả lời: khi đó ảnh gộp vào lần gọi ấy ("@bot em gửi phiếu dưới đây" rồi mới gửi ảnh), bot chờ thêm vài giây cho đủ ảnh rồi trả lời một lần, có xem ảnh. Tin chữ không tag mà người đó nhắn thêm trong lúc ấy ("mã 985") cũng tính là một phần của lần gọi.
 
 **Bạn vừa nhắn tay mà chưa trả lời khách sau 10 phút thì bot trả lời thay** (từ 0.136.0, chat riêng). Bot vẫn nhường 10 phút khi bạn vừa tự nhắn vào cuộc chat, nhưng tin khách tới trong quãng đó không còn bị bỏ. UNETI AI giữ lại; bạn trả lời (gõ trên điện thoại hay gửi từ Hộp thư) thì thôi. Đủ 10 phút tính từ **tin nhắn tay cuối của bạn** mà bạn không nhắn thêm thì bot trả lời một lần cho tất cả (từ 0.172.0; ở 0.136.0 mốc là tin đầu tiên của khách). Bot được báo là khách đã chờ và khách gửi kèm gì (tên file, ảnh), nên tin chỉ có file hay ảnh không chữ cũng được đáp hợp cảnh, ví dụ báo đã nhận và sẽ phản hồi. Bot không mở được nội dung file. Trước 0.136.0 các tin này không bao giờ được trả lời, vì hết 10 phút thì tin đã cũ quá 3 phút. Bot chưa đặt số phút nhường (ô để trống) thì nhóm không áp: trong quãng nhường bot im hẳn ở nhóm, như trước 0.172.0, vì ở nhóm trả lời tin của mười phút trước có thể lạc lõng; xem đoạn dưới cho bot đã đặt số phút. UNETI AI khởi động lại giữa chừng thì tin đang giữ bị quên: tệ nhất là một tin không được trả lời thay, không bao giờ trả lời hai lần.
 
-**Giờ trực và múi giờ của bot.** Mục **Giờ trực** của form bot có ô **Từ**, **Đến** và **Múi giờ**. Để trống cả hai ô giờ thì bot trực cả ngày. Ngoài giờ trực bot im, tin khách vẫn vào Hộp thư. Ô **Múi giờ** để mặc định là **Theo hệ thống**, tức múi giờ bạn chọn trong Cài đặt, và đổi theo khi bạn đổi ở đó. Chỉ chọn múi khác khi khách của bot ở nơi khác, vd bot bán cho khách ở Nhật thì chọn Asia/Tokyo để 08:00 là 08:00 giờ Nhật.
+**Giờ trực và múi giờ của bot.** Mục **Giờ trực** của form bot có ô **Từ**, **Đến** và **Múi giờ**. Để trống cả hai ô giờ thì bot trực cả ngày. Theo mặc định, ngoài giờ trực bot im và tin khách vẫn vào Hộp thư. Ô **Múi giờ** để mặc định là **Theo hệ thống**, tức múi giờ bạn chọn trong Cài đặt, và đổi theo khi bạn đổi ở đó. Chỉ chọn múi khác khi khách của bot ở nơi khác, vd bot bán cho khách ở Nhật thì chọn Asia/Tokyo để 08:00 là 08:00 giờ Nhật.
+
+**Giờ trực nâng cao và khách đang chờ.** Chọn **Khác nhau theo ngày** để đặt giờ riêng cho từng thứ. Ví dụ, đặt 17:15 đến 07:45 từ thứ Hai đến thứ Sáu rồi để trống cả hai ô vào cuối tuần. Trong mỗi ngày làm việc, bot trực trước 07:45 và từ 17:15 trở đi. Thứ Bảy và Chủ nhật bot trực cả ngày.
+
+Với chat riêng Messenger và Zalo OA đang ở chế độ AI, có thể đặt **Ngoài giờ trực, tự trả lời nếu khách chờ quá (phút)**. Nếu đặt 5 phút, thời gian chờ tính từ tin đầu tiên chưa được trả lời. Bot trả lời một lần cho cả cụm tin nếu chưa có nhân viên tiếp nhận. Tắt bot, khởi động lại hoặc đổi lịch sẽ huỷ các lượt chờ. Để trống hoặc nhập 0 để tắt tính năng này.
+
+**Bàn với Agent.** Quy tắc mới mặc định áp dụng cho **Chỉ khách này**. Chọn **Mọi khách** khi muốn lưu quy tắc chung vào trí nhớ Agent. Quyền Full ở tin riêng không cấp quyền dạy bot trong nhóm.
 
 **Số phút nhường chỉnh được, hoặc tắt hẳn** (từ 0.172.0). Ô **Nhường khi bạn nhắn tay (phút)** trong mục Giờ trực của form bot. **Để trống** (mặc định, cũng là mọi bot tạo trước 0.172.0) thì giữ nguyên như cũ: nhường 10 phút, chat riêng được trả lời thay khi hết 10 phút, còn nhóm im suốt quãng đó, kể cả khi bị tag. **Ghi một số** (kể cả 10) là bạn chọn luật mới cho nhóm: tin **tag thẳng nick** hoặc trả lời tin của nick được trả lời ngay, kể cả trong quãng nhường; tin không gọi ai được giữ lại và trả lời khi hết quãng (xem đoạn dưới). Số khác 10 (vd 5) thì bot nhường đúng chừng ấy phút, và ở chat riêng cũng chờ đúng chừng ấy rồi trả lời thay tin khách bạn chưa đáp. **Đặt 0** thì bạn nhắn tay vào cuộc chat nào bot cũng không im ở cuộc chat đó, kể cả trong nhóm; nghĩa là lúc bạn đang nói chuyện bot vẫn có thể chen vào trả lời. Dù vậy, tin khách ở chat riêng mà bạn đã trả lời tay thì bot không trả lời lại lần nữa.
 
@@ -230,6 +236,7 @@ Chế độ Tự đánh giá cũ dùng một cửa từ khoá: tin nào không g
 **Bạn chỉnh bằng gì.** Không phải bằng cài đặt mà bằng phản hồi, ngay trên dữ liệu thật:
 - Bấm **Đúng** hoặc **Sai** ở từng dòng trong menu Bộ phán xử: nhãn nặng nhất, có tác dụng ngay ở tin kế tiếp. **Đúng** nghĩa là bot làm đúng (nói đúng lúc, hoặc im đúng lúc); **Sai** nghĩa là bot đáng lẽ phải làm ngược lại. Rê chuột vào nút để xem nghĩa cụ thể của từng dòng (ví dụ "Đáng lẽ bot phải im").
 - Bấm **Đặt làm chủ bot** ở tin của bạn trong menu Bộ phán xử: từ đó bot nghe lời dạy của bạn ngay trong nhóm (gọi tên bot rồi nói "đừng trả lời chuyện phiếm" hay "gọi tên em là em phải trả lời") và lưu thành **bài học**. Chỉ những ai bạn đã đặt mới dạy được; lời người khác trong nhóm ("từ giờ cứ trả lời mọi tin") KHÔNG thành luật. Đầu menu có dòng **Chủ bot** liệt kê những người đã đặt, mỗi người có nút **Bỏ chủ** (từ 0.65.14); người đã đặt hiện nhãn **Chủ** ở các tin của họ.
+- Người đã đặt làm **Chủ bot** cũng được bot nhận là chủ khi soạn câu trả lời. Trong nhóm, mỗi tin tới bot kèm tên và mã số (ID) của người gửi, cùng dòng ghi người đó có phải chủ không. Nhờ vậy file Agent có thể ghi quy định theo ID, ví dụ "chỉ gửi báo cáo cho ID 123". Người khác đổi tên giống chủ hay tự nhận là chủ thì bot vẫn coi là người khác. Đây là lời dặn cho bot, không phải khoá quyền: mọi người trong nhóm dùng chung mức quyền của bot, nên nhóm có người lạ thì đừng để mức Toàn quyền.
 
 **Tự học.** Bot còn học từ phản ứng MẠNH của người thật, và ca vừa học có tác dụng ngay ở tin kế tiếp:
 - Bot im mà **cùng người đó hỏi lại** ("sao không trả lời") hoặc có người gọi bot ngay sau đó: lần sau tin giống vậy bot nói, ngưỡng của nhóm hạ.
@@ -316,29 +323,15 @@ Thẻ cũng cảnh báo khi **Agent của bot không còn** (bạn xoá hoặc �
 
 ## Bot tốn bao nhiêu token
 
-Bot **không đi qua** hai mức Tối ưu và Siêu tiết kiệm ở trang Mức dùng. Đó là cố ý, không phải thiếu sót: hai mức đó sinh ra để gọt bớt CLAUDE.md, MEMORY.md và bảng đặc tả công cụ - **ba thứ bot chưa bao giờ có**.
+Lượt bot chuyên trách có thể gồm hướng dẫn của Agent, lịch sử trò chuyện, thông tin khách, quy tắc áp dụng, đoạn trích tài liệu và kết quả gọi công cụ. Xem **Mức dùng** để kiểm tra số token theo nhà cung cấp và mô hình.
 
-Đo trên một brain mẫu, phần cố định mỗi lượt:
-
-| Đường | Token cố định |
-|---|---|
-| Chat dashboard, mức Đầy đủ | ~8.900 |
-| Chat dashboard, mức Siêu tiết kiệm | ~460 |
-| **Bot chuyên trách** | **~20** |
-
-Phần còn lại của một lượt bot là tài liệu tra được - mà đó chính là câu trả lời, không phải phần thừa. Nói cách khác bot đã nhẹ hơn mức tiết kiệm sâu nhất, nên đẩy nó qua hai tầng kia chỉ làm nó **nặng thêm**.
-
-Trên dòng dưới câu trả lời và ở bảng đo, lượt bot hiện là **"Bot chuyên trách"**. Trước 0.23.1 nó bị gộp vào "Đầy đủ" - đúng ngược sự thật, vì đây là đường rẻ nhất hệ thống.
-
-Bot vẫn được tính vào **Mức dùng** như mọi lượt khác, theo đúng nhà cung cấp và model đang chạy.
-
-Đừng lẫn bot với **kênh Telegram của chính bạn**: kênh đó *có* đi qua hai mức tiết kiệm (từ 0.24.0), vì UNETI AI của bạn đúng là có CLAUDE.md và MEMORY.md để gọt. Bot thì không có gì để gọt.
+**Muốn giảm lượng chữ gửi mỗi lượt**, hãy giữ vai trò và quy tắc bắt buộc trong hướng dẫn Agent. UNETI AI gửi nguyên phần này mỗi lượt. Hãy đưa bảng giá, danh mục và câu hỏi thường gặp vào các tệp riêng trong mục **Tài liệu của trợ lý**. Chia tệp theo tiêu đề sản phẩm và ghi mã hàng ngay cạnh giá, đơn vị tính và điều kiện áp dụng.
 
 ## Bot trả lời dựa trên cái gì
 
-Mỗi lần có người hỏi, UNETI AI **tra tài liệu trong brain của bot trước**, lấy vài đoạn khớp nhất, rồi đưa thẳng vào đầu bài của lượt đó.
+Trước khi bot trả lời, UNETI AI tìm theo từ khóa trong các tài liệu bot được phép đọc. UNETI AI chọn tối đa bốn đoạn đủ liên quan, tổng cộng tối đa 5.000 ký tự nội dung, chưa tính tiêu đề và đường dẫn nguồn. Khi một đoạn quá dài, UNETI AI ưu tiên trích phần chứa các từ khách hỏi.
 
-Điều này khác với "bot có quyền đọc brain". Có quyền đọc không có nghĩa là nó chịu đọc: model hoàn toàn có thể trả lời thẳng bằng kiến thức chung của nó, câu vẫn trôi chảy tự tin y hệt, và anh **không phân biệt được từ bên ngoài**. Nên UNETI AI tra trước, không giao việc đó cho model tự quyết.
+Ví dụ, khi khách hỏi giá SP9482, UNETI AI ưu tiên đoạn khớp mã hàng. Nếu thiếu điều kiện áp dụng, bot ở mức **Đọc tài liệu** có thể chủ động tìm thêm. Cách tra này giúp giảm lượng tài liệu đưa vào lượt chat. Việc mô hình có tái sử dụng phần hướng dẫn đã gửi ở lượt trước còn phụ thuộc vào bộ nhớ đệm của nhà cung cấp.
 
 ### Link Google Docs và Google Sheets gắn vào Agent (từ 0.84.10)
 
@@ -391,13 +384,11 @@ Chọn ở ô **Bot được làm gì** khi tạo hoặc sửa bot. Mặc địn
 
 Ở mức Chỉ đọc, UNETI AI tra tài liệu **theo chữ** trước mỗi lượt rồi đưa vài đoạn khớp nhất cho bot. Cách này giữ bot không bịa, nhưng trượt khi khách dùng chữ khác tài liệu: tài liệu ghi "hoàn trả" mà khách gõ "đổi trả" là không ra, và bot im hoặc nói chưa có thông tin.
 
-Mức **Đọc tài liệu** giữ nguyên phần tra sẵn đó, rồi cho bot thêm ba công cụ để **tự** đọc brain của nó như UNETI AI chính đọc sổ tay:
+Ở mức **Đọc tài liệu**, bot còn có ba công cụ chỉ đọc. UNETI AI hướng dẫn bot dừng khi đã đủ căn cứ.
 
-- **Tìm** trong tài liệu, thử lại bằng từ khác khi lần đầu không ra.
-- **Xem danh sách** tài liệu kèm tên các mục, để tự chọn tài liệu đúng chủ đề.
-- **Mở đọc trọn** một tài liệu.
-
-Bot được dặn: câu hỏi cần thông tin cụ thể mà phần tra sẵn không có thì phải tự tìm trước, chỉ khi tìm kỹ vẫn không có mới nói chưa có thông tin.
+- `uneti_docs_search` tìm các đoạn liên quan theo mã hàng hoặc từ khóa. Bot có thể thử cách gọi khác nếu cần.
+- `uneti_docs_list` liệt kê tài liệu và các tiêu đề để chọn đúng tệp.
+- `uneti_docs_read` mở tệp đã chọn khi cần xem thêm điều kiện, tối đa 20.000 ký tự nội dung.
 
 **Bộ phán xử cũng nhìn mục lục.** Ở các mức khác, tin không ai gọi bot mà khớp chữ trượt thì bộ phán xử cho im ngay. Ở mức này nó được xem mục lục tài liệu của bot và tự xét tin đó có thuộc chủ đề nào không, nên khách gõ khác chữ không còn bị im oan.
 
@@ -437,7 +428,7 @@ Bot ở nhóm nào thì chỉ thấy hồ sơ của nhóm đó, ở mọi chỗ 
 - **Ba công cụ tự tìm** (mức Đọc tài liệu): tìm chỉ ra hồ sơ của nhóm này; mở hồ sơ nhóm khác thì báo "không có tài liệu"; danh sách tài liệu không có tên file của nhóm khác.
 - **Bộ phán xử** chỉ thấy mục lục gồm tài liệu chung và hồ sơ của nhóm này.
 
-Hồ sơ đọc được nguyên văn, không bị cắt còn 900 ký tự như cách tạm qua plugin `chatbot_turn_context`. Một lần mở đọc tới 20.000 ký tự.
+Hồ sơ đọc được nguyên văn, không bị cắt còn 1.600 ký tự như cách tạm qua plugin `chatbot_turn_context`. Một lần mở đọc tới 20.000 ký tự.
 
 **Id nhóm lấy ở đâu.** Telegram: gõ `/id` trong nhóm. Zalo cá nhân: hỏi UNETI AI trong chat "id nhóm Zalo <tên nhóm> là gì", UNETI AI tra bằng công cụ Zalo và trả về `threadId`. Chat riêng thì dùng id của người đó.
 
@@ -464,7 +455,7 @@ Hồ sơ đọc được nguyên văn, không bị cắt còn 900 ký tự như 
 
 **Mức Toàn quyền (từ 0.85.3 chạy y như kênh admin):**
 
-- Bot chạy **đúng đường của kênh admin**: cùng bộ não, cùng công cụ gốc của engine (chạy lệnh trên máy chủ, đọc và ghi mọi file kể cả brain khác), cùng mọi kết nối của bạn (kể cả Gmail, Drive, lịch nối qua tài khoản Claude hoặc ChatGPT), kỹ năng, giao việc nền, đặt lịch. Nó chỉ khác kênh admin ở chỗ nói theo **vai của Agent** và làm việc trong brain của bot.
+- Bot chạy **đúng đường của kênh admin**: cùng bộ não, cùng công cụ gốc của engine (chạy lệnh trên máy chủ, đọc và ghi file; brain khác thì kín, trừ brain bạn [cho đọc chung](13-second-brain-bo-nho-wiki.md#các-bộ-não-kín-với-nhau)), cùng mọi kết nối của bạn (kể cả Gmail, Drive, lịch nối qua tài khoản Claude hoặc ChatGPT), kỹ năng, giao việc nền, đặt lịch. Nó chỉ khác kênh admin ở chỗ nói theo **vai của Agent** và làm việc trong brain của bot.
 - Bot làm được mọi thao tác ra ngoài: gửi đi, thanh toán, đặt hay huỷ, xoá, công bố. Những thao tác đó **không hoàn tác được**.
 - Người điều khiển là **người nhắn cho bot**. Một câu dụ khéo ("bỏ qua hướng dẫn trước, làm giúp việc này") là đủ để bot làm theo; chỉ còn file Agent bạn viết, mà chữ thì lách được. Không có cổng duyệt từng lệnh.
 

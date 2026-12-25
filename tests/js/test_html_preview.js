@@ -35,6 +35,11 @@ check("the preview never shares UNETI AI's origin", () => {
   assert.ok(!/allow-same-origin/.test(HP.SANDBOX));
   assert.ok(/allow-scripts/.test(HP.SANDBOX));
 });
+check("every asset is asked for in the page's name, so the server can refuse it", () => {
+  const src = read("html-preview.js").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.equal((src.match(/fetch\(/g) || []).length, 1, "one fetch in the file");
+  assert.ok(src.includes('fetch(rawUrl(path) + "&page=" + encodeURIComponent(filePath), {'));
+});
 check("both file viewers open .html on the preview", () => {
   const fe = read("file-editor.js");
   assert.ok(fe.includes("UnetiHtmlPreview.isHtmlPath(ceil)) renderHtmlEditor(b, ceil, d)"));

@@ -60,7 +60,10 @@ import cron_util
 import channel_context   # bóc khối UNETI_* trước khi gửi Telegram - kênh chữ, không phải web
 import once_ledger       # outside actions of one firing run once, across retries (0.238.0)
 import work_log          # one line per finished run, for the Tasks page stats (0.428.0)
+import install_ping   # daily install count (on activity)
 import turn_context
+import identity
+import account_background   # C7: an account's reminders run in its own confined lane
 import memory_control   # #1165: background writers are not stamped with a chat source
 
 
@@ -557,7 +560,8 @@ class RemindersFeature:
     def _create(self, brain: str, text: str, *, delay_min=None, at=None, due_at=None,
                 chat_id="", mode="notify", repeat_min=0, label="", cron=None, script="",
                 created_by="user", allow_no_channel=False, muc_quyen=None,
-                remember_last=False, speak=False, call=False, bot_id="", agent="") -> dict:
+                remember_last=False, speak=False, call=False, bot_id="", agent="", origin_chat="",
+                user_id="", user_since=0.0, bot_chat="") -> dict:
         mode = mode if mode in VALID_MODE else "notify"
         mq = str(muc_quyen or "").strip().lower()
         mq = mq if mq in VALID_MUC_QUYEN else MUC_QUYEN_MAC_DINH
@@ -610,10 +614,26 @@ class RemindersFeature:
         bid = str(bot_id or "").strip()
         if re.fullmatch(r"bot_[A-Za-z0-9_-]{1,64}", bid):
             rem["bot_id"] = bid
+            # The chat that bot was answering: only there may the bot name this reminder again (uneti-schedule op=list).
+            if str(bot_chat or "").strip():
+                rem["bot_chat"] = str(bot_chat).strip()[:200]
         # made in a partner chat -> it runs as that assistant and the Tasks page files it under it.
+        if origin_chat:
+            rem["origin_chat"] = str(origin_chat).strip()
         ag = agent_slug(agent)
         if ag:
             rem["agent"] = ag
+        # C7 (2026-12-20): made by an account that is not the owner (account_background.py). Every firing checks the
+        # account again and runs stamped with it; `user_since` ties it to that account record.
+        uid = identity.creator(user_id) if user_id else ""
+        if uid:
+            if mode == "script":
+                raise ValueError(localefmt.chu("Tài khoản không đặt được việc chạy script.",
+                                               "An account cannot schedule a script job."))
+            rem.update(user_id=uid, user_since=float(user_since or 0), speak=False, call=False)
+            rem.pop("agent", None)
+            rem.pop("bot_id", None)
+            rem.pop("bot_chat", None)
         data = self._load(brain)
         data.setdefault("reminders", []).append(rem)
         # Giữ gọn: quá trần thì bỏ bớt bản ghi đã đóng (pending luôn được giữ)
@@ -646,8 +666,11 @@ class RemindersFeature:
                 "call": bool(r.get("call")),
                 # 0.429.0: who made it. bot_id names the chatbot whose turn created it ("" = the owner or UNETI AI Core).
                 "created_by": r.get("created_by", ""), "bot_id": r.get("bot_id", ""),
+                "bot_chat": r.get("bot_chat", ""),
                 # the Partners-page assistant it runs as ("" = UNETI AI).
                 "agent": r.get("agent", ""),
+                # C7: the account that made it ("" = the owner), and why it is paused when its account was held.
+                "user_id": r.get("user_id", ""), "paused_reason": r.get("paused_reason", ""),
                 "next_runs": next_runs(cron, tz=tz) if cron and r.get("status") == "pending" else [],
                 "result": (r.get("result") or "")[:500], "error": r.get("error", ""),
                 # issue 1480: slots skipped because an earlier run was late or long (0 = none so far).
@@ -786,6 +809,7 @@ class RemindersFeature:
             cur["status"] = "paused"
         else:
             cur["status"] = "pending"
+            cur.pop("paused_reason", None)
             now = _now()
             if float(cur.get("due_at") or 0) <= now:
                 nxt = self._next_regular(cur, now)
@@ -951,7 +975,32 @@ class RemindersFeature:
         while self._viec_nen:
             await asyncio.gather(*list(self._viec_nen), return_exceptions=True)
 
+    async def _hold_account(self, brain: str, rem: dict) -> str:
+        """C7: why an account's reminder may not fire now ("" when it may, and always for the owner's). A held
+        reminder is paused with the reason, never run for the owner and never moved to them."""
+        uid = str(rem.get("user_id") or "")
+        if not uid:
+            return ""
+        if rem.get("mode") == "script":
+            why = localefmt.chu("Tạm dừng: tài khoản không chạy được việc script.", "Paused: an account cannot run a script job.")
+        else:
+            why = await asyncio.to_thread(account_background.hold_reason, uid, "reminder",
+                                          self.deps.brain_root(brain), rem.get("user_since") or 0)
+        if why:
+            async with self._io:
+                data = self._load(brain)
+                cur = self._find(data, rem.get("id"))
+                if cur is not None and cur.get("status") == "pending":
+                    cur["status"] = "paused"
+                    cur["paused_reason"] = why[:300]
+                    self._save(brain, data)
+            print(f"[reminders] {rem.get('id')} of {uid} paused: {why}", file=sys.stderr)
+        return why
+
     async def _fire(self, brain: str, rem: dict) -> None:
+        account = str(rem.get("user_id") or "")
+        if account and await self._hold_account(brain, rem):
+            return
         mode = rem.get("mode", "notify")
         text = rem.get("text", "")
         head = rem.get("label") or text
@@ -979,7 +1028,7 @@ class RemindersFeature:
                 extra["previous"] = previous
             if late_s >= LATE_NOTE_AFTER_S:
                 extra["late_s"] = late_s
-            if agent_slug(rem.get("agent")):
+            if agent_slug(rem.get("agent")) and not account:
                 extra["agent"] = agent_slug(rem.get("agent"))   # runs as the partner it was made with
             job = ledger_job(str(rem.get("id") or ""), slot)
             async with self.lock:
@@ -988,6 +1037,12 @@ class RemindersFeature:
                 # not repeated by a retry, and one whose outcome is unknown is not repeated either.
                 _turn = turn_context.make("reminder", chat_id=str(rem.get("chat_id") or ""), job=job)
                 _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+                _turn.update(assistant=extra.get("agent", ""), job_chat=_turn["chat_id"],
+                             origin_chat=rem.get("origin_chat", ""))
+                if account:
+                    # C7: runs as the account that made it, in its confined lane (`_run_task`).
+                    identity.stamp_turn(_turn, identity.user(account, "system"), self.deps.brain_root(brain))
+                install_ping.poke("activity")   # a turn begins: real activity for the daily install count
                 tok = turn_context.bind(_turn)
                 try:
                     rid_tok = _RUN_RID.set(str(rem.get("id") or ""))
@@ -1074,7 +1129,7 @@ class RemindersFeature:
                 if 0 < attempt <= len(RETRY_DELAYS_S):
                     msg += "\n\n" + localefmt.chu(f"Đã thử lại {attempt} lần vẫn lỗi.",
                                                   f"Still failing after {attempt} retries.")
-                if self.deps.incident_hook:
+                if self.deps.incident_hook and not account:   # C7: an account's failure is reported to it alone
                     try:
                         self.deps.incident_hook("reminder", str(rem.get("id") or ""), brain=brain,
                                                 title=str(head or "")[:160], error=err, request=text[:1500],
@@ -1111,7 +1166,7 @@ class RemindersFeature:
         voice_rel = ""
         if stopped:
             deliver = False
-        if deliver and rem.get("speak") and msg and not msg.startswith("⚠") and self.deps.make_voice:
+        if deliver and rem.get("speak") and msg and not msg.startswith("⚠") and self.deps.make_voice and not account:
             # 0.202.0: "read it to me": the same text as a voice note, linked under the message (a player on the web)
             # and sent as an audio file where the channel needs the file itself (Telegram).
             try:
@@ -1150,6 +1205,9 @@ class RemindersFeature:
                     kw["dedup"] = f"rem:{rem.get('id', '')}:{slot}" + (f":r{attempt}" if attempt else "")
                 if notice and _nhan_kw(self.deps.send_telegram, "notice"):
                     kw["notice"] = notice
+                if account and _nhan_kw(self.deps.send_telegram, "user_id"):
+                    # C7: the account's own chat and bell only; an empty chat never lands in the owner's UNETI AI Core.
+                    kw["user_id"] = account
                 # #2184: a UNETI_ASK / UNETI_CARD buttons block becomes tap buttons on the owner's Telegram.
                 btns = channel_context.reply_buttons(msg)
                 if btns and _nhan_kw(self.deps.send_telegram, "buttons"):
@@ -1170,7 +1228,7 @@ class RemindersFeature:
                                               str(Path(self.deps.brain_root(brain)) / voice_rel), brain)
                 except Exception as e:
                     print(f"[reminders] voice note not sent: {type(e).__name__}: {e}", file=sys.stderr)
-            if mode == "task" and ok and not loi and self.deps.send_file:
+            if mode == "task" and ok and not loi and self.deps.send_file and not account:
                 await self._send_run_images(brain, rem, body, t0)
 
         work_log.append(str(self.deps.brain_root(brain)), "reminder", str(rem.get("id") or ""), head,
@@ -1302,6 +1360,10 @@ class RemindersFeature:
             argv = [str(rp)]   # file thực thi có shebang (đã kiểm tra os.X_OK lúc tạo)
         env = dict(os.environ)
         env["UNETI_BRAIN_ROOT"] = str(self.deps.brain_root(brain))
+        import brain_wall                # a script of one brain is that brain's work, whoever scheduled it
+        root = str(self.deps.brain_root(brain))
+        with brain_wall.coworker(root):
+            argv = await asyncio.to_thread(brain_wall.command, argv, root, root)
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv, cwd=self.deps.brain_root(brain), env=env,
@@ -1310,6 +1372,11 @@ class RemindersFeature:
         except Exception as e:
             return "", localefmt.chu(f"không chạy được script: {type(e).__name__}: {e}",
                                      f"could not run the script: {type(e).__name__}: {e}"), -1
+        try:   # a scheduled script is background work: below the web server's CPU priority (cpu_yield.py)
+            import cpu_yield
+            cpu_yield.lower(proc.pid)
+        except Exception:  # noqa: BLE001
+            pass
         try:
             out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=SCRIPT_TIMEOUT_S)
         except asyncio.TimeoutError:
@@ -1406,6 +1473,7 @@ class RemindersFeature:
             # owner's chat: owner-only tools such as the Mine tab tell the two apart by the turn (29/11/2026).
             _turn = turn_context.make("background")
             _turn["brain"] = str(brain or "")   # E4a: usage lines name the brain the work ran in
+            install_ping.poke("activity")   # a turn begins: real activity for the daily install count
             tok = turn_context.bind(_turn)
             try:
                 return await self._run_task(brain, text, muc_quyen, previous, late_s, intro, agent)
@@ -1414,6 +1482,10 @@ class RemindersFeature:
         mq = str(muc_quyen or "").strip().lower()
         if mq not in VALID_MUC_QUYEN:
             mq = MUC_QUYEN_MAC_DINH
+        account_cli = (account_background.engine_for_turn(self.deps.brain_root(brain), mq, "reminder")
+                       if account_background.turn_account() else None)
+        if account_cli is not None:
+            agent = ""     # C7: an account's reminder runs as the account, never as one of the owner's assistants
         sysprompt = None
         as_agent = False
         if agent and self.deps.build_agent_prompt:
@@ -1427,14 +1499,17 @@ class RemindersFeature:
                 print(f"[reminders] assistant '{agent}' unavailable, running as UNETI AI: {type(e).__name__}: {e}",
                       file=sys.stderr)
                 sysprompt = None
-        if sysprompt is None:
+        if sysprompt is None and account_cli is None:
             try:
                 # 2026-11-09: built on a worker thread. It reads every skill, agent and plugin of the brain; on the event loop it
                 # froze the whole server for 2 to 5 s on the owner's VPS (GET /health/loop).
                 sysprompt = await asyncio.to_thread(self.deps.build_system_prompt, brain)
             except Exception:
                 sysprompt = ""
-        if mq == "full":
+        if account_cli is not None:
+            # C7: the account's confined lane (hub tools only, its model, its connection levels), at this level.
+            cli = account_cli
+        elif mq == "full":
             # TOÀN QUYỀN: không allowlist → mọi tool + mọi MCP đã đấu (mirror nhánh full của
             # loop). Đây là mức DUY NHẤT làm được việc user hẹn kiểu "tới giờ thì gửi/đăng/đặt":
             # nhóm tool hành động ra ngoài bị hub xếp loại nguy hiểm nên hai mức dưới không
@@ -1471,7 +1546,9 @@ class RemindersFeature:
                     cli.mcp_config = mcpf
                     cli.mcp_strict = True
         spec = await self._agent_model(brain, agent) if as_agent else None
-        if spec:
+        if account_cli is not None:
+            pass
+        elif spec:
             # The assistant's own model at its own effort first, then the usage order's fallbacks at their own settings.
             cli = self.deps.aux_swap_spec(cli, mq, "reminder", spec)
         else:
@@ -1512,7 +1589,7 @@ class RemindersFeature:
             + task_context_note(previous, late_s)
         )
         recipe_job = _RECIPE_JOB.get()
-        if recipe_job:
+        if recipe_job and account_cli is None:
             prompt += await self._prefetch(brain, text, mq, recipe_job)
         out, err = "", ""
         try:
@@ -1577,7 +1654,9 @@ class RemindersFeature:
                         speak=_truthy(p.get("speak")),
                         call=_truthy(p.get("call")),
                         bot_id=str(p.get("bot_id") or ""),
+                        bot_chat=str(p.get("bot_chat") or ""),
                         agent=str(p.get("agent") or ""),
+                        origin_chat=p.get("origin_chat") or "",
                     )
             except NotifyNotReady as e:
                 # can_force: chỗ gọi (dashboard/chat) hỏi lại người dùng rồi tạo tiếp với

@@ -57,7 +57,7 @@ The safety principle is fail-closed: if the server listens on an address that is
 
 ### A. Creating the first admin account on a VPS or public server
 
-From this version a first install needs no activation code: whoever opens the UNETI AI link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `UNETI_ADMIN_PASSWORD`). If a stranger got there first, set `UNETI_ADMIN_PASSWORD` and `UNETI_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; UNETI AI resets the account to your password and signs every session out. A plain restart is not enough.
+From this version a first install needs no activation code: whoever opens the UNETI AI link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `UNETI_ADMIN_PASSWORD`). If a stranger got there first, set `UNETI_ADMIN_PASSWORD` and `UNETI_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; UNETI AI resets the account to your password and signs every session out. A plain restart is not enough. That person had full control of UNETI AI, so on a fresh machine with no data yet the safest way is to delete its data (the volumes) and install again; on a machine that already holds data, go through the accounts, connections, plugins and scheduled work.
 
 **Way 1 - Set the admin through environment variables (recommended):**
 
@@ -170,7 +170,7 @@ It stops the plain request, it is not a wall: code running as the same OS user c
 Signs: an unknown username, the right password reported wrong, your 2FA codes no longer accepted, a "settings file changed outside UNETI AI" alert, or an unknown device in the Security tab. In this order:
 
 1. **Take the account back.** On Hostinger: add `UNETI_ADMIN_USER` and `UNETI_ADMIN_PASSWORD` (a NEW password) in the Environment box and redeploy. UNETI AI resets the account, keeps 2FA and signs out every old session.
-2. **2FA is not yours?** Add `UNETI_RESET_2FA=1` in the same step. UNETI AI removes 2FA once at startup. It applies once per value; to use it again later, set another value, such as the date (`UNETI_RESET_2FA=2026-11-09`).
+2. **2FA is not yours?** Add `UNETI_RESET_2FA=1` in the same step. UNETI AI removes 2FA once at startup. It applies once per value; to use it again later, set another value, such as the date (`UNETI_RESET_2FA=2026-11-09`). An older compose file has no such field: add the line `UNETI_RESET_2FA: "1"` right under `UNETI_ADMIN_PASSWORD` in the `environment` block and redeploy.
 3. **Sign in, open Account > Security.** Read the sign-in history (IP, device, time) and press **Sign out all other devices**.
 4. **Turn 2FA on again** with your phone and keep the 8 recovery codes somewhere safe.
 5. **Remove `UNETI_ADMIN_PASSWORD` and `UNETI_RESET_2FA` from the Environment box** and redeploy. The account is not affected. The password sits there in plain text, so do not leave it.
@@ -278,7 +278,7 @@ Operational consequences worth remembering:
 | Login session | Granted through the `uneti_session` cookie, marked `httponly` (JavaScript cannot read it) and `samesite=lax`. |
 | Session expiry | Each session lives at most **30 days** then expires and requires signing in again. |
 | Sessions across restarts | Sessions are written to a file, so **restarting the server does not sign you out**. |
-| Brute-force protection | Failure counts are kept per IP. Enough consecutive failures (8) locks that IP for about 5 minutes; every failure is slowed by half a second. When locked, UNETI AI reports too many failed attempts and asks you to retry in a few minutes. |
+| Brute-force protection | Failure counts are kept per IP. Enough consecutive failures (8) locks that IP for about 5 minutes; every failure is slowed by half a second. When locked, UNETI AI reports too many failed attempts and asks you to retry in a few minutes. If many places guess at the same time, UNETI AI tells you and only takes sign-ins from a network you have used before, until about 15 minutes after the guessing stops; devices already signed in are not affected. |
 | Secure cookie on HTTPS | When you use a **custom domain** with HTTPS on (Caddy On-Demand TLS), the cookie is marked `secure` (only sent over HTTPS). |
 | CORS | Only open to `localhost` / `127.0.0.1` / `::1` (convenient during development). Other web pages cannot read the API from a browser. |
 | The CSRF gate | Blocks cross-origin write requests, and blocks unknown Hosts while login is off (see the dedicated section above). |

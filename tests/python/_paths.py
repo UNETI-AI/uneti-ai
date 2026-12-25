@@ -50,6 +50,15 @@ _os.environ["UNETI_NO_STT_MODEL_DISCOVERY"] = "1"
 # A live bot waits a random few seconds before it sends (chatbot_runtime._reply_sleep, 2026-12-04). Tests drive the live
 # transports and look for the reply a moment later, so they skip that wait; test_bot_reply_delay checks the wait itself.
 _os.environ["UNETI_NO_REPLY_DELAY"] = "1"
+_os.environ["UNETI_DEPARTMENTS"] = "off"
+_os.environ["UNETI_FRESH"] = "0"
+# No test sends the daily install count to the real counting server (install_ping.py, 2026-12-18): set to "", the
+# override means "no address", so a turn or a server start in a test sends nothing. test_install_ping points it at a
+# local stand-in.
+_os.environ["UNETI_INSTALL_PING_URL"] = ""
+# No test asks GitHub for VERSION or the release files (release_feed.py, 2026-12-21): set to "", the override
+# means "never ask". test_release_feed points it at a local stand-in.
+_os.environ["UNETI_RELEASE_FEED_URL"] = ""
 
 # A test started inside a live UNETI AI container must not see its state folder, brains or admin password (owner incident
 # 2026-11-22, see _live_env.py). Before the temp folder below moves, so a folder a test made earlier in the system temp

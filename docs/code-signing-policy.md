@@ -40,9 +40,9 @@ UNETI AI is maintained by one person, who holds every role. Multi-factor authent
 
 ## Privacy policy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, with one exception: a daily install count (a random ID, the version number and whether a paid add-on is active), on by default and turned off with one switch at the bottom of the Settings page.
 
-The details, including the public files UNETI AI downloads on its own to check for updates, are in [PRIVACY.md](../PRIVACY.md).
+The details, including the install count and the public files UNETI AI downloads on its own to check for updates, are in [PRIVACY.md](../PRIVACY.md).
 
 ## Checking a download
 

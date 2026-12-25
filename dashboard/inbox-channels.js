@@ -38,8 +38,21 @@
     body.addEventListener("change", onChange);
     body.addEventListener("input", onInput);
     paint();
+    if (_det) pushDetailStep();          // back on this tab with the right side still open
     loadBots();
     C.reloadAccounts().then(paint, paint);
+  }
+
+  // Phones (issue 2445): the right side replaces the list, so it gets a history entry. The system Back gesture closes
+  // it like the arrow does, instead of leaving the app. conversations.js keeps the entries (`C.backStep`).
+  function detailShown() { return !!(_body && document.body.contains(_body) && _body.querySelector(".kn-grid.det")); }
+  function pushDetailStep() {
+    if (C && C.backStep) C.backStep.mo("kn", function () { if (!detailShown()) return false; _det = false; paint(); return true; });
+  }
+  function closeDetail() {
+    _det = false;
+    paint();
+    if (C && C.backStep) C.backStep.dong("kn");
   }
 
   async function loadBots() {
@@ -153,9 +166,15 @@
           '<button type="button" class="s-btn-ghost kn-info" aria-haspopup="dialog"' + (a.loi ? ' title="' + esc(a.loi) + '"' : "") + '>' +
             ic("info") + ' ' + esc(t("ib.kn_info")) + (a.loi ? '<span class="kn-info-bad" aria-hidden="true"></span>' : "") + '</button>' +
         '</div></div>' +
+      // 2026-12-22: a pack's part for this nick or Page (page-slots.js), empty with no pack.
+      '<div class="kn-slot"></div>' +
       '<div class="kn-ch"><div class="kn-chh"><b>' + esc(t("ib.kn_chats")) + '</b>' +
         '<input type="search" class="kn-q" placeholder="' + esc(t("ib.kn_q")) + '" aria-label="' + esc(t("ib.kn_q")) + '"></div>' +
         '<div class="kn-list">' + chatRows(a) + '</div></div>';
+    var slot = box.querySelector(".kn-slot");
+    if (slot && window.UnetiPageSlots) {
+      window.UnetiPageSlots.fill("chatbot.channel_account", slot, { channel_account: a.account_key, name: a.label || "", channel: a.channel || "" });
+    }
     var q = box.querySelector(".kn-q");
     q.value = _chatQ;
     if (_chatsFor !== a.account_key && _loading !== a.account_key) loadChats(a.account_key, _page);
@@ -228,14 +247,14 @@
   function onClick(e) {
     var b = e.target.closest && e.target.closest("button");
     if (!b || !_body.contains(b)) return;
-    if (b.classList.contains("kn-row")) { _sel = b.dataset.k; _pend = null; _chatQ = ""; _page = 0; _chatsFor = ""; _loading = ""; _det = true; paint(); return; }
+    if (b.classList.contains("kn-row")) { _sel = b.dataset.k; _pend = null; _chatQ = ""; _page = 0; _chatsFor = ""; _loading = ""; _det = true; paint(); pushDetailStep(); return; }
     if (b.classList.contains("kn-pg")) {
       loadChats(_sel, parseInt(b.dataset.pg, 10)).then(function () {
         var top = _body.querySelector(".kn-ch"); if (top && top.scrollIntoView) top.scrollIntoView({ block: "start" });
       });
       return;
     }
-    if (b.classList.contains("kn-back")) { _det = false; paint(); return; }
+    if (b.classList.contains("kn-back")) { closeDetail(); return; }
     if (b.classList.contains("kn-add")) return C.addAccount();
     if (b.classList.contains("kn-bulk")) return openBulk(b.dataset.ch);
     if (b.classList.contains("kn-cancel")) { _pend = null; paintPane(); return; }

@@ -53,6 +53,11 @@ _all: "weakref.WeakSet[Value]" = weakref.WeakSet()    # every live Value, for `r
 _all_lock = threading.Lock()
 
 
+def shared_fresh_s() -> float:
+    """How old an answer many people ask for may be. The tests edit files behind the app's back and set 0."""
+    return 0.0 if os.environ.get("UNETI_FRESH") == "0" else 1.0
+
+
 def _work() -> None:
     while True:
         job = _jobs.get()

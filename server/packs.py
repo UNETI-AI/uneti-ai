@@ -52,6 +52,7 @@ import json
 import kept
 import os
 import re
+import shutil
 import sys
 import time
 import threading
@@ -400,6 +401,7 @@ def _nap_mot(thu_muc, id_da_co, vao_loi=None) -> dict:
             continue
         con = dict(con)
         con["_pack"] = pid
+        con["_pack_names"] = ban["name"]
         con["_pack_name"] = _chon(ban["name"], "vi") or pid
         # Connector từ gói LUÔN bắt đầu ở mức chỉ đọc, bất kể manifest khai gì. Người dùng tự
         # nâng từng kết nối qua trang Ứng dụng, nơi cảnh báo rủi ro đã có sẵn - đó là chỗ đúng
@@ -455,6 +457,17 @@ def channel_files() -> list:
     return ra
 
 
+def drop_bytecode(pid: str) -> None:
+    """Remove the `__pycache__` folders of pack `pid` before its code loads. The digest the owner agreed to covers the
+    `.py` sources, and Python would run a cached file in place of the source next to it. They are caches: Python writes
+    them again. Never raises."""
+    try:
+        for d in [x for x in (PACKS_DIR / pid).rglob("__pycache__") if x.is_dir() and not x.is_symlink()]:
+            shutil.rmtree(d, ignore_errors=True)
+    except OSError:
+        pass
+
+
 def code_allowed(pid: str) -> tuple:
     """May the code of pack `pid` run? (ok, reason). Same rule as pack plugins (`plugins_host._pack_duoc_nap`):
     the pack went through the installer, and the code on disk still matches the digest the owner agreed to."""
@@ -470,6 +483,7 @@ def code_allowed(pid: str) -> tuple:
     recorded = digest_ma(pid)
     if recorded and recorded != actual:
         return False, "the pack's code changed since the owner agreed to install it"
+    drop_bytecode(pid)
     return True, ""
 
 

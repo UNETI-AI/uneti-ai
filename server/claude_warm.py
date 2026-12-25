@@ -240,7 +240,9 @@ def _warm_options(cli, opts, handle: ClaudeHandle):
             opts.mcp_servers = {**servers, "uneti": hub}
     if getattr(opts, "hooks", None):
         from claude_agent_sdk import HookMatcher
-        hooks = {}
+        # The guards that judge a call before it runs stay on: UNETI AI's secret files (claude_secret_hook.py) and the wall
+        # between brains (claude_brain_wall.py). They hold nothing of one turn. Until 2026-12-23 they were dropped here.
+        hooks = {"PreToolUse": opts.hooks["PreToolUse"]} if opts.hooks.get("PreToolUse") else {}
         for event in opts.hooks:
             if event in ("PostToolUse", "PostToolUseFailure"):
                 hooks[event] = [HookMatcher(matcher=None, hooks=[handle.steer_hook])]
@@ -258,6 +260,11 @@ async def _open(opts, handle: ClaudeHandle):
     # context of whoever connects. Connecting inside the lane's context makes them follow the lane.
     # ctx.run around create_task works on every Python (create_task(context=) needs 3.11).
     await handle.lane.context().run(asyncio.get_running_loop().create_task, client.connect())
+    try:   # the kept CLI runs below the web server's CPU priority (cpu_yield.py, 2026-12-21)
+        import cpu_yield
+        cpu_yield.lower_client(client)
+    except Exception:  # noqa: BLE001 - never worth a failed turn
+        pass
     return handle
 
 
@@ -417,13 +424,19 @@ async def query(cli, prompt, key: str) -> AsyncIterator[dict]:
         async for ev in cold_query(cli, prompt):
             yield ev
         return
-    try:
-        async for ev in _query(cli, prompt, key, allow_warm=True):
-            yield ev
-    except _WarmStartFailed as e:
-        print(f"[claude warm] the warm process failed before the turn started ({e}), running it cold", file=sys.stderr)
-        async for ev in _query(cli, prompt, key, allow_warm=False):
-            yield ev
+
+    async def _run(text):
+        try:
+            async for ev in _query(cli, text, key, allow_warm=True):
+                yield ev
+        except _WarmStartFailed as e:
+            print(f"[claude warm] the warm process failed before the turn started ({e}), running it cold",
+                  file=sys.stderr)
+            async for ev in _query(cli, text, key, allow_warm=False):
+                yield ev
+    import claude_window     # a thread that fills up goes on in the same session with a wider window
+    async for ev in claude_window.carry_on(cli, prompt, _run):
+        yield ev
 
 
 def _warm_event(warm: bool, why: dict, opened_ahead: bool = False) -> dict:
@@ -526,6 +539,7 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
     ran_tool = False
     got_any = False
     auth_race = False
+    mcp_broken = False         # 2026-12-17: `init` showed a UNETI AI MCP server not connected (claude_mcp_check)
     clean = False              # the turn reached its ResultMessage: the client is in a known state
     linger = False             # the turn ended while Claude Code's background tasks still run: keep them alive
     sysprompt_text = cli.system_prompt if not cli.system_prompt_raw else None
@@ -641,6 +655,10 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
             for ev in events:
                 if ev.get("auth_refresh_race") or ev.get("dua_token"):
                     auth_race = True   # another process spent the refresh token: a new process reads the fresh file
+                if ev["type"] == "mcp_missing":
+                    # Not kept for the next turn: the next message starts a process that connects everything again
+                    # (an in-process server that failed is not known to recover by itself, see claude_mcp_check).
+                    mcp_broken = True
                 if ev["type"] == "tool_call":
                     tools_running += 1
                     ran_tool = True
@@ -656,7 +674,7 @@ async def _query(cli, prompt, key: str, allow_warm: bool) -> AsyncIterator[dict]
             if isinstance(msg, ResultMessage):
                 # Reusable only in a known state: a good result, nothing still running in the background.
                 clean = (not getattr(msg, "is_error", False) and bool(cli.session_id) and not auth_race
-                         and not completion.tasks and not completion.untracked_work)
+                         and not mcp_broken and not completion.tasks and not completion.untracked_work)
                 linger = bool(completion.tasks) and not getattr(msg, "is_error", False)
                 break
     except _WarmStartFailed:

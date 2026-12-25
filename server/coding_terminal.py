@@ -51,6 +51,7 @@ import uuid
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import brain_wall
 import secret_redact
 import winproc
 from config import STATE_DIR
@@ -198,6 +199,12 @@ def _chuan_dich(t: str) -> str:
     if len(t) > 1 and t.endswith("/") and t not in ("~/",):
         t = t.rstrip("/") or "/"
     return t
+
+
+def _other_brain_hit(cmd: str, brain_root: str, goc: List[str]) -> str:
+    """Refusal text when the work of one brain names another one in a command (brain_wall.py)."""
+    why = brain_wall.command_refusal(cmd, brain_root, goc)
+    return "ERROR: " + why if why else ""
 
 
 def _secret_hit(cmd: str) -> str:
@@ -361,12 +368,15 @@ _Y_NGHIA_MA = {126: "file không chạy được (thiếu quyền thực thi?)",
 # ---------------------------------------------------------------------------------------
 # Trạng thái phiên
 # ---------------------------------------------------------------------------------------
-def _sid_an_toan(sid: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid or "khong-phien"))[:80] or "khong-phien"
+def _session_folder(sid: str) -> str:
+    """The name of one session's folder inside THU_MUC. A dot is not kept, so the name can never be "." or "..": it always
+    names a child of THU_MUC, and `don_phien` removes that child only. A turn with no session uses "no.session", which
+    for the same reason no session id can name."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", str(sid or ""))[:80] or "no.session"
 
 
 def thu_muc_phien(sid: str) -> Path:
-    d = THU_MUC / _sid_an_toan(sid)
+    d = THU_MUC / _session_folder(sid)
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -453,6 +463,15 @@ def _co_tao_tien_trinh() -> int:
     return winproc.no_window() | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
 
+def _yield_cpu(p: subprocess.Popen) -> None:
+    """A command an engine runs stays below the web server's CPU priority (cpu_yield.py, 2026-12-21)."""
+    try:
+        import cpu_yield
+        cpu_yield.lower(p.pid)
+    except Exception:  # noqa: BLE001 - never worth a failed command
+        pass
+
+
 def _dung_nhom(p: subprocess.Popen) -> None:
     """Dừng cả nhóm tiến trình: TERM, đợi 3 giây, rồi KILL."""
     try:
@@ -529,7 +548,7 @@ def chay(command: str, sid: str, goc: List[str], timeout: Optional[float] = None
         return "ERROR: lệnh rỗng."
     if not goc:
         return "ERROR: phiên này chưa gắn thư mục làm việc nào."
-    bi_mat = _secret_hit(cmd)
+    bi_mat = _secret_hit(cmd) or _other_brain_hit(cmd, brain_root, goc)
     if bi_mat:
         return bi_mat
     ly_do = kiem_rao_cung(cmd)
@@ -565,6 +584,7 @@ def chay(command: str, sid: str, goc: List[str], timeout: Optional[float] = None
     argv, kb, loi = _argv(cmd, sid, cwd, goc[0], ghi_trang_thai=not rieng)
     if loi:
         return f"ERROR: {loi}"
+    argv = brain_wall.command(argv, cwd, brain_root)
     duong_day_du = d / f"out-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.log"
     cwd_truoc = cwd
     t0 = time.time()
@@ -575,6 +595,7 @@ def chay(command: str, sid: str, goc: List[str], timeout: Optional[float] = None
             p = subprocess.Popen(argv, cwd=cwd, env=env_sach(), stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  start_new_session=POSIX, creationflags=_co_tao_tien_trinh())
+            _yield_cpu(p)
             dem = [0]
             th = threading.Thread(target=lambda: dem.__setitem__(0, _doc_ong(p.stdout, f_day_du,
                                                                               FILE_DAY_DU_TOI_DA, duoi)),
@@ -700,7 +721,7 @@ def chay_nen(command: str, sid: str, goc: List[str], workdir: str = "", brain_ro
         return "ERROR: lệnh rỗng."
     if not goc:
         return "ERROR: phiên này chưa gắn thư mục làm việc nào."
-    bi_mat = _secret_hit(cmd)
+    bi_mat = _secret_hit(cmd) or _other_brain_hit(cmd, brain_root, goc)
     if bi_mat:
         return bi_mat
     ly_do = kiem_rao_cung(cmd)
@@ -728,6 +749,7 @@ def chay_nen(command: str, sid: str, goc: List[str], workdir: str = "", brain_ro
     argv, _kb, loi = _argv(cmd_chay, sid, cwd, goc[0], ghi_trang_thai=False)
     if loi:
         return f"ERROR: {loi}"
+    argv = brain_wall.command(argv, cwd, brain_root)
     d = thu_muc_phien(sid)
     log = d / f"proc-{uuid.uuid4().hex[:12]}.log"
     try:
@@ -735,6 +757,7 @@ def chay_nen(command: str, sid: str, goc: List[str], workdir: str = "", brain_ro
         p = subprocess.Popen(argv, cwd=cwd, env=env_sach(), stdin=subprocess.DEVNULL, stdout=f,
                              stderr=subprocess.STDOUT, start_new_session=POSIX,
                              creationflags=_co_tao_tien_trinh())
+        _yield_cpu(p)
         f.close()
     except OSError as e:
         return f"ERROR: không bật được tiến trình nền: {type(e).__name__}: {e}"
@@ -869,7 +892,7 @@ def don_phien(sid: str) -> None:
         with _NEN_KHOA:
             _NEN.pop(v.id, None)
     try:
-        shutil.rmtree(THU_MUC / _sid_an_toan(sid), ignore_errors=True)
+        shutil.rmtree(THU_MUC / _session_folder(sid), ignore_errors=True)
     except Exception:
         pass
 

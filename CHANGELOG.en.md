@@ -8,6 +8,548 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.795.2] - 2026-12-25
+### Fixed
+- People allowed to use partners and workflows now have a **Partners** item in the left menu, instead of a card on the Account page.
+- Fixed: **Chat** and **Delete** on a partner failed for staff and managers. The chat that opens now carries the partner's name.
+- When someone's role or rights change while UNETI AI is open, the menu updates without a reload.
+
+## [0.795.1] - 2026-12-24
+### Added
+- **Staff accounts have a Log out button.** It sits right under the profile picture on the Account page.
+### Fixed
+- **Saving a UNETI AI Business code now installs the pack.** The form used to close and nothing followed, as if the code was not saved. UNETI AI now downloads the pack and asks to install it.
+- **A wrong or expired code is now explained.** With a button to change the code or open my.uneti-ai.github.io.
+
+## [0.795.0] - 2026-12-24
+### Added
+- **AI accounts for staff.** Every AI account on the Models page now has a holder. With a UNETI AI Business version that supports it turned on, the owner picks who may use each account right on its card, staff see the accounts they may use on their Account page, and sign in their own when allowed. Each person's turns rotate only over the accounts that person may use. Without the pack nothing changes.
+
+## [0.794.0] - 2026-12-24
+### Added
+- **Paid packs install and update right in the UNETI AI Store.** A paid pack's card has Buy (the shop, with this install's id and the way back) and Enter code. Enter the code once, then Install and Update work like any other pack. The code goes only to api.uneti-ai.github.io and never back to the browser, the Settings page included.
+- **Coming back from the shop fills in the code.** After paying, the shop's button back to UNETI AI brings the code; UNETI AI asks once, then saves it.
+- **Clear words when the code is wrong or no longer works**, with a Change code button or a link to my.uneti-ai.github.io. A version the server does not have is named as such.
+- **Upgrade on the Staff item** opens the UNETI AI Business card in the Store when the pack is sold there.
+
+## [0.793.0] - 2026-12-24
+### Added
+- **"I already bought it" on a paid pack's card and on the Staff item.** Type the email you bought with, get a 6-digit code by mail, type it and you are done. No key needed; a key still works through "Use a key instead".
+- **The pack installs right after sign-in**, with three steps on screen: account confirmed, pack downloaded, opening. Then a button opens the Staff page.
+- **Moving machines:** when the plan runs on another machine, UNETI AI asks "Move to this machine?" with when that machine was last seen and the moves left.
+- **Coming back from the shop** opens the pack on this machine after one question, nothing to type.
+- **UNETI AI Business is in the UNETI AI Store** even though the public catalog does not list it: its card has a Buy button that opens the shop. After sign-in, UNETI AI takes the newest release from the UNETI AI server.
+- **New versions of a paid pack** show in the bell and on the Update button in the Store. More than 7 days after the plan ends they stop, with no nagging.
+- **A paid pack from the Store installs only with UNETI AI's signature.** Free packs install as before.
+
+## [0.792.3] - 2026-12-24
+### Fixed
+- **Assistants with many rules now follow your newest ones.** When the list grew too long, only the oldest rules were loaded, so a correction you had just given could have no effect. Voice calls with an assistant are fixed too. Say an old rule again and it becomes the newest one.
+- **Older rules are easier to find again.** Each message brings along up to 12 older rules on its topic, and when two rules disagree the newer one wins.
+- **Rules needed on every turn:** put them in a section at the top of the assistant's memory whose name ends with `(always)`.
+
+## [0.792.2] - 2026-12-24
+### Fixed
+- **A full-access bot recognizes its owner on every message in a group.** A bot on Claude Code or Antigravity used to keep the sender label of the first message, so a person set as bot owner could still be treated as a stranger.
+### Improved
+- **In a group, the bot sees the name and ID of the person it is answering,** so rules written by ID in the Agent file work. Applies to Zalo, Telegram, Slack, Discord and Lark.
+
+## [0.792.1] - 2026-12-24
+### Fixed
+- **Coworkers with a long guide no longer stop midway on Claude Code.** UNETI AI used to give every chat the same amount of room, so a coworker with a long guide and memory was almost full before it started, then stopped with "Autocompact is thrashing". A long guide now gets room of its own, and an ordinary chat stays as it was to save quota.
+- **A run that fills up carries on, and no work is lost.** When a request reads too much data, UNETI AI makes more room and goes on from where it stopped, and the steps already done do not run again. UNETI AI stops only when the model really has no more room, and says so in plain words.
+
+## [0.792.0] - 2026-12-24
+### Added
+- **Claude Code runs in the cloud right inside a UNETI AI chat.** Link a project to Claude once, then send and get the answers in place, on your Claude plan.
+- **Each chat keeps one Claude session.** Later messages go into the same session, so Claude remembers what it did.
+- **See what Claude is doing.** The chat shows the command, the open file and the minutes, with a link to view it on Claude. A notice comes when a long turn ends.
+- **Stop works for Claude in the cloud.** Claude stops after the current command, and the session stays for your next message.
+### Improved
+- **Without a link you can still use the Claude page.** Send asks whether to link the project or to send on the Claude page this time.
+
+## [0.791.0] - 2026-12-24
+### Added
+- **A switch that opens a brain to the others.** Click the brain's name at the top, press the pencil, then tick **Let coworkers of other brains read this one**. Elsewhere can read it, never change it.
+### Security
+- **Coworkers of one brain no longer read another.** A coworker running on Claude Code, Codex, Grok Build or Antigravity could read, search and change the files of every brain on the machine. Coworkers, workflows, Teams, chatbots and background work now use their own brain only. You, chatting with UNETI AI directly, still read every brain.
+- **On Windows, macOS and Linux installed directly, Codex, Grok Build and Antigravity are only told, not stopped.** The brain picker says so when your machine is one of these. With Docker on Linux the operating system itself refuses.
+- **Work that reads another brain on purpose needs that switch.** After the update it is refused until you tick the box on the brain to open.
+- **The guard on secret files works again in Claude Code chats.** It was skipped when UNETI AI kept Claude Code running for a faster answer.
+
+## [0.790.0] - 2026-12-23
+### Added
+- **A dropped connection or a restart of UNETI AI no longer loses a Codex cloud result.** The work goes on in the cloud, and UNETI AI brings the answer into the same chat when Codex is done.
+- **A notice when a long Codex cloud turn ends.** Like any other chat and by your bell settings, also when the turn ended early.
+### Improved
+- **See what Codex is doing while you wait.** The chat shows the command it runs, the file it edits and what Codex says along the way. The steps and the minutes are still there after you reopen the app.
+- **Stop on a cloud chat shows that it is stopping.** A message you send meanwhile waits and goes out as soon as it has stopped, instead of coming back to the box.
+- **A chat that has to wait says so.** With 6 chats running in the cloud, the next one shows that it is waiting for its turn.
+
+## [0.789.2] - 2026-12-23
+### Fixed
+- **Sending to the cloud no longer reports an attachment that is not there.** With a live call voice chosen in Settings, typed messages were blocked too, with no call and no file. They now go through. When a message is held back, UNETI AI names the real reason: a file, a voice call, or a command that only runs locally.
+### Improved
+- **Clearer notes when Claude Code runs in the cloud.** Before you send, UNETI AI says that the work runs on the Claude page and that you press send there too.
+
+## [0.789.1] - 2026-12-23
+### Security
+- **On Claude Code, Grok Build and Antigravity, Read-only and Auto jobs keep to their scope.** They work on files in UNETI AI's brains, in the folder the job works in and on files you sent in a chat; jobs that were given a shell, and Grok Build or Antigravity jobs in a folder of their own, are as before. For a file elsewhere, copy it into a brain or set the job to Full access. Full access is unchanged.
+- **An image from an outside site UNETI AI does not know shows as a button to load it.** Tap once, and images from that site show by themselves on this device. Images in the brain and from the big services still show at once.
+- **When many places keep typing wrong passwords, UNETI AI for a while only takes sign-ins from a network the owner has signed in from before**, and tells you once. Anyone already signed in is not affected.
+- **The GitHub commands that queue work, review or rerun CI work only from your own chat.** Background jobs can still read the state.
+- **Words in emails, web pages and customer messages are treated as data to read.** When they tell UNETI AI to do something, UNETI AI tells you instead of doing it.
+
+## [0.789.0] - 2026-12-23
+### Added
+- **Pick Cloud once and it works.** With Codex, Send runs in the cloud right away, with no connect and check step. UNETI AI remembers the choice for next time.
+- **Claude Code in the cloud opens on the right project.** Send opens the Claude page with the project and your message filled in, and you press send there. The vendor does not let other apps start a cloud session yet, so the answer stays on the Claude page.
+### Fixed
+- **The button beside the project name shows where the chat really runs.** The line saying the code runs on this machine no longer stays on screen.
+- **Codex answers are no longer lost.** A warning or a network reconnect used to throw away a finished answer.
+- **Cloud chats no longer get stuck.** After a lost connection or a UNETI AI update, send again to go on. If the first turn fails, you can choose the place again.
+### Improved
+- **What is missing is named, with a button to fix it.** For example a missing login, a used up quota, or a project Codex cannot open.
+- **Codex in the cloud can be stopped.** The Stop button now also stops a turn running in the cloud, on Linux and macOS.
+
+## [0.788.1] - 2026-12-23
+### Fixed
+- **Pressing "Check again" on the Update page shows a new release right away.** If UNETI AI had checked by itself in the ten minutes before, the button used to ask nothing and show the old answer, so a release just published did not appear however often it was pressed. Every press now really asks.
+- **A check started by the button no longer gets an older copy from the release server's cache.** The scheduled check every six hours is unchanged.
+
+## [0.788.0] - 2026-12-23
+### Added
+- **Hand over when a person leaves.** The UNETI AI Business pack can see what that person holds (partners, workflows, loops, reminders, board jobs) and move it to someone else or to the owner. Loops are switched off, reminders paused, and board jobs wait for the receiver to read them before they run. An own Sub Brain can move to another person too.
+
+## [0.787.0] - 2026-12-23
+### Added
+- **Accounts can use partners and workflows.** When the UNETI AI Business pack allows it, people chat with a partner, give it a task, read workflow history, and create, edit or delete partners of their own. Without the pack nothing changes.
+- **The owner approves partners others write.** A partner someone on the team writes is a draft that nothing of the owner's runs. The Partners page has an Approve button to read it and put it into the brain, and a Restore button for what they deleted.
+- **Hand a channel to one person.** The person looking after it edits that channel's bot from their Account page and gets a bell notice when a customer needs a person, as the owner does. Tapping the notice opens that chat.
+- **A place for packs on the Chatbot page.** The Channels tab has a spot where an installed pack can show who looks after a channel.
+
+## [0.786.4] - 2026-12-23
+### Security
+- **A bot that answers customers works only with the shop's documents and those of that conversation.** Memory, partners, workflows, your own tasks and appointments, and the files and pictures other customers sent stay yours. A bot at Full access is unchanged.
+- **A reminder a customer asks a bot to set is a name, a text and a time.** Who receives it, a call, a voice note and scripts are yours to choose.
+- **A pack in the Store must be readable code.** One that carries compiled files is refused at the preview, with the file's name.
+- **Signing in to a connection opens web addresses only.** If the server gives any other kind, UNETI AI shows an error instead of opening it.
+- **Buttons in a card work only in an answer from UNETI AI.** The same card in a file, a preview or a message is there to read.
+- **The tools that open apps on the computer are the owner's only, and open by path only files made for viewing**, such as documents, pictures, sound, video and archives.
+- **`uneti_code` scripts run in a tighter sandbox**, and can now read dates with `strptime`.
+### Fixed
+- **`UNETI_RESET_2FA` and `UNETI_REQUIRE_SETUP_CODE` work on Docker Compose and Hostinger installs.** With an older compose file, add the line to the `environment` block, see Security and accounts.
+
+## [0.786.3] - 2026-12-22
+### Security
+- **The Admin channels on Slack, WhatsApp, Discord and Lark check the sender before anything else.** Someone not allowed yet only gets a pairing code, whether they send a message, a command or a file. People already allowed notice no change.
+- **Customer bots and the group judge on Grok Build no longer use Grok's own tools.** The bot still answers on the model you picked. If a bot's model reaches for a tool twice in a row, you get a notice with what to change.
+- **The HTML preview only takes in the page's own images, fonts, styles and scripts from the brain.** A page someone sent into inbox is shown without any other file, and a page outside the brain only takes in files from its own folder.
+- **Deleting a chat only clears that chat's own folder.**
+- **The Docker install notes now say how to keep the owner account yours.** Set the admin password in advance, or create the account right after installing.
+
+## [0.786.2] - 2026-12-22
+### Fixed
+- **A brain with more than 2,000 notes no longer looks full.** The graph used to stop reading at note 2,000, so the brain picker said "2000+" and the statistics line stayed at 2000. UNETI AI now reads and counts every note, and the numbers shown are the real ones.
+- **Notes past the 2,000 mark no longer drop off the graph with their links.** When a brain has more than 2,000 notes, the picture takes the 2,000 best-connected notes instead of the first 2,000 in folder order, and the statistics line says so, for example "5025 Nodes · 14692 Links · drawing 2000".
+
+## [0.786.1] - 2026-12-22
+### Fixed
+- **The Auto switch on the Partners page changes as soon as it is saved.** The server had saved it, but the switch kept showing the old state until the whole list was read again. On a slow server that took seconds, and when that read failed the switch stayed put as if nothing had been pressed.
+- **A late list read no longer puts a switch back to its old state.** When Auto was switched for several partners in a row, an older read of the list arriving last could overwrite the newer state.
+- **The page says so when the browser blocks the confirmation question.** Turning Auto on did nothing at all when the browser did not show the question. A line now gives the reason and the way out: reload the page and try again.
+
+## [0.786.0] - 2026-12-22
+### Added
+- **A locked Staff item in the System group.** It opens a short intro page: before UNETI AI Business is out, a Tell me when it is out button, and UNETI AI rings the bell once when the Store lists it; after that, an Upgrade button opens the pack's page. Only the owner sees this item.
+- **A plugin can unlock an item.** A plugin that ships with UNETI AI or comes in an installed pack writes `unlocks: staff` in the `menu` of its `plugin.yaml`; its item takes the locked item's place and the lock is gone.
+
+## [0.785.0] - 2026-12-22
+### Improved
+- **The Share links page is now the Sharing page, in the Work group.** Everything shared with other people sits in one place. Each row says whom it is shared with (a public link says "Anyone with the link") and can be revoked right there.
+### Added
+- **A plugin can show what it shared with a team or a person on the Sharing page.** A plugin that ships with UNETI AI or comes in an installed pack calls `ctx.register_share_source`; each kind gets its own filter chip and Revoke button.
+
+## [0.784.0] - 2026-12-21
+### Added
+- **Duplicate an assistant.** The settings of an assistant (Partners page) now have a `Duplicate` button: one press makes a new assistant with the same role, instructions, skills, documents, links, model, thinking level, tags and picture, named with "(copy)". Chats, memory and team memberships are not copied. UNETI AI Core cannot be duplicated.
+
+## [0.783.1] - 2026-12-21
+### Fixed
+- **The terminal no longer keeps a shell nobody watches forever.** If the terminal page closed right as it opened, the shell on the server was never cleaned up, and four of those used up every terminal slot. It is now cleaned up after 30 minutes like any abandoned shell.
+- **The built-in browser always stops when left idle.** When restoring tabs failed during start-up, Chromium kept running and holding memory with no idle timer.
+### Security
+- **When a sign-in session ends, its open connections close too.** After you signed out, removed a device, changed the password, locked an account or the session expired, a tab that was already open could keep chatting, typing in the terminal and driving the browser. The server now closes those connections at once, and that tab returns to the sign-in screen within a few seconds.
+- **Other devices and running work are not affected.** The device that changes the password reconnects by itself within a few seconds without signing in again, and a chat turn in progress still finishes and saves its result, as when you close a tab.
+
+## [0.783.0] - 2026-12-21
+### Improved
+- **Team chat: one member answers each message, and only that member reads the context.** A message that names nobody now goes through the leader's router: one small call on the background model that reads only the new message, the last few messages and the member list, then picks exactly one member. Before, the leader always answered with the whole context and other members could then join in.
+- **Easy messages think less.** The router rates each message: a "thank you" runs at a low thinking level, a planning request runs at the member's own level. The level only goes down, never above what is set for the member.
+- **Naming a member (@) skips the router.** The message goes straight to that member as before. If the router fails or is slow, the leader answers as it used to, so no answer is lost.
+
+## [0.782.3] - 2026-12-21
+### Improved
+- **Partner cards are tidier, with no row of tag chips under the name.** To see one tag, pick it in the "All agents" filter above the list. The full tag list still shows when you hover a card and in its (i) panel.
+
+## [0.782.2] - 2026-12-21
+### Fixed
+- **Desktop installs no longer fetch their history from the release server piece by piece.** The Windows and macOS installers download UNETI AI in a compact form, so every look at the change history meant thousands of small downloads. UNETI AI now downloads the missing part once (about 100 MB, in the background a few minutes after it starts) and does not need to ask the server again. Docker installs are not affected.
+
+## [0.782.1] - 2026-12-21
+### Fixed
+- **UNETI AI no longer keeps asking the release server.** The newest version number is asked once every six hours (each machine at a slightly different time) and once when UNETI AI starts, and the answer is kept on the machine. Before, every page load asked again, and some machines asked thousands of times a day.
+- **The changelog and community news download only when a new release is out.** The Update page and the news bell read the kept copy, so they open faster. A new community post now arrives with the next release. The `Check again` button can still ask early, at most once every 10 minutes.
+- **A connection that fails to start no longer downloads its package every 20 seconds.** For connections run through `npx` (such as Zalo), automatic retries now spread out: 1 minute, 5 minutes, 30 minutes, then 6 hours. Pressing test, saving the connection or signing in again retries at once.
+
+## [0.782.0] - 2026-12-21
+### Added
+- **Set up Cloud in GitHub chat.** Click Local and choose Cloud. UNETI AI checks the account and project, guides you through connecting Codex or Claude Code and keeps your draft intact. No Docker or environment changes are required.
+
+## [0.781.2] - 2026-12-21
+### Improved
+- **Choose Cloud or Local in GitHub chat.** Select a repository to see the picker after updating. It defaults to Local when Cloud is off. No Docker changes are required to see it.
+### Fixed
+- **GitHub chat in the cloud.** Codex gets an empty Git repository for new and resumed turns. Claude Code checks the environment and uses a dedicated verified session for Anthropic-hosted runs.
+
+## [0.781.1] - 2026-12-21
+### Security
+- **After signing out, the browser no longer keeps chat content.** After a sign-out the browser could still hold a copy of the main chat, the goals set for a chat, a message typed but not yet delivered, and lists of chat ids. All of it is now removed together, by all three sign-out buttons (the Settings window, the Account page, the set-password screen).
+- **Other open tabs leave too.** With UNETI AI open in two tabs, signing out in one makes the other reload to the sign-in screen, and it no longer writes the chat back into the browser, even when an answer arrives at that very moment.
+
+## [0.781.0] - 2026-12-21
+### Added
+- **Choose where to run code in GitHub chat.** With the experimental picker enabled, choose Local or a verified Cloud connection. The chat keeps its repository, branch and model after the first accepted message.
+
+## [0.780.1] - 2026-12-21
+### Fixed
+- Chatbots now excerpt long passages around matching terms. Price lists that repeat common words are less likely to crowd out a matching product code.
+
+## [0.780.0] - 2026-12-21
+### Added
+- **OpenCode Go on the OpenAI Compatible card.** Pick OpenCode Go from the list and paste the API key to use the Go plan's OpenAI-format models (GLM, Kimi, DeepSeek...). UNETI AI sends the `x-opencode-session` header OpenCode Go requires, one id per conversation, so there is no 400 MissingSessionID and no header to add by hand.
+
+## [0.779.1] - 2026-12-21
+### Fixed
+- **Quick clicks across partners no longer bring extra requests along.** After 0.776.5, every partner clicked past still left one read in the next chat open. The next open now reads only the chat being opened.
+### Security
+- **Signing out removes the chats kept in the browser.** On a shared machine, the sign-out button in the Settings window used to leave the chat copies kept in the browser, and both sign-out buttons (the Settings window and the Account page) left the main chat's latest messages, the partner on screen and each partner's last chat. These are now removed on sign-out. A few smaller notes, such as a chat's goal, still stay. Nothing changes on the server.
+
+## [0.779.0] - 2026-12-21
+### Added
+- Set separate bot hours for each weekday. In private Messenger and Zalo OA chats in AI mode, opt into an off-hours reply after a customer has waited for staff.
+- See dates while scrolling. Agent discussions default to chat-specific rules and distinguish private chat access from permission to teach the bot in groups.
+- Local MCP sign-in can use a short callback path for selected hosts.
+### Fixed
+- Messenger bots preserve the order of text and photos. Bots can combine new messages before sending when no tool ran during composition.
+- Reports with a deduplication key track each delivery channel separately. UNETI AI retries eligible Telegram reports after connection failures.
+- Personal Zalo can handle delayed messages after reconnecting. Update Pancake Chat to 1.4.0 to distinguish groups, staff and automated messages.
+- Antigravity isolates permissions between turns and checks account availability. Teams retain more context and select a compatible model on quota exhaustion.
+- Claude Code can finish a reply when a timed-out command automatically moves to the background. Ollama Local retries an empty streamed reply after a tool call.
+
+## [0.778.0] - 2026-12-21
+### Improved
+- **The interface no longer slows down with background work.** On a machine with few cores (a 2-core VPS, say), many engines and background jobs running together made every click wait in line for the CPU, and a chat could fail to open. The engines (Claude Code, Codex, Grok, Antigravity), the shell commands they run and scheduled scripts now step back from the CPU in favour of the web server. Background work hardly slows down, since it only yields at the moment the interface needs the CPU. Works on Linux and macOS, for processes started after the update. The engine that answers in a voice call keeps its priority.
+
+## [0.777.1] - 2026-12-21
+### Fixed
+- Chatbot settings now show the correct version for tag filtering. Update the Pancake chat pack to 1.3.3 or later before enabling the filter.
+
+## [0.777.0] - 2026-12-21
+### Added
+- In chatbot settings, enter tag names to answer only Pancake private chats with at least one matching tag. Leave blank to keep existing behavior. Filtering requires Pancake chat 1.3.2 or later to read tags.
+- Play new Messenger voice notes and videos in the inbox when UNETI AI can download them, even without transcription.
+- Send 2 to 30 photos together in a Messenger Page chat. UNETI AI can fall back to individual photos when Meta rejects the album format.
+
+## [0.776.5] - 2026-12-21
+### Fixed
+- **The Partners page no longer shows "Could not open conversation" because one request to the server failed.** The partner's remembered chat stays on screen, readable and ready for a message, instead of being cleared with an error.
+### Improved
+- **Switching partners is much lighter on the server.** Each click used to carry the chats of the partner just left (quick clicks could reach 40 reads per click). Now it is 5 to 9 reads, all for the chat being opened.
+- **After a page reload, a click on a partner shows its chat at once.** UNETI AI remembers each partner's latest chat in the browser, UNETI AI Core included, so the click no longer waits for two requests in a row.
+
+## [0.776.4] - 2026-12-21
+### Security
+- **Workflow history shows an account only the runs of brains it may open.** The `uneti_workflow` tool now checks the brain of each run: a run in another brain reads as an unknown id, and the list for a brain the account cannot open is empty. The owner still sees every run as before.
+- **Customer bots no longer get `uneti_workflow`.** A stranger chatting with a bot could ask it to list and read the owner's workflow runs in the bot's brain. The tool is now owner-only.
+
+## [0.776.3] - 2026-12-21
+### Fixed
+- Saving workflow steps after switching languages in another tab preserves both versions of the name and description.
+- Imported Agency Agents assistants keep custom roles. Telegram and project commands recognize both original and translated assistant names.
+
+## [0.776.2] - 2026-12-21
+### Fixed
+- Bots hold the whole reply when an owner handoff marker includes Vietnamese accents. Read-only bots in private chats on the shared queue can combine follow-up questions while a reply is being drafted. Personal Zalo skips the typing indicator for reactions alone.
+- The inbox shows all photos in a batch and readable Zalo sticker and contact labels. Voice messages retain transcripts and hide internal instructions. Agent discussions use the configured time zone.
+- Long single-line tool results take less time to process.
+- A local GitHub check timeout blocks the push without starting a code repair. Each repository can set its own time limit through the API.
+
+## [0.776.1] - 2026-12-21
+### Fixed
+- Store packages with translations now show assistant names, roles, workflows and connection instructions in your interface language. Assistants use your selected reply language for assignments.
+
+## [0.776.0] - 2026-12-21
+### Added
+- **Password links go straight to the person's own Telegram or Zalo.** A user-management pack can now have UNETI AI send an invite or reset link to the private chat that person linked with the owner's bot, so whoever pressed reset never sees the link. If it cannot be sent, no link is made and the old password stays.
+- **A pack can leave a notice in one person's bell.** Only that person sees it, not the owner.
+### Fixed
+- **Background results of other accounts now reach their linked Telegram or Zalo chat.** They were refused because that chat is not on the owner's list, so they only showed in the bell.
+
+## [0.775.0] - 2026-12-21
+### Added
+- **An action log and usage per person** for the user management pack: who called which connection, when, allowed or refused, plus each day's turns, tokens and cost. Never the content of chats or what was sent.
+- **The owner can read a person's chats, read only**, on the page `/view-as?id=<account>`. Nothing is sent or changed.
+- **Every look is recorded and the person is told**: one line in the security log for each read, and a notice in their bell (at most once an hour), in their own language.
+
+## [0.774.1] - 2026-12-21
+### Fixed
+- **Opening the Terminal in UNETI AI no longer hangs the whole server.** Starting the shell used to run on the web server's main loop and could block forever when another thread held a lock at that moment: the site stopped answering and Docker reported unhealthy. The shell now starts on its own thread, in a way that cannot get stuck like that; Ctrl-C works as before.
+- **`uneti-guard` restarts a hung UNETI AI.** When the container keeps running but stays unhealthy for 2 minutes, the guard restarts it (at most once every 15 minutes). Machines installed earlier need one Redeploy with the new compose file to get the new guard.
+
+## [0.774.0] - 2026-12-21
+### Added
+- **Members set their own background work.** When the user-management pack allows it, a person other than the owner asks UNETI AI in chat for reminders and one-off jobs; at the higher level also loops, in their own sub brain.
+- **My background work** on a member's Account page: see, switch and cancel their own items only.
+### Security
+- A member's background work always runs as that person, on their own confined chat path: only the connections and levels they were granted, no shell. Results go only to their own chats (any other recipient falls back to their bell). A lock, a removal or access taken back pauses the work; it is never handed to the owner. Each person keeps at most 20 reminders, 5 loops and 20 waiting jobs, runs one job at a time, and repeats no faster than every 15 minutes.
+- **Whose model and plan:** a member's background work runs on the main model they picked (if granted), otherwise on the background model the owner set on the Models page, and always spends the owner's API key or subscription plan. A plan (Claude, ChatGPT, Grok, Antigravity) used for several people's work is shared-account use its terms may not allow; set the background model to an API key.
+
+## [0.773.0] - 2026-12-21
+### Added
+- **Accounts other than the owner get their own Bot inbox.** When the user-management pack allows it, an account sees the Chatbot page with only the bots shared with it: at View only it reads their chats, at Reply it gets a box to answer the customer. A reply carries the sender's name and never takes the chat away from its bot. In chat, that account's `inbox_find` and `inbox_reply` reach only those bots too. An older user-management pack that does not declare the inbox permission changes nothing.
+
+## [0.772.0] - 2026-12-21
+### Added
+- **Invite links to set a password.** The person opens the link, picks a password and goes straight into UNETI AI; nobody else ever knows it. A link works once, runs out after 7 days, and also replaces a forgotten password.
+- **Temporary passwords must be changed at the first sign-in.** Signing in with one shows only the "Set your password" screen until the person sets their own.
+- **Members change their own password** in the Security section of their Account page.
+### Security
+- The code in an invite link sits after the `#`, so it never reaches the server or its logs; it is stored hashed, bound to the exact account it was made for, taken back when the account is locked, every failure gets the same answer and tries are limited. Setting a new password signs that account out everywhere else.
+
+## [0.771.0] - 2026-12-21
+### Added
+- **User management gets four new permission questions:** view or reply to customers in one bot account's inbox,
+- **Older packs are not affected.** A pack is asked a new question only when it declares that it answers it. For a
+
+## [0.770.1] - 2026-12-21
+### Security
+- **A person's own Sub Brain opens only for them and the owner.** Before, another account could read it when granted
+- **Removing a person no longer opens their own Sub Brain to others.** The folder stays, open only to the owner, until
+- **The brain permission question now says whether a brain is a main brain or a Sub Brain.**
+
+## [0.770.0] - 2026-12-21
+### Improved
+- **New accounts start in English.** Existing language choices stay in place. In Settings, choose whether replies follow the interface, match each message or use a fixed language.
+- New jobs on the Tasks board remember the language used when assigned. Permission requests and usage limit notices are available in English.
+
+## [0.769.0] - 2026-12-20
+### Added
+- **Everyone's own profile picture on the Account page.** The owner and every other account can add, change or remove their own picture: pick a photo, fit it in the round frame, and it is cropped square, scaled to 256 x 256 and compressed to WebP on the device before it is sent, so it weighs a few dozen KB and carries no location. It shows on the Account item of the menu and next to that person's messages on the Teams page. Nobody can change anyone else's picture.
+
+## [0.768.0] - 2026-12-20
+### Improved
+- **UNETI AI Store packs are on as soon as they are installed, and cards no longer have an off button.** To stop using a pack, uninstall it. The install screen drops the "turn on after install" switch, code packs included, and still shows the full code warning. A pack that was already off gets a Turn on button so it is never stuck.
+
+## [0.767.0] - 2026-12-20
+### Added
+- **UNETI AI counts how many machines run it, on by default.** Once a day it sends a random ID, the version number and whether a permission plugin (the paid add-on) is active. No names, chats, files or any of your data. The counting server keeps no IP address, only daily totals, and deletes everything older than 12 months.
+- **Turn it off at the bottom of the Settings page,** with the "Count this install" switch next to the version number. Off means nothing is sent at all. The counting server is api.uneti-ai.github.io.
+
+## [0.766.0] - 2026-12-20
+### Added
+- **Each person with their own account can have their own Sub Brain of a main brain.** They open it, write in it and read the main brain through it with no permission to tick; their new chats open there, and the brain picker shows it first, marked "Yours".
+- **An own Sub Brain belongs to that person.** Nobody else writes in it, and others read it only when granted like any brain; the owner's private folders of the main brain stay closed.
+- **Removing an account keeps its Sub Brain, which becomes the owner's.** A new account with the same name does not get it back; a locked account keeps its data.
+### Security
+- **Importing a brain from a zip always drops its owner and its main brain.** The imported brain is a main brain that belongs to nobody; making it someone's Sub Brain is the owner's own step. With no permission provider, an own Sub Brain is closed like everything else.
+
+## [0.765.3] - 2026-12-19
+### Fixed
+- **New chats show your model selection immediately**, even when the default model is out of quota. UNETI AI saves your choice before sending the first message. Until you choose, it prefers the available model you picked most often in the last 30 chats with a manual selection in the same brain. Automatic fallbacks do not count.
+
+## [0.765.2] - 2026-12-19
+### Fixed
+- **Personal Zalo chats show short deletion and recall notices.** New messages, saved history and chat previews hide user and message IDs. UNETI AI only specifies deletion for you or recall when Zalo identifies the action. These notices do not trigger AI replies or repeat on sync.
+
+## [0.765.1] - 2026-12-18
+### Fixed
+- **Sending a reply from the agent panel keeps the bot on duty.** The inbox credits the AI even if you edit the card. If you already chose to reply yourself, that choice stays in effect.
+
+## [0.765.0] - 2026-12-18
+### Improved
+- UNETI AI prioritizes recently used pages and skips idle preloading when the browser requests data saving.
+- Apps builds its catalog when you open the tab. Admin Channels can show your saved channel while others are still loading.
+- Large folders render the rows near the viewport. Settings prepares the time zone list in the background.
+
+## [0.764.0] - 2026-12-18
+### Added
+- **Go back to a pack's previous version.** An update now keeps the old version; the pack's Store card has a "Back to the previous version" button, and pressing it again moves forward.
+- **A failed update puts the running version back** by itself instead of leaving the pack half installed.
+### Security
+- **Ready for signed packs.** Once UNETI AI holds the store's key, a Store pack with a wrong or missing signature is not installed and is written to the security log. No key ships yet, so the Store works as before.
+
+## [0.763.0] - 2026-12-18
+### Improved
+- **UNETI AI reclaims Codex storage while idle** on standard private Docker Compose volumes. When the two databases exceed 2 GB, only eligible completed sessions older than seven days without a rollout are pruned. UNETI AI verifies a recovery copy before switching files and retries later if Codex is busy.
+
+## [0.762.1] - 2026-12-18
+### Fixed
+- **Muted review cards stay out of web chat.** When you mute a specific failed check, you can still review the task on the Tasks page.
+
+## [0.762.0] - 2026-12-18
+### Added
+- **Connect API key accounts from chat.** UNETI AI checks for duplicates and saves the account in Apps with read-only access by default.
+- For a custom API, UNETI AI can test a read endpoint. If the request fails, UNETI AI reports the error and discards the new connection.
+
+## [0.761.0] - 2026-12-18
+### Added
+- **Send a notice to another assistant on request.** From the owner's dashboard chat, send a notice now or choose a private assistant chat for a schedule's results. The assistant running the job stays the same.
+### Fixed
+- **The GitHub icon stops pulsing when work ends.** If CI still fails after a fix attempt, the chat shows a warning.
+- **Background schedules stay out of unrelated chats.** Creation receipts follow the originating chat and show the date and time to distinguish checks with the same name.
+
+## [0.760.0] - 2026-12-18
+### Improved
+- **One-shot Codex tasks** such as suggesting a next message and reviewing a reply no longer save a session. Daily log cleanup now targets 1 GB per account by default and protects files written in the last hour.
+- Machine resources shows local AI storage warnings. Optional startup maintenance can compact Codex databases and keep a rollback copy.
+
+## [0.759.0] - 2026-12-18
+### Added
+- **The plan usage panel shows the account in use and switches it in one tap.** A full-width pill on top carries the provider's logo, the e-mail and plan (or the key's name and last four characters). With several accounts on the card the pill opens a list, and a tap makes the next turn run on that account. An account out of quota shows when it is back, and the list ends with a way to add one.
+- **Models on an API key get the usage ring too, with a "Key and spending" panel.** It shows the real balance on OpenRouter (with the key's own limit when one is set) and DeepSeek, what UNETI AI spent today and this month, and a link to the provider's billing page for providers that give no balance to a key.
+
+## [0.758.0] - 2026-12-17
+### Improved
+- **People with their own account have their chat history back.** They see their own chats, open them again, rename, delete and start a new one. The owner's chats and other people's never show.
+- **The bell shows for them,** with their own notices only, refreshing when a new one arrives, and they can mark them read.
+- **Their page tells them when UNETI AI has a new version,** as the owner's does.
+- **Each person picks the dashboard language** in the language box at the bottom of the menu, saved to their account so it follows them to any device.
+- A last page only the owner can use now opens Chat next time, and a link to the owner's tasks or inbox shows the "only the owner" line at once instead of waiting and then showing an error.
+
+## [0.757.0] - 2026-12-17
+### Improved
+- **People with their own account see only what they can use.** Their menu holds Chat, Account and the plugin items they are allowed; the bell, model picker, mic and owner-only buttons are gone for them.
+- **Opening an owner page by link shows one short line,** "Only the owner can use this page.", with a button back to Chat, instead of a page full of errors.
+- **Their page no longer sends any request that would be refused.** Nothing changes for the owner.
+
+## [0.756.1] - 2026-12-17
+### Security
+- **Grok Build granted to someone else can no longer read UNETI AI's keys.** The turn stops as soon as Grok tries to read the config folder, a key file or a folder above them, its answer is cleaned of keys before it shows, and the grant warning now says to give it only to someone you trust as much as yourself.
+- **Other users cannot read the owner's private logs in a shared brain.** The owner's chat transcripts, files received on Telegram and from customers, and background run logs can no longer be read, listed or found, even with that brain open to them.
+- **Locking an account or taking access back now stops a turn already running**, and stored tool results open only to someone granted that connection.
+### Fixed
+- **Removing an account leaves nothing to a new account with the same name**: old teams, chats, jobs, uploads and notices do not carry over, accounts removed before this version included. Team mention notices for other users no longer count against the owner's notification settings and budget.
+
+## [0.756.0] - 2026-12-17
+### Improved
+- **Messages a bot does not answer still reach the bot inbox.** A blocked group, group talk that does not call the bot, a person the bot does not answer, outside active hours or a chat with the AI off: the message is kept with its group or chat for staff to read and answer by hand, with no AI call and no bell. Pictures and files are kept per chat. A Zernio bot that is switched off keeps syncing into the inbox (#2237, #2515).
+- **A private customer message outside active hours rings the bell.** At most once per customer per the bot's bell gap, not when staff just answered that customer; clicking opens the chat (#2280).
+- **Each brain shows only its own channel accounts, bots and customer chats** when "All brains" is off: Channels, Conversations, Stats and UNETI AI's inbox tools. Older records with no brain show in the default brain (#2452).
+- **Assistants on Antigravity CLI answer in team chats**, in a turn with no tools at all (#2271).
+- **Zalo groups: one member sending several messages close together gets one answer.** Pictures sent while the bot is answering that member join the same answer; other members' messages are never merged (#2372).
+### Fixed
+- **Customer bots no longer answer over a staff member.** The bot checks again right before every send, even when composing outlasted the reply wait. A staff message that reaches UNETI AI before the customer's message is judged again when the customer's message arrives (#2524).
+- **Owner identity is decided by the system.** Each bot turn states whether the sender is the owner, from the bot's "Bot owner" list; memory notes, customer profiles or a sender's own claim cannot change it (#2485).
+- **A customer bot's per-turn lookup data is no longer cut short.** The cap goes from 900 to 1,600 characters, and a cut is logged on the server (#2489).
+- **On an iPad with a hardware keyboard, Enter sends.** Phones are unchanged; Cmd/Ctrl+Enter always sends (#2486).
+
+## [0.755.0] - 2026-12-17
+### Added
+- Answers can include charts, images, diagrams and filterable tables in chat. Drag sliders to try different estimates.
+- Tick a checklist item or press plus to add it to My Tasks. Linked items share their completion status.
+
+## [0.754.0] - 2026-12-17
+### Added
+- **A plugin can add one item to the side menu.** The item sits in one of the existing groups and opens the plugin's page right inside the UNETI AI frame, in UNETI AI's light or dark look and font. With no plugin installed the menu is as before.
+- **The item's name follows the chosen language.** A plugin can add Vietnamese and English words for its item.
+- **People with their own account see only the brains they were given.** The brain picker says which ones are read only, and has no create, upload, delete, rename, export or reorder buttons.
+
+## [0.753.0] - 2026-12-17
+### Added
+- **People with their own account arrange the side menu.** Open it from "Arrange menu" on the Account page, then drag the handle or tap the up and down arrows; each item moves inside its group and Chat always comes first.
+- **The order is saved with the account**, so the menu looks the same on every device. A "Back to the default order" link undoes it. The owner keeps the default order.
+
+## [0.752.0] - 2026-12-17
+### Added
+- **People with their own account link Telegram and Zalo on their Account page.** One tap shows a large 6-digit code with a 10-minute countdown, a copy button and three steps. For Telegram a button opens the owner's bot directly.
+- **Linked chats show as a list.** Each chat has its own Unlink; unlinking every chat sits at the end and asks once.
+- **A channel the owner has not turned on shows greyed out** and says to ask the owner.
+
+## [0.751.0] - 2026-12-17
+### Added
+- **Other users can join a team chat.** The owner adds an account that is granted the team's brain; that person reads and writes in the team, and each message keeps its real sender. Their screens come later.
+- **Each person has their own unread count and notices.** Someone named in a message gets one notice in their own inbox, unless they muted the team. Another person reading never clears the owner's unread mark.
+### Security
+- **Taking access back works at once.** A person removed from the team, locked, or no longer granted the brain stops reading and getting new messages. The team's assistants never read or answer other users' messages, since they run with the owner's rights.
+- **Other users' words never pass for the owner's.** Their messages stay out of UNETI AI's learning and memory, show on the owner's Team page with the sender's name, and they never see server errors or the owner's plan details.
+
+## [0.750.1] - 2026-12-17
+### Fixed
+- **Customer bots no longer send UNETI AI's internal notices.** Notices such as "stuck repeating a step" or "out of tool rounds" now fail the turn: the customer gets nothing and the person on duty is alerted like any failed turn (#2481).
+- **Customer bots no longer open with narration of their own lookup**, such as "I have enough information, so here is the reply:" (#2490).
+- **Full-access bots on the ChatGPT plan get new rules on the next turn.** Rules added after the first message used to miss an open conversation (#2468).
+- **Bot channel settings are no longer renamed to `.hong` when a file is only briefly unreadable.** Only a truly broken file is set aside, and an earlier copy is never overwritten. The MCP connection list is no longer saved empty over the real file (#2505, #2512).
+- **UNETI AI no longer holds hundreds of connections to the conversation store.** Each thread closes its connection when it ends, readers are capped at 16, and on macOS UNETI AI raises the open-file limit itself (#2512).
+- **The brain backup no longer gets stuck on one huge text file.** Text files over 50 MB are skipped and named on the sync page (change the cap with `UNETI_SYNC_TEXT_MAX_MB`, at most 95 MB). A backup already stuck because GitHub refused a file over 100 MB clears itself (#2513).
+- **Zalo bots send an approved multi-message reply in full**, up to 8 messages (#2291).
+- **Reports sent over Telegram are formatted like chat replies and arrive in full**, split into up to 8 messages instead of cut at 3,900 characters. Tables become rows and local links become their labels (#2470).
+- **Assistants are no longer marked missing while their file is still there.** UNETI AI Core always shows, and inherited assistants and accented file names on macOS are recognised (#2500).
+- **On phones, system Back on the Chatbot page returns to the list** instead of leaving the app (#2445).
+- **The background-job watcher skips git's fsmonitor process**, and its notices follow the screen language (#2446).
+- **The group reply filter knows which group a message came from** (#2287).
+- **A Docker update that did not take is reported on the Updates page.** It names both versions and the commands to run, instead of waiting 10 minutes and pointing to update.log (#2514).
+
+## [0.750.0] - 2026-12-17
+### Added
+- The owner can give one account Grok Build's or Antigravity's own tools, through the permission provider (question `kind: "engine"`). Without it both engines answer as before.
+- A granted Grok reads files with its own tools only; files are written through UNETI AI's tools, with that person's rights. Grok's own web tools are off; web search goes through UNETI AI's tools. An unknown step stops the turn.
+- A granted Antigravity runs its own tools in an empty scratch folder. Reaching outside it or running a command is still always refused.
+- A warning and a label for each engine, for the member screen to reuse.
+### Security
+- The grant is asked again while the turn runs, each time the engine reports something. Taken back, the turn stops and its text is dropped.
+- Every grant and every revoke is written to the security log.
+
+## [0.749.2] - 2026-12-17
+### Security
+- **An account given a sub brain no longer sees anything of its main brain unless it is given the main brain too.** Before, that account's chat turn could still load the main brain's skills, find them, and read the main brain's assistants, skills and workflows in the sub brain's index file. The main brain's skills, assistants, workflows, shared memory and wiki now reach only someone who may open the main brain. Given it, the account reads it (read only); taken back, it stops at the next call.
+- **An account's chat turn uses only the brain its chat is in.** When Claude Code or Antigravity calls the hub for that account, the hub no longer takes another brain named in the call, and no longer falls back to the brain the owner opened last when the call names none. The brain grant is asked again at every call.
+- A sub brain's `UNETI/index.md` now lists only its own items, with one line pointing at the main brain's index.
+### Improved
+- Added an isolation acceptance suite: a test account walks every door (every engine's toolkit, the hub, the system prompt, the chat, Telegram, Zalo, every owner web route, plugin pages, background work) and gets nothing outside the brain it was given.
+- A sub brain's skill search now refreshes when its main brain adds or changes a skill.
+
+## [0.749.1] - 2026-12-17
+### Improved
+- **Claude Code chats say when a turn has no UNETI AI tools.** If Claude could not connect the tool hub or the plugin tools such as Zalo, the chat shows one line naming what failed, instead of the assistant only saying it has no tools. The server log gets a `[claude mcp]` line as evidence, and the next turn starts a new Claude process.
+
+## [0.749.0] - 2026-12-16
+### Added
+- **Sub brains.** When you create a brain, choose where it goes: a main brain, or a sub brain inside a main brain. A sub brain reads everything in its main brain and shares its assistants, skills and workflows; its own notes and memory stay in it.
+- **The brain picker lists sub brains under their main brain.** Each group folds into one "N sub brains" line, only the group in use opens by itself, and "Add a sub brain" sits inside the group. The (i) beside the title explains sub brains. The top button reads "Main brain › Sub brain".
+### Improved
+- Long brain names now wrap instead of being cut.
+- The brain picker asks for node counts only for the rows it shows, so many sub brains in a closed group do not slow it down.
+
+## [0.748.4] - 2026-12-16
+### Improved
+- A sub brain sees and uses the agents, skills and workflows of its main brain. One of the same name in the sub brain wins. Editing an inherited one makes the sub brain's own copy first, so the main brain is never changed.
+
+## [0.748.3] - 2026-12-16
+### Improved
+- Groundwork for sub brains: a brain can name its main brain. In a sub brain UNETI AI knows where the main brain is, loads its shared memory (read only) and can read its notes, while everything written stays in the sub brain. A sub brain cannot be the default, and a main brain that still has sub brains cannot be deleted yet. The screens to create one come in a later release.
+
+## [0.748.2] - 2026-12-16
+### Fixed
+- Eleven test files written for pytest ran none of their tests in CI and still showed green. Each now hands itself to pytest when run, and a new check fails when a test file lacks that.
+### Improved
+- Rebuilding the memory index after one memory changes is about three times faster in a brain with a few thousand memories.
+
+## [0.748.1] - 2026-12-16
+### Security
+- **Antigravity turns of chatbots and of accounts other than the owner no longer read or write the machine's shared temp folder.** Measured on a real machine: Antigravity asks permission before anything outside its working folder, except the system temp folder. Each turn now gets its own temp folder inside its own empty folder, so agy reaches nothing outside without UNETI AI refusing it.
+- **The Antigravity bot isolation tests now really run in CI.** The file had no runner, so CI reported it green without checking anything.
+
 ## [0.748.0] - 2026-12-16
 ### Added
 - **An account other than the owner talks to UNETI AI through Telegram or Zalo under its own rights.** Each account has one switch per channel. Once on, the person gets a six-digit code, sends it to the owner's bot from a private chat, and from then on messages run exactly like their web chat: same brains, same rights, same model. Text only, no owner commands, /unlink to unlink.

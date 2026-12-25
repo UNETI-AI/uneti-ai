@@ -78,7 +78,8 @@
 
   function goLabel(it) {
     if (it.channel === "store:updates") return t("noti.go_store");
-    if (/^chatbot-chat:/.test(String(it.channel || ""))) return t("noti.go_reply");
+    if (/^locked:/.test(String(it.channel || ""))) return t("noti.go_lock");
+    if (/^(?:chatbot-chat|me-inbox):/.test(String(it.channel || ""))) return t("noti.go_reply");
     if (it.source === "mytask" || it.source === "habit") return t("noti.go_task");
     return t(it.session_id ? "noti.go_chat" : "noti.go_core");
   }
@@ -100,7 +101,7 @@
       esc(t("noti.more")) + '" title="' + esc(t("noti.more")) + '">' + (icon("ellipsis") || "&middot;&middot;&middot;") + "</button></div>" +
       '<div class="noti-row-t">' + esc(title) + "</div>" + (sub ? '<div class="noti-row-s">' + esc(sub) + "</div>" : "") +
       (why ? '<span class="noti-why">' + esc(t(why)) + "</span>" : "") +
-      (!news && r.cat === "need" && r.unread ? '<div class="noti-row-act"><button type="button" class="noti-go" data-noti-go>' +
+      (!news && r.cat === "need" && r.unread && !A.member() ? '<div class="noti-row-act"><button type="button" class="noti-go" data-noti-go>' +
         esc(goLabel(it)) + "</button></div>" : "") +
       (!news && S.note[it.id] ? '<p class="noti-react-note">' + esc(S.note[it.id]) + "</p>" : "") + pop + "</article>";
   }
@@ -113,6 +114,8 @@
       return '<div class="noti-pop" role="menu">' + (r.unread ? b("read", "check", t("noti.mk_read")) : "") +
         b("hide", "eye-off", t("noti.mk_hide")) + "</div>";
     }
+    // A member's notice (2026-12-17): only "mark read"; UNETI AI Core's feedback and delete are the owner's routes.
+    if (A.member()) return '<div class="noti-pop" role="menu">' + b("read", "check", t("noti.mk_read")) + "</div>";
     var re = it.reaction || {};
     return '<div class="noti-pop" role="menu">' + (r.unread ? b("read", "check", t("noti.mk_read")) : "") +
       b("needed", "bell", t("noti.mk_useful"), re.axis === "needed") + b("not_needed", "bell-off", t("noti.mk_mute"), re.axis === "not_needed") +

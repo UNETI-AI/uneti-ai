@@ -249,6 +249,21 @@ def _same_resource(a, b):
             == (y.scheme.lower(), y.netloc.lower(), bare(y.path), y.query))
 
 
+def usable_endpoint(endpoint, mcp_url) -> bool:
+    """An address from OAuth metadata that UNETI AI may open in the owner's browser or send the grant to: https with a host.
+    Plain http only when the endpoint is on this machine or the MCP url itself is plain http (a LAN server the owner
+    typed that way). The metadata comes from the MCP server, so any other scheme (`javascript:`, `data:`, `file:`) is
+    refused here: the dashboard would open it (2026-12-22)."""
+    try:
+        e = urllib.parse.urlsplit(str(endpoint or "").strip())
+        if not e.hostname or e.scheme not in ("http", "https"):
+            return False
+        return (e.scheme == "https" or is_loopback(endpoint)
+                or urllib.parse.urlsplit(str(mcp_url or "")).scheme == "http")
+    except ValueError:
+        return False
+
+
 async def _discover(url):
     """Tìm authorization server metadata cho 1 MCP url. Trả dict metadata hoặc None."""
     async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
@@ -335,7 +350,10 @@ async def _discover(url):
                 r = await client.get(c)
                 if r.status_code == 200:
                     md = r.json()
-                    if md.get("authorization_endpoint") and md.get("token_endpoint"):
+                    if (usable_endpoint(md.get("authorization_endpoint"), url)
+                            and usable_endpoint(md.get("token_endpoint"), url)):
+                        if not usable_endpoint(md.get("registration_endpoint"), url):
+                            md.pop("registration_endpoint", None)
                         md["_www_scope"], md["_prm_scopes"] = www_scope, prm_scopes
                         md["_prm_resource"] = prm_resource
                         return md
@@ -462,6 +480,15 @@ def loopback_redirect() -> str:
     address into UNETI AI (`finish_from_url`)."""
     port = str(os.getenv("UNETI_PORT", "7777") or "7777").strip()
     return f"http://127.0.0.1:{port}/connect/oauth/callback"
+
+
+def short_callback_allowed(state, peer, headers):
+    """Only a local browser completing an opt-in, still pending loopback flow."""
+    uri = loopback_redirect().replace("/connect/oauth/callback", "/callback")
+    pending = _pending.get(state) or {}
+    return (peer == "127.0.0.1" and headers.get("host") == urllib.parse.urlsplit(uri).netloc
+            and not any(h.lower().startswith(("forwarded", "x-forwarded-", "x-real-ip")) for h in headers)
+            and pending.get("redirect_uri") == uri and time.time() - pending["ts"] <= _PENDING_TTL)
 
 
 def _redirect_refused(error: str, detail: str) -> bool:
@@ -614,6 +641,15 @@ async def start_auth(conn_id, redirect_uri, _retry=0, after=None):
         dcr_detail = ""      # error_description máy chủ trả về khi DCR bị từ chối (để báo minh bạch)
         dcr_mismatch = False
         redirect_refused = False
+        # Native MCP only. Never infer a short callback from a provider's response.
+        hosts = {s.strip().lower() for s in os.getenv("UNETI_MCP_SHORT_CALLBACK_HOSTS", "").split(",") if s.strip()}
+        short = urllib.parse.urlsplit(conn["url"]).hostname in hosts and _lands_here(redirect_uri, loopback_redirect())
+        if short:
+            redirect_uri = loopback_redirect().replace("/connect/oauth/callback", "/callback")
+        previous = ent.get("loopback_redirect", "")
+        was_short = urllib.parse.urlsplit(previous or "").path == "/callback"
+        if (short and previous != redirect_uri) or (not short and was_short):
+            client_id = ""
         if client_id and ent.get("loopback_redirect"):
             # A client registered for the loopback callback (#2289) only ever gets its code there.
             paste = not _lands_here(redirect_uri, ent["loopback_redirect"])
@@ -621,6 +657,8 @@ async def start_auth(conn_id, redirect_uri, _retry=0, after=None):
         if not client_id and md.get("registration_endpoint"):
             client_id, dcr_error, dcr_detail, dcr_mismatch = await _register(md["registration_endpoint"], redirect_uri)
             ent.pop("loopback_redirect", None)
+            if client_id and short:
+                ent["loopback_redirect"] = redirect_uri
             redirect_refused = not client_id and not dcr_mismatch and _redirect_refused(dcr_error, dcr_detail)
             if redirect_refused and not is_loopback(redirect_uri):
                 loop = loopback_redirect()

@@ -106,6 +106,8 @@ you **must set a `DOMAIN_NAME` variable**:
      VPS IP.
    - `UNETI_ADMIN_USER`: the username, `admin` by default.
    - `UNETI_ADMIN_PASSWORD` sets the admin password. If empty, create the account right after installing, as in Way B.
+   - `UNETI_REQUIRE_SETUP_CODE` and `UNETI_RESET_2FA`: leave empty. Fill one only when needed: to require a code for the
+     first account, or to remove 2FA once when locked out (see `docs/en/14-security-and-accounts.md`).
 
    The older technical fields such as `UNETI_HOST`, `UNETI_PORT`, the state and brain paths and
    `CLAUDE_CWD` have been cleared from the form; the Docker image still uses the right defaults.

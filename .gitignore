@@ -63,6 +63,9 @@ server/.login_networks.json
 # Accounts besides the owner's: ids and password hashes (accounts.py). Its staged copy while it is being written too.
 server/.accounts.json
 server/..accounts.json.*.tmp
+# Invite links of those accounts: token hashes and expiry (invites.py), with its staged copy.
+server/.invites.json
+server/..invites.json.*.tmp
 server/.oauth_mcp.json
 server/mcp_audit.jsonl*
 # Thư mục CHỨA CREDENTIAL do kết nối sinh ra lúc chạy. connector-cred là kho token mà một số
@@ -72,6 +75,8 @@ server/connector-home/
 server/connector-files/
 server/connector-cred/
 server/purge-trash/
+# Which brains the owner opened to the others, and the start scripts of the wall between brains (brain_wall.py).
+server/brain-wall/
 # Sign-in folders of extra plan accounts (plan_accounts.py): Codex auth.json, Grok and Claude logins, and the Google
 # token file of an extra Antigravity account. install.sh points UNETI_STATE_DIR at server/, so they sit in the checkout.
 server/accounts/
@@ -244,6 +249,9 @@ server/engine_down_notified.json
 server/push_policy.json
 server/client_errors.json
 server/client_errors.tmp
+# Daily install count (install_ping.py): this install's random id and last sent day, never part of the repo.
+server/install_ping.json
+server/install_ping.json.tmp
 
 # Desktop installers built by packaging/ (CI publishes them on the "desktop" release)
 /dist/

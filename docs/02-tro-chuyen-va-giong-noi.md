@@ -263,7 +263,7 @@ Thẻ ghim còn là **lối quay lại**: bấm vào thẻ là file mở lại t
 
 Chiều ngược lại cũng có: UNETI AI đưa được ảnh và file trong brain vào thẳng câu trả lời.
 
-- **Ảnh**: UNETI AI viết `![mô tả](attachments/ten-anh.png)` và dashboard vẽ ra ảnh thật trong bong bóng chat. Bấm vào ảnh là mở đúng vị trí file đó trong trang **Tệp tin**.
+- **Ảnh**: UNETI AI viết `![mô tả](attachments/ten-anh.png)` và dashboard vẽ ra ảnh thật trong bong bóng chat. Bấm vào ảnh là mở đúng vị trí file đó trong trang **Tệp tin**. Ảnh nằm ở một trang ngoài mà UNETI AI chưa biết thì hiện thành nút **Bấm để tải ảnh**: bấm một lần, từ đó ảnh của trang ấy tự hiện trên máy này. Ảnh trong brain và ảnh từ các dịch vụ lớn (Facebook, Zalo, TikTok, Shopee...) vẫn hiện ngay.
 - **File khác** (pdf, docx, xlsx...): UNETI AI viết link markdown, bấm vào mở file trong trang Tệp tin.
 - **Đường dẫn trong dấu nháy ngược** kiểu `UNETI/loops/bao-cao-sang.md` cũng tự thành link mở file.
 - **Wikilink** `[[Tên note]]` thành link điều hướng kiểu Wikipedia, bấm vào là UNETI AI đi tìm đúng note trong vault rồi mở ra.

@@ -1,0 +1,328 @@
+const assert = require("node:assert/strict");
+const { target, select } = require("../../dashboard/cloud-execution.js");
+for (const provider of ["openai-oauth", "anthropic-cli", "gemini", "grok-cli", "openai", "anthropic", "openrouter", "ollama"]) {
+  const cloud = ["openai-oauth", "anthropic-cli"].includes(provider);
+  assert.equal(target(null, cloud), "");
+  const a = select(null, "org/a", "main");
+  assert.equal(target(a, cloud), cloud ? "cloud" : "local");
+  const b = { ...a, base_ref: "develop", target_preference: "local" };
+  assert.equal(target(select(b, "org/a"), cloud), "local");
+  assert.equal(select(b, "org/a").base_ref, "develop");
+  assert.equal(select(b, "org/b").target_preference, "auto");
+  assert.equal(target(select(b, ""), cloud), "");
+}
+const fresh = select(null, "org/app", "main", "local");
+assert.equal(target(fresh, true), "local");
+const chosen = {...fresh, target_preference:"cloud"};
+assert.equal(target(select(chosen, "org/app", "main", "local"), true), "cloud");
+assert.equal(target(select(chosen, "org/other", "main", "local"), true), "local");
+console.log("8 connection variants, no repo, replacement and preference OK");
+
+// A late history response from turn A must not replace the live status or revive A's CI during B.
+(async () => {
+  const vm = require("node:vm");
+  const fs = require("node:fs");
+  const note = { replaceChildren(){}, append(...parts) { this.textContent += parts.map(p => p.textContent ?? p).join(""); } };
+  const elements = {executionNote: note, executionProject: {lastChild:{}}};
+  const page = {
+    UnetiSessions: {current: () => "s", brain: () => "brain"}, addEventListener() {}, t: key => key,
+  };
+  const state = {binding:{full_name:"org/app",locked_at:1,effective_target:"cloud"},
+    run:{run_id:"A",status:"completed",ci:"red",head_sha:"a".repeat(40),branch:"work",last_seq:2},events:[]};
+  const response = {ok:true,json:async () => state};
+  const sandbox = { window:page, URLSearchParams, fetch:async () => response,
+    document:{readyState:"loading",addEventListener(){},createElement:() => ({}),getElementById:id => elements[id]} };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../../dashboard/cloud-execution.js"),"utf8"),sandbox);
+  const ui = page.UnetiExecution;
+  await ui.reconnect();
+  assert.match(note.textContent, /execution[.]ci_red/);
+  let finish;
+  sandbox.fetch = () => new Promise(resolve => { finish = resolve; });
+  const delayed = ui.reconnect();
+  ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:1,type:"status",payload:{status:"submitted"}}});
+  assert.equal(note.textContent, "execution.submitted");
+  finish(response);
+  await delayed;
+  assert.equal(note.textContent, "execution.submitted");
+  ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:2,type:"status",payload:{status:"completed"}}});
+  ui.event({session_id:"s",event:{sid:"s",run_id:"B",seq:1,type:"status",payload:{status:"submitted"}}});
+  ui.event({session_id:"s",event:{sid:"s",run_id:"A",seq:3,type:"status",payload:{status:"failed"}}});
+  assert.equal(note.textContent, "");  // The answer is in the chat, so a finished turn needs no line of its own.
+
+  sandbox.fetch = async () => response;
+  sandbox.Event = class {};
+  elements.chatInput = {dispatchEvent(){}};
+  const delivered = [];
+  const queue = text => ui.enqueue(text, "", (msg, send) => delivered.push([msg, send]));
+  state.run = {run_id:"C", status:"running", last_seq:1};
+  await ui.reconnect();
+  assert.ok(queue("after C"));
+  state.run = {run_id:"C", status:"failed", last_seq:2};
+  await ui.reconnect(); // turn_done was lost
+  assert.deepEqual(delivered, [["after C",false]]);
+  state.run = {run_id:"D", status:"running", last_seq:1};
+  await ui.reconnect();
+  assert.ok(queue("after D"));
+  state.run = {run_id:"E", status:"completed", last_seq:2};
+  await ui.done("s");
+  assert.deepEqual(delivered[1], ["after D",false]);
+  state.run = {run_id:"F", status:"submitted", last_seq:1};
+  await ui.reconnect();
+  assert.ok(queue("after F"));
+  state.run = {run_id:"F", status:"completed", last_seq:2};
+  await ui.done("s");
+  assert.deepEqual(delivered[2], ["after F",true]);
+  assert.equal(delivered.length,3);
+
+  // The page learns with the first reply that this turn can be stopped, and redraws the Stop button by itself.
+  let redrawn = 0;
+  page.UnetiSyncActiveUI = () => { redrawn++; };
+  assert.ok(ui.unstoppable());
+  state.stop = true;
+  state.run = {run_id:"G", status:"running", last_seq:1};
+  await ui.reconnect();
+  assert.ok(!ui.unstoppable() && redrawn === 1);
+
+  // What the line says while the turn goes on, also after the page read the turn again.
+  const says = async (payload, key) => {
+    ui.event({session_id:"s",event:{sid:"s",run_id:"G",seq:++state.run.last_seq,type:"status",payload}});
+    assert.equal(note.textContent, "execution." + key);
+    await ui.reconnect();
+    assert.equal(note.textContent, "execution." + key);
+  };
+  // The same states name Claude in a Claude chat.
+  Object.assign(state.binding, {provider:"anthropic-cli"});
+  await says({status:"running"}, "claude_running");
+  state.run.status = "needs_input";
+  await ui.reconnect();
+  assert.equal(note.textContent, "execution.claude_needs_input");
+  state.run.status = "running";
+  Object.assign(state.binding, {provider:"openai-oauth"});
+  await says({status:"running", recovering:true}, "recovering");
+  await says({status:"running"}, "running");
+  assert.equal(ui.stopping(), false);
+  // Stop: said at once, and a message sent before the turn has really ended waits for it instead of coming back.
+  ui.stopped();
+  assert.equal(note.textContent, "execution.stopping");
+  assert.ok(ui.stopping());
+  assert.ok(queue("after the stop"));
+  state.run = {run_id:"G", status:"canceled", last_seq:state.run.last_seq + 1};
+  await ui.done("s");
+  assert.deepEqual(delivered.pop(), ["after the stop", true]);
+  assert.equal(ui.stopping(), false);
+
+  // A page that comes back gets the steps it missed, once.
+  const steps = [];
+  page.UnetiCloudSteps = (id, events) => steps.push(...events.map(e => [id, e.type, e.detail || ""]));
+  state.run = {run_id:"H", status:"running", last_seq:3};
+  state.events = [{sid:"s",run_id:"H",seq:1,type:"status",payload:{status:"running"}},
+    {sid:"s",run_id:"H",seq:2,type:"tool_call",payload:{tool:"command_execution",detail:"npm test"}}];
+  await ui.reconnect();
+  await ui.reconnect();
+  assert.deepEqual(steps.filter(s => s[1] === "tool_call"), [["s", "tool_call", "npm test"]]);
+  state.events = [];
+  state.run = {run_id:"G2", status:"running", last_seq:1};
+  await ui.reconnect();
+
+  // The reason of a failed turn is still there after the turn is read again.
+  ui.event({session_id:"s",event:{sid:"s",run_id:"G2",seq:2,type:"status",payload:{status:"failed",error:"failed",detail:"why"}}});
+  state.run = {run_id:"G2", status:"failed", error:"failed", last_seq:2};
+  await ui.reconnect();
+  assert.equal(note.textContent, "execution.failed why");
+
+  // A rejected first PUT must never turn a restored Cloud draft into a Local chat.
+  page.UnetiSessions.current = () => "new";
+  page.UnetiModelBar = {selection: () => ({provider:"openai-oauth", model:"test"})};
+  const info = {picker:true, account_ref:"main", providers:["openai-oauth"], modes:{"openai-oauth":"chat"}, local:true};
+  const request = {...chosen, effective_target:"cloud"};
+  let inherited = {};
+  sandbox.fetch = async (url, opts) => {
+    if (opts.method === "PUT") return {ok:false,json:async () => ({code:"ref_changed"})};
+    return {ok:true, json:async () => url.startsWith("/github/session/")
+      ? {binding:inherited,run:{},events:[]} : {...info}};
+  };
+  await assert.rejects(ui.claim("new", request), /ref_changed/);
+  await ui.release("new", "ref_changed");
+  assert.ok(ui.remote());
+  inherited = {...fresh, revision:0};
+  await ui.reconnect();
+  assert.ok(ui.remote());
+  assert.equal(ui.pick().full_name, "org/app");
+  // Codex needs no setup step: the same draft can be sent again at once, still to Cloud.
+  assert.equal(ui.beforeSend(false,false,"draft").effective_target, "cloud");
+})().then(places).catch(error => { console.error(error); process.exitCode = 1; });
+
+// A new chat, from the choice of a place to the first message, for each way a model can run in Cloud.
+async function places() {
+  const vm = require("node:vm");
+  const fs = require("node:fs");
+  const source = fs.readFileSync(require.resolve("../../dashboard/cloud-execution.js"), "utf8");
+  const vi = require("../../dashboard/i18n/vi.json");
+  const store = initial => { const m = new Map(Object.entries(initial)); return {
+    getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
+  async function open(provider, local, cap = {}, link = {}) {
+    const opened = [], copied = [], asked = [];
+    const element = tag => ({ tag, children: [], dataset: {}, style: {}, textContent: "", lastChild: {},
+      setAttribute(){}, addEventListener(){}, insertAdjacentHTML(){}, remove(){}, dispatchEvent(){}, close(){ this.open = false; },
+      showModal(){ this.open = true; }, classList: {toggle(){}}, querySelector: () => null,
+      click(){ if (tag === "a") opened.push(this.href); },
+      prepend(){}, replaceChildren(...parts){ this.children = parts; this.textContent = ""; },
+      append(...parts){ this.children.push(...parts); this.textContent += parts.map(p => p.textContent ?? p).join(""); } });
+    const elements = {};
+    const page = { UnetiSessions: {current: () => "", brain: () => "brain"}, addEventListener(){}, t: key => vi[key] ?? key,
+      UnetiActs: {copy: async text => { copied.push(text); return true; }},
+      UnetiModelBar: {selection: () => ({provider, model: "m"})} };
+    const info = { ok: true, picker: true, account_ref: "main", providers: ["openai-oauth", "anthropic-cli"], local: true,
+      modes: {"openai-oauth": "chat", "anthropic-cli": "handoff"}, default_branch: "main", reason: "", ...cap };
+    const sandbox = { window: page, URLSearchParams, JSON, Event: class {}, localStorage: local, sessionStorage: store({}),
+      navigator: {clipboard: {writeText: async text => { copied.push(text); }}},
+      setTimeout: () => 0,
+      fetch: async (url, opts = {}) => {
+        if (!url.startsWith("/github/claude-link")) return {ok: true, json: async () => ({...info})};
+        if (opts.method) asked.push([opts.method, url, JSON.parse(opts.body)]);
+        const reply = link.answer?.(url, opts) || {ok: true, ...link};
+        return {ok: reply.ok !== false, json: async () => reply};
+      },
+      document: {readyState: "complete", addEventListener(){}, createElement: element, body: element("body"),
+        getElementById: id => elements[id] ??= element(id)} };
+    vm.runInNewContext(source, sandbox);
+    await new Promise(resolve => setImmediate(resolve));
+    const tick = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+    const dialog = () => elements.executionDialog;
+    const all = n => [n, ...(n?.children || []).flatMap(c => typeof c === "string" ? [] : all(c))];
+    const find = label => all(dialog()).find(n => n?.onclick && n.children.some(c => c.textContent === vi["execution." + label]));
+    const press = async label => { await find(label).onclick(); await tick(); };
+    const says = label => all(dialog()).some(n => n?.textContent === vi["execution." + label]);
+    const send = async message => { assert.equal(page.UnetiExecution.beforeSend(false, false, message), false); await tick(); };
+    return {ui: page.UnetiExecution, note: elements.executionNote, opened, copied, asked, dialog, all, find, press, says, send, info};
+  }
+  const PLACES = "uneti.execution.place";
+  const text = key => vi["execution." + key];
+
+  // With nothing picked before, the chat runs on this machine and says so without a warning line.
+  let page = await open("openai-oauth", store({}));
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.ui.remote(), false);
+  assert.equal(page.note.textContent, "");
+  assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "local");
+
+  // Cloud picked once stays picked for that kind of model, and Codex sends at once.
+  page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.ui.remote(), true);
+  assert.equal(page.note.textContent, "");
+  assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "cloud");
+  assert.equal(page.opened.length, 0);
+  page = await open("anthropic-cli", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.ui.remote(), false);
+
+  // What is missing is named, and the message stays in the box.
+  page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}), {reason: "login"});
+  await page.ui.choose("org/app", "main");
+  assert.ok(page.note.textContent.startsWith(text("login")));
+  assert.ok(page.note.children.some(b => b.textContent === text("openModels")));
+  assert.equal(page.ui.beforeSend(false, false, "hi"), false);
+
+  // Without a link the message can go to the page of Claude, with the project and the text filled in. The chat here
+  // never claims to be running it.
+  const claude = {[PLACES]: '{"anthropic-cli":"cloud"}'};
+  page = await open("anthropic-cli", store(claude));
+  await page.ui.choose("org/app", "main");
+  assert.ok(page.note.textContent.startsWith(text("handoff")));
+  await page.send("Fix a + b & c");
+  assert.equal(page.opened.length, 0);
+  await page.press("linkOnce");
+  let link = new URL(page.opened[0]);
+  assert.equal(link.origin + link.pathname, "https://claude.ai/code");
+  assert.equal(link.searchParams.get("repositories"), "org/app");
+  assert.equal(link.searchParams.get("prompt"), "Fix a + b & c");
+  assert.ok(!page.opened[0].includes("+"));  // The Claude app reads a plus sign as a plus sign.
+  assert.ok(page.note.textContent.startsWith(text("opened")));
+  assert.equal(page.ui.locked(), false);
+
+  // The link has no field for a branch, so another branch goes into the message.
+  page = await open("anthropic-cli", store(claude));
+  await page.ui.choose("org/app", "dev");
+  await page.send("Fix it");
+  await page.press("linkOnce");
+  link = new URL(page.opened[0]);
+  assert.ok(link.searchParams.get("prompt").endsWith("\n\nFix it"));
+
+  // A message too long for a link is copied instead of being cut.
+  page = await open("anthropic-cli", store(claude));
+  await page.ui.choose("org/app", "main");
+  const long = "x".repeat(9000);
+  await page.send(long);
+  await page.press("linkOnce");
+  assert.ok(page.opened[0].length < 200);
+  assert.deepEqual(page.copied, [long]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(page.note.textContent.startsWith(text("opened_copied")));
+
+  // The way to the page of Claude stays open when linking is not possible at all.
+  page = await open("anthropic-cli", store(claude), {}, {answer: () => ({ok: false, code: "linkDomain"})});
+  await page.ui.choose("org/app", "main");
+  await page.send("hi");
+  assert.ok(page.says("linkDomain"));
+  await page.press("linkOnce");
+  assert.equal(page.opened.length, 1);
+
+  // Linking: the four steps, the values to copy, and what the server says when a pasted value is wrong.
+  const setup = {file: "missing", pull: "", linked: false, domain: "uneti.example", variables: "UNETI_CLOUD_URL=u\nUNETI_CLOUD_KEY=k",
+    prompt: "Carry it out"};
+  page = await open("anthropic-cli", store(claude), {}, setup);
+  await page.ui.choose("org/app", "main");
+  await page.send("hi");
+  for (const [label, value] of [["linkCopyDomain", setup.domain], ["linkCopyVars", setup.variables], ["linkCopyPrompt", setup.prompt]]) {
+    await page.press(label);
+    assert.equal(page.copied.pop(), value);
+  }
+  setup.file = "pull"; setup.pull = "https://github.com/org/app/pull/1";
+  await page.press("linkFileAdd");
+  assert.deepEqual(page.asked.pop(), ["POST", "/github/claude-link/file", {full_name: "org/app"}]);
+  assert.ok(page.all(page.dialog()).some(n => n?.href === setup.pull));
+  setup.answer = (url, opts) => opts.method === "PUT" ? {ok: false, code: "linkKey"} : null;
+  const fields = page.all(page.dialog()).filter(n => n?.tag === "input");
+  assert.deepEqual(fields.map(f => f.type), ["url", "password"]);
+  fields[0].value = "address"; fields[1].value = "wrong";
+  await page.press("linkSave");
+  assert.deepEqual(page.asked.pop(), ["PUT", "/github/claude-link", {full_name: "org/app", address: "address", token: "wrong"}]);
+  assert.ok(page.says("linkKey") && page.dialog().open);
+  setup.answer = null;
+  page.info.mode = "chat";
+  await page.press("linkSave");
+  assert.equal(page.dialog().open, false);
+  assert.equal(fields[1].value, "");
+  assert.equal(page.note.textContent, "");
+  // Linked: Send starts it from this chat, like Codex.
+  assert.equal(page.ui.beforeSend(false, false, "hi").effective_target, "cloud");
+  assert.equal(page.opened.length, 0);
+
+  // A secret or an attached file never leaves this machine, and each refusal names its own cause.
+  page = await open("anthropic-cli", store(claude));
+  await page.ui.choose("org/app", "main");
+  assert.equal(page.ui.beforeSend(false, false, "API_KEY=abc"), false);
+  for (const cause of ["context", "voice", "command"]) {
+    assert.equal(page.ui.beforeSend(cause, false, "Read this"), false);
+    assert.ok(page.note.textContent.startsWith(text(cause)));
+  }
+  assert.equal(page.opened.length, 0);
+  page = await open("openai-oauth", store({[PLACES]: '{"openai-oauth":"cloud"}'}));
+  await page.ui.choose("org/app", "main");
+  page.ui.beforeSend("voice", false, "Read this");
+  assert.equal(page.ui.beforeSend("", false, "Read this").effective_target, "cloud");
+  assert.equal(page.note.textContent, "");  // The note of a refused message does not outlive the next send.
+
+  // Plain typed text goes to the cloud even when the saved call engine is live and no call is on.
+  const shell = fs.readFileSync(require.resolve("../../dashboard/app.js"), "utf8");
+  const rule = shell.match(/const cloudRefusal = ([^;]+);/)[1];
+  assert.ok(shell.includes("beforeSend(cloudRefusal,") && shell.includes("enqueue(msg, cloudRefusal,"));
+  const refusal = state => vm.runInNewContext(rule, {atts: [], _tuGiong: false, handsFree: false, voiceMode: "live",
+    _slash: {type: "passthrough"}, ...state});
+  assert.equal(refusal({}), "");
+  assert.equal(refusal({atts: [{path: "a.txt"}]}), "context");
+  assert.equal(refusal({handsFree: true}), "voice");
+  assert.equal(refusal({_slash: {type: "prefix"}}), "command");
+  console.log("remembered place, Codex send, missing login and Claude handoff OK");
+}

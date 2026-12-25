@@ -27,7 +27,7 @@ Once setup is done, the related items sit on the navigation rail on the left. Th
 |---|---|---|
 | Connections | **Models** | Change the main model, sign providers in and out (see [Models & engines](../10-models-va-engine.md)) |
 | System | **Settings** | Five tabs: General, Voice, Mascot, Usage, Updates |
-| System | **Share links** | View, copy and revoke public links |
+| Work | **Sharing** | Everything shared with other people: public links, and what a plugin shared with a team or one person. Revoke on each row |
 | System | **Account** | Change the password, sign out, disable login (see [Security & accounts](../14-bao-mat-tai-khoan.md)) |
 
 ## Step by step
@@ -40,7 +40,7 @@ Choose the interface language, time zone, your name and the assistant's name. Pi
 
 On the computer running UNETI AI, open `http://localhost:7777` for automatic verification. If you set `UNETI_ADMIN_PASSWORD`, sign in with the existing account.
 
-From this version a first install needs no activation code: whoever opens the UNETI AI link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `UNETI_ADMIN_PASSWORD`). If a stranger got there first, set `UNETI_ADMIN_PASSWORD` and `UNETI_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; UNETI AI resets the account to your password and signs every session out. A plain restart is not enough. To require a code as before, set `UNETI_REQUIRE_SETUP_CODE=1`. UNETI AI then prints a code to its logs on the line `UNETI ACTIVATION CODE` at each start (it works for 24 hours), or run `docker compose exec uneti python server/admin_setup.py` for a 15-minute code.
+From this version a first install needs no activation code: whoever opens the UNETI AI link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `UNETI_ADMIN_PASSWORD`). If a stranger got there first, set `UNETI_ADMIN_PASSWORD` and `UNETI_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; UNETI AI resets the account to your password and signs every session out. A plain restart is not enough. That person had full control of UNETI AI, so on a fresh machine with no data yet the safest way is to delete its data (the volumes) and install again; on a machine that already holds data, go through the accounts, connections, plugins and scheduled work. To require a code as before, set `UNETI_REQUIRE_SETUP_CODE=1`. UNETI AI then prints a code to its logs on the line `UNETI ACTIVATION CODE` at each start (it works for 24 hours), or run `docker compose exec uneti python server/admin_setup.py` for a 15-minute code.
 
 Choose a username and enter your password twice (at least eight characters). You can also select **Generate password**. Save it in a password manager before pressing **Continue**.
 
@@ -86,7 +86,7 @@ Full detail on each provider and model: [Models & engines](../10-models-va-engin
 
 ## The Settings page: five tabs
 
-Open **Settings** (**System** group on the rail). The page has five tabs: **General**, **Voice**, **Mascot**, **Usage**, **Updates**. Share links and Account remain separate System menu items. On a phone, swipe the tab row horizontally to reach the remaining tabs.
+Open **Settings** (**System** group on the rail). The page has five tabs: **General**, **Voice**, **Mascot**, **Usage**, **Updates**. Account remains a separate System menu item; Sharing sits in the Work group. On a phone, swipe the tab row horizontally to reach the remaining tabs.
 
 ### General tab: System
 
@@ -210,7 +210,7 @@ Below the update panel is the version changelog: what each release added, pagina
 
 ## Public server: create the admin early and turn on 2FA
 
-From this version a first install needs no activation code: whoever opens the UNETI AI link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `UNETI_ADMIN_PASSWORD`). If a stranger got there first, set `UNETI_ADMIN_PASSWORD` and `UNETI_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; UNETI AI resets the account to your password and signs every session out. A plain restart is not enough.
+From this version a first install needs no activation code: whoever opens the UNETI AI link before an account exists can create the owner account, so open the link and create yours right after installing (or preset `UNETI_ADMIN_PASSWORD`). If a stranger got there first, set `UNETI_ADMIN_PASSWORD` and `UNETI_RESET_2FA=1` in your deploy configuration (Hostinger: the Environment box) and Redeploy; UNETI AI resets the account to your password and signs every session out. A plain restart is not enough. That person had full control of UNETI AI, so on a fresh machine with no data yet the safest way is to delete its data (the volumes) and install again; on a machine that already holds data, go through the accounts, connections, plugins and scheduled work.
 
 - **Recommended:** set the environment variables `UNETI_ADMIN_USER` and `UNETI_ADMIN_PASSWORD` at deploy time (`install.sh` already asks for both). UNETI AI creates the admin at startup and opening the app gives you a sign-in screen, with no gap at all. Details: [.env configuration](../16-cau-hinh-env.md).
 - Without presetting, open the link and create the account right after installing. To require a code as before, set `UNETI_REQUIRE_SETUP_CODE=1`. UNETI AI then prints a code to its logs on the line `UNETI ACTIVATION CODE` at each start (it works for 24 hours), or run `docker compose exec uneti python server/admin_setup.py` for a 15-minute code.

@@ -17,8 +17,8 @@ Xem docs/dev/2026-08-bot-chuyen-trach-spec.md.
 from __future__ import annotations
 
 import json
+import json_store
 import kept
-import os
 import re
 import threading
 import time
@@ -241,20 +241,9 @@ _TEXT = kept.Value(lambda: _read_text(), key=lambda: str(STORE_PATH), name="chat
 
 
 def _load() -> dict:
-    try:
-        text = _TEXT.get()
-        if text is None:
-            return {"version": 1, "bots": []}
-        d = json.loads(text)
-    except Exception:
-        # File hỏng (sửa tay, đĩa đầy giữa chừng): KHÔNG xoá, đổi tên để còn cứu, rồi bắt đầu lại.
-        # Mất danh sách bot đã đau, mất luôn bản gốc để dò thì không cứu được nữa.
-        try:
-            STORE_PATH.rename(STORE_PATH.with_suffix(".json.hong"))
-        except Exception:
-            pass
-        _TEXT.drop()
-        return {"version": 1, "bots": []}
+    # A broken file (hand edit, full disk mid-write) is moved aside, never deleted, so it can still be rescued.
+    # A read error (EMFILE...) is not a broken file: json_store keeps it and hands back the last good copy (#2505).
+    d = json_store.load(STORE_PATH, _TEXT.get, lambda: {"version": 1, "bots": []}, drop=_TEXT.drop)
     if not isinstance(d, dict) or not isinstance(d.get("bots"), list):
         return {"version": 1, "bots": []}
     if _di_tru(d):
@@ -283,10 +272,7 @@ def _di_tru(d: dict) -> bool:
 
 
 def _save(d: dict) -> None:
-    STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STORE_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, STORE_PATH)   # ghi nguyên tử: mất điện giữa chừng không để lại file cụt
+    json_store.save(STORE_PATH, d)   # atomic: a power cut mid-write leaves no truncated file
     _TEXT.drop()
 
 
@@ -764,7 +750,8 @@ def skips_by_label(bot: dict, labels: Any) -> str:
 
 
 def parse_gio_truc(v: Any) -> tuple[Optional[dict], str]:
-    """Validate an active-hours value. Returns ({} for all day | {"tu", "den"[, "tz"]}, "") or (None, error).
+    """Validate daily hours or seven calendar-day windows (Monday first). {} means all day.
+    wait_minutes is opt-in for off-duty private messages. Both options live inside gio_truc.
 
     Accepts a dict, a JSON string (what the dashboard form sends) or "08:00-02:00". `tz` (owner, 2026-12-14) is the IANA
     timezone the hours are read in, for a bot whose customers live elsewhere; absent or empty = the system timezone in
@@ -785,17 +772,37 @@ def parse_gio_truc(v: Any) -> tuple[Optional[dict], str]:
         return {}, ""
     if not isinstance(v, dict):
         return None, localefmt.chu("Giờ trực không đọc được", "Active hours could not be read")
-    tu_raw, den_raw = str(v.get("tu") or "").strip(), str(v.get("den") or "").strip()
-    if not tu_raw and not den_raw:
-        return {}, ""
-    tu, den = _hhmm(tu_raw), _hhmm(den_raw)
-    if not tu or not den:
-        return None, localefmt.chu("Giờ trực cần đủ giờ bắt đầu và giờ kết thúc dạng HH:MM, vd 08:00 và 02:00",
-                                   "Active hours need a start and an end time as HH:MM, e.g. 08:00 and 02:00")
-    if tu == den:
-        return None, localefmt.chu("Giờ bắt đầu và giờ kết thúc trùng nhau. Để trống cả hai nếu bot trực cả ngày",
-                                   "Start and end are the same. Leave both empty for a bot that answers all day")
-    out = {"tu": tu, "den": den}
+    if "week" in v:
+        week = v["week"]
+        invalid = localefmt.chu("Cần đủ 7 ngày, mỗi ngày một khung giờ hoặc cả ngày",
+                                "Set a window or all day for each of the seven days")
+        if not isinstance(week, list) or len(week) != 7 or v.get("tu") or v.get("den"):
+            return None, invalid
+        out = {"week": []}
+        for day in week:
+            if not isinstance(day, dict) or set(day) - {"tu", "den"}:
+                return None, invalid
+            window, err = parse_gio_truc(day)
+            if err:
+                return None, err
+            out["week"].append(window)
+    else:
+        tu_raw, den_raw = str(v.get("tu") or "").strip(), str(v.get("den") or "").strip()
+        if not tu_raw and not den_raw:
+            return {}, ""
+        tu, den = _hhmm(tu_raw), _hhmm(den_raw)
+        if not tu or not den:
+            return None, localefmt.chu("Giờ trực cần đủ giờ bắt đầu và giờ kết thúc dạng HH:MM, vd 08:00 và 02:00",
+                                       "Active hours need a start and an end time as HH:MM, e.g. 08:00 and 02:00")
+        if tu == den:
+            return None, localefmt.chu("Giờ bắt đầu và giờ kết thúc trùng nhau. Để trống cả hai nếu bot trực cả ngày",
+                                       "Start and end are the same. Leave both empty for a bot that answers all day")
+        out = {"tu": tu, "den": den}
+    wait = str(v.get("wait_minutes", 0)).strip()
+    if wait and (not re.fullmatch(r"[0-9]{1,4}", wait) or int(wait) > 1440):
+        return None, localefmt.chu("Thời gian chờ phải từ 0 đến 1440 phút", "Wait time must be 0 to 1440 minutes")
+    if wait and int(wait):
+        out["wait_minutes"] = int(wait)
     tz_raw = str(v.get("tz") or "").strip()
     if tz_raw:
         zone = localefmt.valid_tz(tz_raw)
@@ -818,6 +825,12 @@ def trong_gio_truc(gio: Any, luc=None) -> bool:
     luc = luc or localefmt.now()
     if luc.tzinfo is not None:
         luc = luc.astimezone(zone)
+    if "week" in g:
+        # Each civil day owns both sides of its overnight range. Monday 17:15–07:45
+        # includes Monday morning even if Sunday was set to all day.
+        g = g["week"][luc.weekday()]
+        if not g:
+            return True
     phut = luc.hour * 60 + luc.minute
     tu = int(g["tu"][:2]) * 60 + int(g["tu"][3:])
     den = int(g["den"][:2]) * 60 + int(g["den"][3:])
@@ -869,6 +882,7 @@ def _public(b: dict) -> dict:
     # Chats the owner switched the bot off in (Chatbot v5), even though the audience would let it answer there.
     out["blocked"] = _clean_groups(out.get("blocked"))
     # Zalo labels to stay out of (0.281.0). A record from before has none: the bot answers every chat as before.
+    out["pancake_only_labels"] = clean_skip_labels(out.get("pancake_only_labels"))
     out["skip_labels"] = clean_skip_labels(out.get("skip_labels"))
     # Giờ trực (0.130.0). Thiếu khoá = bản ghi cũ = cả ngày; giá trị hỏng cũng đọc là cả ngày (xem `trong_gio_truc`).
     out["gio_truc"] = parse_gio_truc(out.get("gio_truc"))[0] or {}
@@ -1045,6 +1059,21 @@ def account_ids_of(b: dict) -> List[str]:
         if aid:
             out.append(str(aid))
     return out
+
+
+def brains_of_bots() -> tuple[Dict[str, str], Dict[str, str]]:
+    """`({bot id: brain}, {account id: brain of the bot serving it})` from the stored records, for the brain ownership of
+    channel accounts and chats (#2452). Read raw: no account lookup, so an account whose Zalo connection is switched off
+    for a while keeps its brain, and nothing on the Apps page is decrypted for it."""
+    with _lock:
+        bots = list(_load()["bots"])
+    by_bot, by_account = {}, {}
+    for b in bots:
+        br = str(b.get("brain") or "").strip()
+        by_bot[str(b.get("id") or "")] = br
+        for aid in account_ids_of(b):
+            by_account.setdefault(aid, br)
+    return by_bot, by_account
 
 
 def bots_using_account(account_id: str) -> List[Dict[str, Any]]:
@@ -1263,6 +1292,7 @@ def create_bot(data: dict) -> tuple[Optional[str], str]:
             # Random reply time in seconds, [min, max] (2026-12-04). None = not set: 3 to 10 (`reply_delay_of`).
             "reply_delay_s": clean_reply_delay(data.get("reply_delay_s")),
             # Zalo chat labels the bot stays out of (0.281.0, personal Zalo only), e.g. family and friends.
+            "pancake_only_labels": clean_skip_labels(data.get("pancake_only_labels")),
             "skip_labels": clean_skip_labels(data.get("skip_labels")),
             "handoff_to": str(data.get("handoff_to") or "").strip(),
             "created_at": _now(),
@@ -1307,7 +1337,7 @@ def _nhan_brain_cho_tk(bot: dict, just_added=()) -> None:
 _PATCHABLE = ("name", "icon", "groups", "people", "audience", "reply_when", "handoff_to",
               "agent_slug", "agent_brain", "brain", "bot_username", "token", "enabled",
               "nguon_tra_loi", "muc_quyen", "ngon_ngu", "account_ids", "reply_policy", "gio_truc",
-              "nhuong_tay_phut", "ngoai_le", "nhan_ket_ban", "skip_labels", "blocked",
+              "nhuong_tay_phut", "ngoai_le", "nhan_ket_ban", "skip_labels", "pancake_only_labels", "blocked",
               "group_typing", "bell_gap_min", "escalate_private", "quiet_wait_s", "quota_fallback",
               "reply_delay_s")
 # `channel` CỐ Ý đứng ngoài danh sách trắng. Đổi kênh của một bot đã tạo là đổi sang một CON
@@ -1457,8 +1487,8 @@ def update_bot(bot_id: str, patch: dict) -> tuple[bool, str]:
                         r = clean_reply_delay(v)
                         if r is not None:
                             b["reply_delay_s"] = r
-                elif k == "skip_labels":
-                    b["skip_labels"] = clean_skip_labels(v)
+                elif k in ("skip_labels", "pancake_only_labels"):
+                    b[k] = clean_skip_labels(v)
                 elif k == "handoff_to":
                     b["handoff_to"] = str(v or "").strip()
                 elif k == "agent_slug":

@@ -18,6 +18,8 @@
   // rules kept quiet are `filtered`; the bell's filter menu shows them and UNETI AI Core's settings (bell-panel.js).
   var FILTER_KEY = "uneti.notifications.filter";
   function icon(n) { return typeof window.ic === "function" ? window.ic(n) : ""; }
+  // Member bell (2026-12-17): its own items over /me/inbox, mark read only; no news, push, filter, reactions, delete.
+  function member() { return !!(window.UnetiAccount && window.UnetiAccount.member()); }
   function loadAn() {
     try { state.an = new Set(JSON.parse(localStorage.getItem(HIDE_KEY) || "[]").map(String)); } catch (e) { state.an = new Set(); }
   }
@@ -183,8 +185,8 @@
   }
   async function docThu(body) {
     try {
-      var r = await fetch("/inbox/read", { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      var opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+      var r = await (window.UnetiAccount && window.UnetiAccount.member() ? fetch("/me/inbox/read", opts) : fetch("/inbox/read", opts));
       var d = await r.json();
       if (typeof d.unread === "number") state.thuChuaDoc = d.unread;
     } catch (e) {}
@@ -212,6 +214,12 @@
   function moThu(item) {
     item.read = true;
     docThu({ id: item.id }).then(render);
+    if (window.UnetiAccount && window.UnetiAccount.member()) {
+      // Its own chat when the notice points at one (the server sends session_id only then), else just read.
+      closePanel();
+      if (item.session_id) moPhien(item.session_id);
+      return;
+    }
     // 0.191.0 (owner, 16/10/2026): a notice with no chat of its own opens in UNETI AI Core (copied there with its source
     // and time, once); a notice that answers a chat opens that chat. No separate "Ask UNETI AI Core" button.
     // 0.335.0: "Store has updates" opens the UNETI AI Store, whose banner lists what can be updated.
@@ -221,6 +229,34 @@
       // 2026-11-23: straight to the "has an update" group, so the packs to update are all that shows.
       var moStore = function () { if (window.UnetiPacks && window.UnetiPacks.moKho) window.UnetiPacks.moKho("all", "", "", "", true); };
       if (window.UnetiNapCham) window.UnetiNapCham.goi("packs", moStore); else moStore();
+      return;
+    }
+    // 2026-12-21: "UNETI AI Business is out" (server/locked_slots.py) opens the locked item's page, now in its Upgrade
+    // state; once the pack is installed that page hands over to the plugin's own.
+    var mLock = /^locked:([a-z][a-z0-9_]{0,31})$/.exec(String(item.channel || ""));
+    if (mLock && window.Alpine) {
+      closePanel();
+      try { Alpine.store("nav").go("lock:" + mLock[1]); } catch (e) {}
+      return;
+    }
+    // 2026-12-22: a plugin's notice for the owner (ctx.notify_owner) opens that plugin's page, at the part it names.
+    var mExt = /^ext:\/ext\/([a-z0-9][a-z0-9._-]{0,63})\/[^\s#]*(#[^\s]{0,300})?$/.exec(String(item.channel || ""));
+    if (mExt && window.Alpine) {
+      closePanel();
+      window.UnetiExtHash = { id: "ext:" + mExt[1], hash: mExt[2] || "" };
+      try { Alpine.store("nav").go("ext:" + mExt[1]); } catch (e) {}
+      return;
+    }
+    // 2026-12-22: a notice about a channel handed to this account opens that chat in its own inbox (member-inbox.js).
+    var mMine = /^me-inbox:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
+    if (mMine && window.Alpine) {
+      closePanel();
+      var want = +mMine[1];
+      var nap = window.UnetiNapCham;
+      var open = function () { if (window.UnetiMemberInbox) window.UnetiMemberInbox.openId(want); };
+      if (window.UnetiMemberInbox) open();
+      else if (nap && nap.goi) { try { Promise.resolve(nap.goi("memberinbox", open)).catch(function () {}); } catch (e) {} }
+      try { Alpine.store("nav").go("conversations"); } catch (e) {}
       return;
     }
     // #1864: a bot's "needs a human" opens that customer chat.
@@ -356,6 +392,9 @@
   // there is one; else the text without the title it starts with. A card used to print the title twice when the text
   // was a single sentence.
   function dongPhu(item) {
+    var delivery = (item.delivery || {}).external;
+    if (delivery === "pending") return window.t("noti.delivery_pending");
+    if (delivery === "failed" || delivery === "unconfirmed") return window.t("noti.delivery_failed");
     // Owner, 19/11/2026: "headline and content the same: one line, not two". Compared without punctuation, marks,
     // spaces or case, so "- **Em kiểm tra ...**" under "Em kiểm tra ..." also counts as the same line.
     function gon(s) { return plainLinks(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""); }
@@ -407,7 +446,7 @@
   var PANEL = { state: state, esc: esc, thoiGian: thoiGian, plainLinks: plainLinks, dongPhu: dongPhu, chuaDoc: chuaDoc,
     catOf: catOf, unreadOf: unreadOf, moThu: moThu, openItem: openItem, readInboxItem: readInboxItem, markRead: markRead, anTin: anTin,
     xoaThu: xoaThu, guiPhanHoi: guiPhanHoi, setFilter: setFilter, setView: setView, openUpdates: openUpdates,
-    render: function () { render(); } };
+    member: member, render: function () { render(); } };
 
   function render() {
     var trigger = byId("notificationTrigger");
@@ -436,7 +475,8 @@
   // hoặc hỏi GitHub quá dày.
   async function taiThu() {
     try {
-      var d = await (await fetch("/inbox?limit=40", { cache: "no-store" })).json();
+      var d = await (await (window.UnetiAccount && window.UnetiAccount.member() ? fetch("/me/inbox?limit=40", { cache: "no-store" })
+        : fetch("/inbox?limit=40", { cache: "no-store" }))).json();
       state.thu = Array.isArray(d.items) ? d.items : [];
       state.thuChuaDoc = Number(d.unread) || 0;
       state.thuTai = true;
@@ -449,7 +489,7 @@
 
   async function load(force) {
     taiThu();
-    if (state.loading || (!force && Date.now() - state.loadedAt < 300000)) return;
+    if ((window.UnetiAccount && window.UnetiAccount.member()) || state.loading || (!force && Date.now() - state.loadedAt < 300000)) return;
     state.loading = true;
     try {
       var response = await fetch("/notifications", { cache: "no-store" });
@@ -472,7 +512,7 @@
     trigger.setAttribute("aria-expanded", "true");
     render();
     load(false);
-    veNutPush();
+    if (!(window.UnetiAccount && window.UnetiAccount.member())) veNutPush();
   }
   function closePanel() {
     state.flash = ""; state.menu = false; state.pop = null; state.xemDaDoc = false; state.limit = 0;
@@ -526,9 +566,10 @@
   function init() {
     var trigger = byId("notificationTrigger");
     if (!trigger) return;
+    var me = !!(window.UnetiAccount && window.UnetiAccount.member());
     loadRead();
     loadAn();
-    taiDaDoc().then(render);
+    if (!me) taiDaDoc().then(render);
     try { state.f = localStorage.getItem(FILTER_KEY) || "all"; } catch (e) {}
     trigger.addEventListener("click", function () {
       byId("notificationPanel").hidden ? openPanel() : closePanel();
@@ -538,8 +579,7 @@
     byId("notificationReadAll").addEventListener("click", markAll);
     var rf = byId("notificationRefresh");
     if (rf) rf.addEventListener("click", function () { load(true); });
-    gaNutPush();
-    veNutPush();
+    if (!me) { gaNutPush(); veNutPush(); }
     document.addEventListener("keydown", function (event) { if (event.key === "Escape") closePanel(); });
     document.addEventListener("visibilitychange", function () { if (!document.hidden) load(false); });
     load(true);

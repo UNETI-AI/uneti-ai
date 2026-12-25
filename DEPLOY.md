@@ -34,7 +34,7 @@ màn **tạo tài khoản admin**.
    - **Cách A (khuyến nghị):** trong compose Hostinger, điền hai trường có sẵn
      `UNETI_ADMIN_USER` + `UNETI_ADMIN_PASSWORD` → admin tạo sẵn lúc khởi động,
      mở app ra **đăng nhập luôn**.
-   - **Cách B.** Bỏ trống, mở link UNETI AI và tạo tài khoản **ngay sau khi cài** (không cần mã). Trước khi có tài khoản, ai mở link trước sẽ thành chủ. Lỡ người lạ tạo trước: điền `UNETI_ADMIN_PASSWORD` và `UNETI_RESET_2FA=1` rồi Redeploy. Muốn bắt buộc mã: `UNETI_REQUIRE_SETUP_CODE=1`, mã nằm ở Logs dòng `UNETI ACTIVATION CODE`.
+   - **Cách B.** Bỏ trống, mở link UNETI AI và tạo tài khoản **ngay sau khi cài** (không cần mã). Trước khi có tài khoản, ai mở link trước sẽ thành chủ. Lỡ người lạ tạo trước: điền `UNETI_ADMIN_PASSWORD` và `UNETI_RESET_2FA=1` rồi Redeploy; máy mới cài, chưa có dữ liệu thì chắc nhất là xoá volume rồi cài lại. Muốn bắt buộc mã: `UNETI_REQUIRE_SETUP_CODE=1`, mã nằm ở Logs dòng `UNETI ACTIVATION CODE`.
    - Vào được rồi thì **bật 2FA** (trang **Tài khoản**) để bảo vệ tài khoản.
 3. **Đăng nhập Claude (bộ não) 1 lần:** mở **App terminal** và chạy:
    `claude auth login --claudeai` → mở link, dán code. (token lưu trong volume, không mất khi update.)
@@ -101,6 +101,8 @@ link riêng chạy HTTPS mà không cần mua tên miền. **Lưu ý (đã kiể
    - `UNETI_AUTO_UPDATE` (tuỳ chọn): đặt `true` thì UNETI AI TỰ cập nhật mỗi ngày. Bỏ trống thì
      vẫn cập nhật được bằng nút **⬆ Cập nhật ngay** trong app - từ 0.55.56 stack Hostinger đã
      kèm sẵn Watchtower nên nút đó có ngay từ lần cài đầu.
+   - `UNETI_REQUIRE_SETUP_CODE` và `UNETI_RESET_2FA`: để trống. Chỉ điền khi cần: bắt buộc mã lúc tạo tài khoản
+     đầu tiên, hoặc gỡ 2FA một lần khi bị khoá (xem `docs/14-bao-mat-tai-khoan.md`).
 
    Các trường kỹ thuật cũ như `UNETI_HOST`, `UNETI_PORT`, đường dẫn state/brain và
    `CLAUDE_CWD` đã được dọn khỏi form; Docker image vẫn tự dùng đúng giá trị mặc định.

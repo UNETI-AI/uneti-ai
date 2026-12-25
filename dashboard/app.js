@@ -50,7 +50,7 @@ function updateStopBtn() {
   // đang làm để không tốn thêm diện tích"): Stop and the add-on send share ONE spot. Text or an attachment in the box
   // turns Stop into send; emptying the box brings Stop back.
   const boSung = coTheGuiBoSung();
-  stopBtn.style.display = active && !boSung ? "flex" : "none";
+  stopBtn.style.display = active && !boSung && !window.UnetiExecution?.unstoppable() ? "flex" : "none";
   // With Stop gone, the send in its spot must be pressable: text that arrives without a keystroke (dictation, an
   // attachment) only reaches this function, not syncActiveUI, so the lock is refreshed here too.
   if (isProcessing) sendBtn.disabled = !boSung || (sendBtn.dataset || {}).wsLock === "1";
@@ -85,11 +85,13 @@ function syncActiveUI() {
 }
 
 function stopCurrent() {
+  if (window.UnetiExecution?.unstoppable()) return;
   try { ketThucTheoLoi(false); } catch (e) {}
   voice.stopSpeaking();
   const sid = savedSessionId;
   try { if (window.UnetiLenh) window.UnetiLenh.tamDungVi(sid); } catch (e) {}   // Dừng cũng tạm dừng /goal (0.290.0: không xoá)
   if (sid && adaptiveCurrent.has(sid)) adaptiveCancelled.add(adaptiveCurrent.get(sid));
+  if (sid && turns[sid] && turns[sid].cancelPending) turns[sid].cancelPending();
   // Dừng ĐÚNG phiên đang xem (phiên nền khác vẫn chạy). Server huỷ lượt + gửi turn_done về.
   if (sid && ws && ws.readyState === WebSocket.OPEN) {
     try { ws.send(JSON.stringify({ action: "stop", session_id: sid })); } catch (e) {}
@@ -106,6 +108,7 @@ function stopCurrent() {
       body: JSON.stringify({ session_id: sid }),
     }).catch(() => {});
   }
+  window.UnetiExecution?.stopped();
   hideActivity();
   // Nhớ lượt vừa dừng: turn_done của nó có thể về SAU khi lượt mới đã chạy (xem _luotDaDung).
   if (sid && turns[sid] && turns[sid].running && turns[sid].id) _luotDaDung[sid] = turns[sid].id;
@@ -1046,6 +1049,13 @@ _hoiThamTimer = setInterval(hoiThamViecNen, 2000);
 // ============================================
 // WebSocket
 // ============================================
+window.addEventListener("uneti:i18n", () => {
+  // A socket opened before the language change still has the previous cookie.
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ action: "ping", ui_lang: window.UnetiI18n.lang() }));
+  }
+});
+
 function connect() {
   // Chống nối trùng: connect() giờ được gọi từ HAI đường (chuỗi retry 3s của onclose, và
   // bộ hồi sức sau khi app màn hình chính bị iOS đóng băng nền). Hai đường cùng chạy mà
@@ -1221,7 +1231,7 @@ async function _dongBoNeuLech(isRetry) {
   // A chat being opened meanwhile (the Partners page reopening its chat after a reload) wins: never redraw over it.
   const seq = sessionOpenSeq;
   try {
-    const s = await (await fetch(`/sessions/${encodeURIComponent(sid)}?limit=1`)).json();
+    const s = await (await fetch(`${(typeof window !== "undefined" && window.UnetiAccount && window.UnetiAccount.member() ? "/me" : "")}/sessions/${encodeURIComponent(sid)}?limit=1`)).json();
     if (sid !== savedSessionId || seq !== sessionOpenSeq || !s || s.error || (turns[sid] && turns[sid].running)) return;
     const m = (s.messages || []).slice(-1)[0];
     if (!m) return;
@@ -1248,6 +1258,7 @@ function handleMessage(data) {
     // again from this browser's own copy of the chat (restoreSession), so an answer finished while it was closed never
     // showed: only a reconnect used to ask the server. One cheap read of the last message, a reload only when it differs.
     setTimeout(_dongBoNeuLech, 300);
+    if (_daChao) window.UnetiExecution?.reconnect();
     _baoDutVeMayChu();
     // Nhóm chat (0.142.0): gói team_message/team_replies lỡ trong lúc mất kết nối không được gửi lại, nên trang Nhóm
     // tự tải lại tin và kết cục lượt trả lời của nhóm đang mở khi socket nối lại.
@@ -1260,7 +1271,9 @@ function handleMessage(data) {
     adaptiveCapable = (data.capabilities || []).includes("adaptive_voice_v1");
     stopTag = data.stop_tag || null;
     if (window.UnetiRunning) window.UnetiRunning.clear();
-    Object.keys(turns).forEach(sid => { if (turns[sid]) turns[sid].running = false; });
+    Object.keys(turns).forEach(sid => {
+      if (turns[sid] && !turns[sid].cancelPending) turns[sid].running = false;
+    });
     _luotDaDung = {};   // socket mới: turn_done của lượt đã dừng trên socket cũ không còn tới
 
     (data.running || []).forEach(job => {
@@ -1273,6 +1286,9 @@ function handleMessage(data) {
         spoke: !!old.spoke,
         running: true,
       };
+      // A Cloud turn runs for a long time without this page: keep its steps and its clock (cloud-execution.js adds the
+      // steps that were missed).
+      if (job.cloud) Object.assign(turns[sid], { buoc: old.buoc, buocEl: old.buocEl, cloudStep: old.cloudStep, since: Date.now() - (job.elapsed || 0) * 1000 });
       setSessionRunning(sid, true);
     });
     // Typed messages the old socket may have swallowed go out again now (the server drops a copy it already has).
@@ -1287,6 +1303,9 @@ function handleMessage(data) {
     runActions(turn.wsUp());   // socket đã nối: orb thôi "ĐANG KẾT NỐI LẠI"
     baoDutMang(false);
     redrawRunningTurn();       // after baoDutMang: it removes the shared chip, the running turn's included
+    const early = cloudStepsEarly;
+    cloudStepsEarly = {};
+    Object.keys(early).forEach(id => { if (turns[id]) drawMissedSteps(id, early[id]); });
     if(adaptiveCapable) adaptiveOutbox.forEach(p=>ws.send(JSON.stringify(p.payload)));
     guiTinDutMang();           // và những câu nói lúc mất mạng được gửi đi, không bốc hơi
     return;
@@ -1310,7 +1329,9 @@ function handleMessage(data) {
     if(data.type==='turn_done' && data.session_id===savedSessionId && _tinChoLuot) guiTinCho();
     return;
   }
+  if (data.type === "execution") { window.UnetiExecution?.event(data); return; }
   if (data.type === "chat_ack") { _onChatAck(data); return; }
+  if (data.cloud_seq && !newCloudStep(turns[data.session_id], data)) return;
   if (data.type === "ui_action") {
     // Tool uneti_ui (server) bảo dashboard mở trang / file / việc. ui-actions.js kiểm rồi làm
     // và tự trả ui_result về server để tool trả lời model ngay trong lượt.
@@ -1351,7 +1372,7 @@ function handleMessage(data) {
         window.UnetiChatReactions.onAgentFrame(data, { isOpen: isActive, entryFor: isActive ? userEntryFor : null });
       }
       // A chat kept in the cache but not on screen: read it again, so going back draws the chip.
-      if (sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid).catch(() => {});
+      if (sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid, true).catch(() => {});
     } catch (e) {}
     return;
   }
@@ -1363,7 +1384,7 @@ function handleMessage(data) {
     // 2026-11-08: a chat answered while another one is on screen (the owner switched away mid-turn): refresh its kept
     // copy now, so going back draws the answer at once.
     try {
-      if (data.type === "turn_saved" && sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid).catch(() => {});
+      if (data.type === "turn_saved" && sid && sid !== savedSessionId && _phienCache.has(sid)) _taiPhien(sid, true).catch(() => {});
     } catch (e) {}
     return;
   }
@@ -1685,6 +1706,7 @@ function handleMessage(data) {
   } else if (data.type === "system") {
     if (isActive) appendUnetiMessage(data.content);
   } else if (data.type === "turn_done") {
+    window.UnetiExecution?.done(data.session_id);
     // Lượt của phiên này kết thúc (xong / lỗi / bị dừng): bỏ cờ chạy, dọn buffer, refresh Lịch sử.
     // turn_done của lượt ĐÃ DỪNG mà về sau khi lượt mới đã gửi (câu nói chen ngang, lưới thời
     // gian nổ trước) thì chỉ là tiếng vọng: bỏ qua, không xoá trạng thái lượt mới đang chạy.
@@ -1880,7 +1902,9 @@ const ACK_WAIT_MS = 15000, UNACKED_TTL_MS = 30 * 60 * 1000;
 const MAX_RESENDS = 3;
 function _saveUnacked() {
   try {
-    if (_unacked.length) localStorage.setItem(UNACKED_KEY, JSON.stringify(_unacked.slice(-10)));
+    if (typeof window !== "undefined" && window.UnetiChatCache && window.UnetiChatCache.left()) return;   // signed out since this page loaded: keep nothing
+    const persist = _unacked.filter(u => u.payload?.execution?.effective_target !== "cloud");
+    if (persist.length) localStorage.setItem(UNACKED_KEY, JSON.stringify(persist.slice(-10)));
     else localStorage.removeItem(UNACKED_KEY);
   } catch (e) {}
 }
@@ -1944,6 +1968,15 @@ function _resendUnacked() {
   });
 }
 function _onChatAck(d) {
+  const waiting = _unacked.find(u => u.id === d.client_msg_id);
+  if (waiting && (waiting.payload?.execution || d.execution_error)) {
+    window.UnetiExecution?.release(d.session_id, d.execution_error);
+    if (d.rejected) {
+      const rejected = turns[d.session_id];
+      if (rejected?.restoreExecution) { rejected.executionRejected = true; rejected.restoreExecution(); }
+      else keepUnsentDraft(d.session_id, waiting.payload.brain, waiting.msg, waiting.atts, false);
+    } else if (turns[d.session_id]) delete turns[d.session_id].restoreExecution;
+  }
   _dropUnacked(d.client_msg_id);
   if (!d.dup || d.running) return;
   // The server already had this message and its turn ended while the socket was down: close the turn here and load
@@ -1972,6 +2005,40 @@ const _gocCongSu = {};
 let _choNapLenh = null;
 // The partners page's code (workspace.js, a lazy file) is on its way for a "/agent" or "/workflow" command.
 let _partnerCodeLoad = null;
+
+// A failed initial save may leave no server row to reopen from History.
+// Offer recovery in this tab without putting a private draft into a different chat.
+function keepUnsentDraft(sid, brain, msg, atts, firstMessage) {
+  const notice = document.createElement("div");
+  notice.className = "msg msg-ghichu msg-open-notice";
+  notice.setAttribute("role", "status");
+  notice.textContent = window.t("mpick.unsent");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "older-btn";
+  button.textContent = window.t("mpick.restore");
+  notice.appendChild(button);
+  const show = () => {
+    if (currentBrainPath() === brain && !notice.isConnected) { chatAppend(notice); scrollBottom(); }
+  };
+  button.onclick = async () => {
+    if (currentBrainPath() !== brain) return;
+    if (chatInput.value || pendingAttachments.length) {
+      ghiChuThoang(window.t("mpick.clear_first"));
+      return;
+    }
+    if (savedSessionId !== sid) await openStoredSession(sid, null, {empty: firstMessage});
+    if (savedSessionId !== sid || currentBrainPath() !== brain || chatInput.value || pendingAttachments.length) return;
+    window.removeEventListener("uneti:sessions-changed", show);
+    notice.remove();
+    chatInput.value = msg;
+    pendingAttachments = atts;
+    renderChips();
+    chatInput.focus();
+  };
+  window.addEventListener("uneti:sessions-changed", show);
+  show();
+}
 
 // `opts.wfRun`: tin này đến từ nút CHẠY của trang Cộng sự. Server dùng cờ đó để không
 // đoán lại ý người dùng (xem workflow_chat.quyet_dinh_luot): bấm đúng nút Chạy thì chạy,
@@ -2062,6 +2129,11 @@ function sendMessage(text, opts) {
   }
   const atts = pendingAttachments.filter(a => a.path);
   if (!msg && atts.length === 0) return;
+  // A follow-up cannot steer a turn the server hasn't received.
+  if (!_tuGiong && !handsFree && savedSessionId && turns[savedSessionId]?.cancelPending) {
+    ghiChuThoang(window.t("mpick.saving"));
+    return;
+  }
   // Trích dẫn (0.171.0): đoạn trích đứng ở đầu tin dạng "> ...", là một phần chữ của tin. Chỉ gắn vào
   // tin thường, không gắn vào lệnh "/" và lượt tự động, rồi xoá chip để tin sau không mang theo nữa.
   if (_quote && window.UnetiQuote && _slash.type === "passthrough" && !(opts && opts.adaptive)) {
@@ -2069,22 +2141,34 @@ function sendMessage(text, opts) {
     _quote = null;
     renderChips();
   }
+  const queuedSid = savedSessionId, payloadBrain = window.UnetiSessions?.brain();
+  // Cloud takes plain typed text. Each refusal names its own cause: voiceMode alone is only the saved call engine,
+  // so it says nothing about a call being on.
+  const cloudRefusal = atts.length ? "context" : _tuGiong || handsFree ? "voice"
+    : _slash.type !== "passthrough" ? "command" : "";
+  if (queuedSid && (turns[queuedSid]?.running || window.UnetiExecution?.stopping()) && window.UnetiExecution?.enqueue(msg, cloudRefusal, (text, ready) => {
+        if (ready && savedSessionId === queuedSid && !chatInput.value && !_tinChoLuot &&
+            !handsFree) {
+          _tinChoLuot = text; _tinChoOpts = null;
+          guiTinCho();
+        } else keepUnsentDraft(queuedSid, payloadBrain, text, [], false);
+      })) return;
+  const skippedRepo = window.UnetiExecution?.skipped();
+  const execution = window.UnetiExecution?.beforeSend(cloudRefusal,
+    savedSessionId && turns[savedSessionId]?.running, msg);
+  if (execution === false) return;
+  const firstMessage = !savedSessionId;
+  let modelSaved = true, modelClaim;
   if (!savedSessionId) {
     savedSessionId = newSid();                           // hội thoại mới → mint id để định tuyến
-    // Đang mở một project ở cột Lịch sử thì hội thoại mới rơi thẳng vào project đó, khỏi phải
-    // gắn tay. Gắn NGAY tại đây vì đây là chỗ duy nhất biết "id này vừa được sinh ra".
+    // Claim the project before sending so its instructions and repositories apply to turn one.
     let _projClaim = null;
     try { if (window.UnetiProjects) _projClaim = window.UnetiProjects.claim(savedSessionId) || null; } catch (e) {}
-    // 2026-11-15: the first turn waits for that claim (below, with the pin and the repos), so the project's
-    // instructions and its GitHub repos reach this very first message instead of the next one.
-    // Model đã chọn khi khung chat còn trống -> ghim luôn cho phiên vừa sinh (model-picker.js).
-    try { if (window.UnetiModelBar) window.UnetiModelBar.claimPending(savedSessionId); } catch (e) {}
-    // A working folder pinned on the empty chat follows the session that was just minted (0.158.0).
+    try { if (window.UnetiModelBar) modelClaim = window.UnetiModelBar.claimPending(savedSessionId); } catch (e) { modelSaved = false; }
     try { if (window.UnetiPinnedFolder) _pinWait = window.UnetiPinnedFolder.claimPending(savedSessionId); } catch (e) {}
-    // GitHub repos picked on the empty chat (0.362.0): attached AFTER the pin, never at the same time (both rewrite
-    // the session's folder list), and before the turn runs so it starts inside the repos.
+    // Claim repositories after the folder pin. Both rewrite the folder list.
     try {
-      if (window.UnetiGithubRepos) {
+      if (!execution && window.UnetiGithubRepos) {
         const _sidNew = savedSessionId;
         _pinWait = (_pinWait || Promise.resolve()).then(() => window.UnetiGithubRepos.claimPending(_sidNew), () => window.UnetiGithubRepos.claimPending(_sidNew));
       }
@@ -2093,6 +2177,8 @@ function sendMessage(text, opts) {
       const _before = _pinWait || Promise.resolve();
       _pinWait = Promise.all([_before.catch(() => {}), _projClaim.catch(() => {})]);
     }
+  } else if (window.UnetiModelBar && window.UnetiModelBar.pendingSave) {
+    modelClaim = window.UnetiModelBar.pendingSave(savedSessionId);
   }
   const sid = savedSessionId;
   // Phiên đang trả lời thì không gửi chồng lượt. NHƯNG tin từ MIC (hay gõ trong lúc rảnh tay)
@@ -2167,16 +2253,18 @@ function sendMessage(text, opts) {
       else window.UnetiLenh.chenNgang(sid, msg);
     }
   } catch (e) {}
-  // Lưu cả `url` (đường /upload/raw của file stage): thiếu nó thì F5 xong ảnh trong tin cũ
-  // không còn gì để trỏ tới, và bong bóng chỉ còn trơ cái tên file.
-  recordTurn("user", msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })));
+  // Keep upload URLs for previews after reload.
+  const draftTurn = recordTurn("user", msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })));
+  if (_pinWait || modelClaim || execution) {
+    draftTurn.unsent = atts.map(({name, kind, path, url, sources, attachments}) =>
+      ({name, kind, path, url, sources, attachments}));
+    persistSession();
+  }
   if (_goalRound) { convo[convo.length - 1].goalRound = _goalRound; persistSession(); }
 
   // Soạn message gửi UNETI AI (kèm đường dẫn file trong Sources)
   const _isSkill = _slash.type === "skill";
-  // Tin của /plan, /goal: khối chỉ dẫn đứng ngay TRƯỚC câu người dùng, và ở SAU mọi khối ngữ cảnh
-  // khác (file đính kèm, file ghim, ngữ cảnh giao diện). chuNguoiGo gỡ được từng khối theo thứ
-  // tự nên bong bóng vẫn chỉ hiện đúng câu họ gõ.
+  // Keep /plan and /goal instructions ahead of all other context.
   const _isPrefix = _slash.type === "prefix";
   const _than = _isPrefix ? _slash.prefix + _slash.message : msg;
   let outMsg = _isSkill ? _slash.message : _than;
@@ -2190,14 +2278,8 @@ function sendMessage(text, opts) {
       outMsg = tinDocFile(atts, _than);
     }
   }
-  // File đang ghim đi TRƯỚC mọi thứ: nó là ngữ cảnh nền của cả lượt, không phải dữ liệu
-  // đính kèm một lần. Gửi lại mỗi lượt vì engine API dựng lại payload từ SQLite mỗi lần,
-  // không giữ trạng thái "đang mở file nào" giữa các lượt.
-  // Ngữ cảnh giao diện (Voice V1, spec mục 5): trang đang mở, đoạn đang bôi đen, câu UNETI AI bị
-  // ngắt lời. Đứng SAU khối file ghim và TRƯỚC câu hỏi; rỗng thì không chèn gì.
-  // `voice`: đang nói chuyện bằng giọng (tin từ mic, HAY gõ chữ khi mic rảnh tay đang bật):
-  // câu trả lời sẽ đọc ra loa nên model phải trả lời ngắn như người đang nói (V3).
-  outMsg = boiNguCanh(outMsg, _tuGiong || handsFree);
+  // Attach pinned files and UI context every turn. Voice context also applies to hands-free typing.
+  if (execution?.effective_target !== "cloud") outMsg = boiNguCanh(outMsg, _tuGiong || handsFree);
 
   chatInput.value = ""; chatInput.style.height = "auto";
   clearAttachments();
@@ -2206,14 +2288,8 @@ function sendMessage(text, opts) {
   runActions(turn.turnStart());
   showActivity(window.t("app.act_thinking"));   // hiện NGAY trong khung chat, không đợi server báo
   syncActiveUI();
-  // Server đóng dấu model đang chạy cho phiên ngay từ tin đầu -> bar hiện "ghim" tại chỗ.
   try { if (window.UnetiModelBar) window.UnetiModelBar.noteStamped(sid); } catch (e) {}
-  // Voice V2: tin đến từ MIC mang cờ `voice` để server đưa qua làn nhanh (bộ não giọng nói)
-  // khi cài đặt bật. V3: đang rảnh tay mà GÕ chữ thì cũng đi làn nhanh, vì đó vẫn là cuộc nói
-  // chuyện bằng giọng (vừa nói vừa gõ bổ sung, một luồng). Mic tắt thì đi bộ não chính như cũ.
-  // `origin_chat` chỉ đi kèm ĐÚNG MỘT tin: tin sinh ra từ cú gõ "/" ở khung Trò chuyện. Sau
-  // đó người dùng đã đứng ở trang Cộng sự và biết kết quả nằm đâu, nên chép mọi lượt tiếp
-  // theo về khung cũ là làm ngập nó bằng một cuộc trò chuyện của người khác.
+  // Both microphone and hands-free typed input use voice routing. Only the first partner turn carries origin_chat.
   const _goc = _gocCongSu[sid] || "";
   delete _gocCongSu[sid];
   const adaptiveMeta = adaptiveCapable && opts && opts.adaptive;
@@ -2221,27 +2297,86 @@ function sendMessage(text, opts) {
                           voice: _tuGiong || handsFree, origin_chat: _goc,
                           voice_input: _tuGiong, voice_turn_id: String(turns[sid].id),
                           wf_run: !!(opts && opts.wfRun), ...(adaptiveMeta || {}) };
-  if(adaptiveMeta) { adaptiveCurrent.set(sid,adaptiveMeta.utterance_id);adaptiveOutbox.set(adaptiveMeta.utterance_id,{payload,element:userElement,since:performance.now()}); }
-  // Held until the server confirms it (chat_ack), resent on the next socket otherwise (see _trackUnacked).
-  // Adaptive voice already has its own receipt (adaptiveOutbox).
-  let _held = null;
-  if (!adaptiveMeta) {
-    payload.client_msg_id = newSid();
-    _trackUnacked(sid, msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })), payload);
-    _held = _unacked[_unacked.length - 1];
+  if (skippedRepo) payload.execution_skip = skippedRepo;
+  const sendingTurn = turns[sid];
+  let cancelled = false;
+  if (modelClaim) {
+    _pinWait = Promise.all([Promise.resolve(_pinWait).catch(() => {}),
+      modelClaim.then(ok => { modelSaved = ok; }, () => { modelSaved = false; })]);
   }
+  if (execution) {
+    _pinWait = Promise.resolve(_pinWait).then(async () => {
+      if (cancelled || !modelSaved || sid !== savedSessionId) { modelSaved = false; return; }
+      payload.execution = await window.UnetiExecution.claim(sid, execution);
+      if (execution.effective_target === "cloud") payload.execution_text = msg;
+    }).catch(e => {
+      modelSaved = false; sendingTurn.executionRejected = true;
+      window.UnetiExecution.release(sid, e.message);
+    });
+  }
+  if (execution || firstMessage) {
+    sendingTurn.restoreExecution = () => {
+      if (restoreDraft()) {
+        chatInput.value = chatInput.value ? msg + "\n" + chatInput.value : msg;
+        runActions(turn.turnDone()); syncActiveUI();
+      }
+    };
+  }
+  const restoreDraft = () => {
+    if (execution && !sendingTurn.executionRejected) window.UnetiExecution.release(sid);
+    if (cancelled || turns[sid] !== sendingTurn) return false;
+    delete sendingTurn.cancelPending;
+    sendingTurn.running = false;
+    setSessionRunning(sid, false);
+    if (savedSessionId !== sid) {
+      keepUnsentDraft(sid, payload.brain, msg, atts, firstMessage);
+      return false;
+    }
+    hideActivity();
+    // The optimistic bubble has no server copy. Restore it only as a draft.
+    if (userElement) userElement.remove();
+    const index = convo.indexOf(draftTurn);
+    if (index !== -1) { convo.splice(index, 1); persistSession(); }
+    pendingAttachments = atts.concat(pendingAttachments); renderChips();
+    if (!modelSaved) notifySessions();
+    return true;
+  };
+  if (_pinWait) sendingTurn.cancelPending = () => {
+    if (restoreDraft()) chatInput.value = chatInput.value ? msg + "\n" + chatInput.value : msg;
+    cancelled = true;
+    delete sendingTurn.cancelPending;
+  };
   const _send = () => {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-      // The socket dropped while the first turn waited for the folder pin: nothing was sent,
-      // so end the turn here and give the text back instead of losing it silently.
-      if (_held) _dropUnacked(_held.id);
-      if (turns[sid]) turns[sid].running = false;
-      setSessionRunning(sid, false); hideActivity(); syncActiveUI();
-      chatInput.value = msg;
+      if (!restoreDraft()) return;
+      if (chatInput.value) chatInput.value = msg + "\n" + chatInput.value;
+      else chatInput.value = msg;
+      runActions(turn.turnDone()); syncActiveUI();
       ghiChuThoang(window.t("app.ws_mat_ket_noi"));
       return;
     }
-    if (_held) { _sendUnacked(_held); return; }
+    delete sendingTurn.cancelPending;
+    if (cancelled || turns[sid] !== sendingTurn) return;
+    if (!modelSaved) {
+      if (!restoreDraft()) return;
+      chatInput.value = chatInput.value ? msg + "\n" + chatInput.value : msg;
+      runActions(turn.turnDone()); syncActiveUI();
+      ghiChuThoang(window.t("mpick.save_failed"));
+      return;
+    }
+    if (draftTurn.unsent) {
+      delete draftTurn.unsent;
+      if (savedSessionId === sid) persistSession();
+    }
+    // Only queue for reconnect once the model is saved. A socket opening
+    // during the POST must not start this turn with the default model.
+    if (!adaptiveMeta) {
+      payload.client_msg_id = newSid();
+      _trackUnacked(sid, msg, atts.map(a => ({ name: a.name, kind: a.kind, url: a.url || "" })), payload);
+      _sendUnacked(_unacked[_unacked.length - 1]);
+      return;
+    }
+    if(adaptiveMeta) { adaptiveCurrent.set(sid,adaptiveMeta.utterance_id);adaptiveOutbox.set(adaptiveMeta.utterance_id,{payload,element:userElement,since:performance.now()}); }
     try { ws.send(JSON.stringify(payload)); } catch (e) {}
   };
   const _w = _pinWait; _pinWait = null;
@@ -2321,6 +2456,9 @@ window.UnetiWsSend = function (obj) {
 // ============================================
 function persistSession() {
   try {
+    // This browser signed out after the page loaded (chat-cache.js, "Leaving"): a message that still arrives here,
+    // in this tab before it reloads or in another tab, must not put the chat back.
+    if (typeof window !== "undefined" && window.UnetiChatCache && window.UnetiChatCache.left()) return;
     localStorage.setItem(SESSION_KEY, JSON.stringify({
       convo: convo.slice(-200),
       sessionId: savedSessionId,
@@ -2416,6 +2554,7 @@ function recordTurn(role, text, atts, ask, buoc) {
                  ? buoc : undefined });
   if (convo.length > 200) convo = convo.slice(-200);
   persistSession();
+  return convo[convo.length - 1];
 }
 function restoreSession() {
   let s = null;
@@ -2423,6 +2562,15 @@ function restoreSession() {
   if (!s) return;
   convo = Array.isArray(s.convo) ? s.convo : [];
   savedSessionId = s.sessionId || null;
+  // Reload during a model save: offer the unsent message for editing, never replay it.
+  const draft = convo.find(t => t && t.role === "user" && Array.isArray(t.unsent));
+  if (draft) {
+    convo.splice(convo.indexOf(draft), 1);
+    chatInput.value = draft.text || "";
+    pendingAttachments = draft.unsent;
+    renderChips();
+    ghiChuThoang(window.t("mpick.save_failed"));
+  }
   // brains-ui nạp các brain từ server SAU bước khôi phục này. Nếu option brain của cuộc
   // đang xem chưa có trong dropdown, graphSource tạm là "brain"; sự kiện change khi option
   // về là hoàn tất khởi động, không phải người dùng đổi brain. Nhớ brain thật của cuộc đã
@@ -2446,7 +2594,7 @@ function restoreSession() {
     // brain đang chọn. Không có thì hành vi y như cũ, không hỏng thêm gì.
     if (t.buoc && window.UnetiSteps && window.UnetiSteps.tomTat(t.buoc).hien)
       chatAppend(window.UnetiSteps.ve(null, t.buoc, false));
-    const el = appendUnetiMessage(t.text, t.ts || 0, t.brain || s.brain);
+    const el = appendUnetiMessage(t.visual || t.text, t.ts || 0, t.brain || s.brain);
     _traLoi.push({ el, entry: t });
     // T2: tin đã có mã (lịch sử hay gói turn_saved) mang lại hàng reaction; tin lưu trước bản này không có mã thì không có nút.
     try {
@@ -2546,10 +2694,10 @@ function veTinDaLuu(m, brainCua, sidCua) {
   }
   // brainCua: the chat's own brain, so pictures in a chat of another brain still resolve; kept in convo too.
   if (m.role === "assistant") {
-    const el = appendUnetiMessage(m.content || "", ts, brainCua);
+    const el = appendUnetiMessage(m.visual_content || m.content || "", ts, brainCua);
     stampTs(el, m);
     // T2 (0.154.0): mã tin, content_sha và reaction đi theo bong bóng lẫn convo, để thả cảm xúc được và F5 vẫn còn.
-    const entry = { role: "uneti", text: m.content || "", atts: [], ts, brain: brainCua,
+    const entry = { role: "uneti", text: m.content || "", visual: m.visual_content, atts: [], ts, brain: brainCua,
                     mid: m.id, sha: m.content_sha || "", reaction: m.reaction || null };
     entry.pinned = !!m.pinned;   // 0.374.0: pinned into the chat's contents (marks rail)
     try {
@@ -2627,7 +2775,7 @@ async function taiTinCu() {
   const nut = _moiTinCu && _moiTinCu.querySelector(".older-btn");
   if (nut) { nut.disabled = true; nut.textContent = window.t("app.older_loading"); }
   try {
-    const u = `/sessions/${encodeURIComponent(st.sid)}/messages?limit=${TIN_MOI_LUOT}&tools=0` +
+    const u = `${(typeof window !== "undefined" && window.UnetiAccount && window.UnetiAccount.member() ? "/me" : "")}/sessions/${encodeURIComponent(st.sid)}/messages?limit=${TIN_MOI_LUOT}&tools=0` +
       `&before_ts=${encodeURIComponent(st.ts)}&before_id=${encodeURIComponent(st.id)}`;
     const d = await (await fetch(u)).json();
     // Đổi phiên giữa chừng thì khúc vừa về là của cuộc khác - vứt đi, đừng chèn nhầm.
@@ -2692,7 +2840,11 @@ try {
 } catch (e) {}
 
 // tools=0: the chat view never shows stored tool calls, and they can be most of the payload (see sessions_get).
-function _urlPhien(id) { return `/sessions/${encodeURIComponent(id)}?limit=${TIN_MOI_LUOT}&tools=0`; }
+// A member reads its chats through /me/sessions (2026-12-17); asked in place for tests that lift this out.
+function _urlPhien(id) {
+  const me = (typeof window !== "undefined" && window.UnetiAccount && window.UnetiAccount.member() ? "/me" : "");
+  return `${me}/sessions/${encodeURIComponent(id)}?limit=${TIN_MOI_LUOT}&tools=0`;
+}
 function _ghiCachePhien(id, sess) {
   if (!id || !sess || sess.error) return;
   const at = Date.now();
@@ -2714,14 +2866,17 @@ function _vanTayPhien(sess) {
     `${m.id}:${m.content_sha || (m.content || "").length}:${m.reaction ? JSON.stringify(m.reaction) : ""}:${m.pinned ? 1 : 0}` +
     `:${m.agent_reactions ? JSON.stringify(m.agent_reactions) : ""}`)).join("|");
 }
-function _taiPhien(id) {
+// `ahead`: nobody waits for this chat (warmed, or refreshed off screen): kept out of the next switch's batch (aside).
+function _taiPhien(id, ahead) {
   // #1213: a load still in flight after STALE_MS is not handed out again. Retry on the Partners page used to join the
   // very read that was hanging, so it hung too; now it asks the server afresh (the old read, if it ever answers, still
   // fills the cache).
   const STALE_MS = 10 * 1000;
   const cur = _phienDangTai.get(id);
   if (cur && Date.now() - (cur.at || 0) < STALE_MS) return cur;
-  const p = fetch(_urlPhien(id)).then(r => r.json()).then(sess => {
+  const ask = () => fetch(_urlPhien(id));
+  const batcher = ahead && typeof window !== "undefined" ? window.UnetiFetchGop : null;
+  const p = (batcher && batcher.aside ? batcher.aside(ask) : ask()).then(r => r.json()).then(sess => {
     if (sess && !sess.error) _ghiCachePhien(id, sess);
     return sess;
   }).finally(() => { if (_phienDangTai.get(id) === p) _phienDangTai.delete(id); });
@@ -2734,7 +2889,7 @@ function prefetchSession(id) {
   if (!id || id === savedSessionId) return;
   const e = _phienCache.get(id);
   if (e && Date.now() - e.at < _PREFETCH_TUOI) return;
-  _taiPhien(id).catch(() => {});
+  _taiPhien(id, true).catch(() => {});
 }
 // Phones have no hover: once the history list is drawn and the page idle, warm its first chats one at a time
 // (2026-11-08). Skipped on a data-saving connection; a chat with a fresh enough copy is not asked again.
@@ -2753,7 +2908,7 @@ function prefetchMany(ids) {
   const next = () => {
     const id = todo.shift();
     if (!id) { _warming = false; return; }
-    whenIdle(() => { _taiPhien(id).catch(() => {}).finally(next); });
+    whenIdle(() => { _taiPhien(id, true).catch(() => {}).finally(next); });
   };
   next();
 }
@@ -2762,7 +2917,7 @@ function prefetchMany(ids) {
 // chat being taught always waited for the server; now the copy is usually fresh again before the owner returns.
 function _quenPhienNeuDoi() {
   if (_phienMoLuc && _phienMoLuc.id === savedSessionId && convo.length !== _phienMoLuc.len) {
-    _taiPhien(_phienMoLuc.id).catch(() => {});
+    _taiPhien(_phienMoLuc.id, true).catch(() => {});
   }
 }
 
@@ -2951,7 +3106,7 @@ function resetChatView() {
   chatArea.innerHTML = "";
   savedSessionId = null;
   persistSession();
-  notifySessions();
+  notifySessions("new");
   syncActiveUI();
   try { if (window.UnetiBackground) window.UnetiBackground.reset(); } catch (e) {}
 }
@@ -3315,7 +3470,7 @@ function createStreamingBubble() {
 // tin mới luôn tải ảnh mới, còn tin cũ giữ URL cũ nên không tải lại vô cớ.
 function markdownToHtml(text, brain, anhV) {
   // Render đầy đủ (markdown + tô màu code + artifact) nằm ở chat-render.js.
-  if (typeof window.mdToHtml === "function") return window.mdToHtml(text, brain, anhV ? { anhV: String(anhV) } : undefined);
+  if (typeof window.mdToHtml === "function") return window.mdToHtml(text, brain, { chat: true, anhV: anhV ? String(anhV) : "" });
   // Fallback nếu chat-render.js chưa nạp: bộ render gọn cũ (không có artifact).
   const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const safeHref = (x) => /^(https?:\/\/|mailto:|\/)/i.test((x || "").trim()) ? x : "";
@@ -3385,7 +3540,7 @@ function showActivity(html) {
     activityEl.innerHTML =
       '<div class="act-bubble"><span class="act-dots"><i></i><i></i><i></i></span>' +
       '<span class="act-text"></span><span class="act-time"></span></div>';
-    activityT0 = Date.now();
+    activityT0 = turns[savedSessionId]?.since || Date.now();   // a Cloud turn may be older than this page
     activityTimer = setInterval(() => {
       if (!activityEl) return;
       const s = Math.floor((Date.now() - activityT0) / 1000);
@@ -3402,7 +3557,7 @@ function showActivity(html) {
 // nay GIU lai du buoc va song qua F5. Luot khong goi cong cu nao thi khong dung khoi nao.
 function veKhoiBuoc(t, dangChay) {
   if (!t || !window.UnetiSteps || !window.UnetiSteps.tomTat(t.buoc).hien) return null;
-  const moi = !t.buocEl;
+  const moi = !t.buocEl?.isConnected;
   t.buocEl = window.UnetiSteps.ve(t.buocEl, t.buoc, dangChay);
   if (moi) { chatAppend(t.buocEl); scrollBottom(); }
   return t.buocEl;
@@ -3428,6 +3583,33 @@ function redrawRunningTurn() {
   else chatAppend(activityEl);   // keep the chip under the bubble
   scrollBottom();
 }
+// A step of a Cloud turn can come twice: live, and from the stored events after the page was away. Draw it once.
+function newCloudStep(t, ev) {
+  if (!t || !ev.cloud_seq) return true;
+  if (!t.cloudStep || t.cloudStep.run !== ev.cloud_run) t.cloudStep = { run: ev.cloud_run, drawn: new Set() };
+  if (t.cloudStep.drawn.has(ev.cloud_seq)) return false;
+  t.cloudStep.drawn.add(ev.cloud_seq);
+  return true;
+}
+let cloudStepsEarly = {};   // steps read before `hello` said that the turn is running
+// The steps of a running Cloud turn that this page did not see, from the stored events (cloud-execution.js).
+function drawMissedSteps(sid, events) {
+  const t = turns[sid];
+  if (!_daChao) { cloudStepsEarly[sid] = (cloudStepsEarly[sid] || []).concat(events); return; }
+  if (!t || !t.running || !window.UnetiSteps) return;
+  let now = "";
+  events.forEach(ev => {
+    if (!newCloudStep(t, ev)) return;
+    const step = ev.type === "progress" ? { ...ev, type: "thinking" } : ev;
+    if (!["thinking", "tool_call", "tool_result"].includes(step.type)) return;
+    t.buoc = window.UnetiSteps.nhan(t.buoc, step);
+    if (step.type !== "tool_result") now = window.UnetiSteps.nhanDong(step);
+  });
+  if (!now || sid !== savedSessionId) return;
+  veKhoiBuoc(t, true);
+  showActivity(escapeHtml(now));
+}
+window.UnetiCloudSteps = drawMissedSteps;
 function setProcessing(s) { isProcessing = s; sendBtn.disabled = s || sendBtn.dataset.wsLock === "1"; }
 // workspace.js calls this after changing its lock, so send ends up disabled for the right reason.
 window.UnetiSyncActiveUI = syncActiveUI;
@@ -3812,12 +3994,19 @@ const graphStats = document.getElementById("graphStats");
 // loads BEFORE the dictionary, t() then returns the bare key (`app.graph_stats`) and it would stay stuck there.
 // An error (models.err) is an already joined string, so it is not kept.
 let _graphStatsCuoi = null;
+// Notes and links the brain holds that the picture does not draw (2026-12-22): above the server's draw limit the
+// picture is the best-connected notes only, and the line then says the brain's real numbers plus how many are drawn.
+// `more`: the server's scan stopped at its guard, so the brain holds at least this many notes.
+let _graphRest = { n: 0, l: 0, more: false };
+function graphStatsText(v) {
+  return window.t(v.drawn ? "app.graph_stats_part" : "app.graph_stats", { n: v.n + (v.more ? "+" : ""), l: v.l, drawn: v.drawn });
+}
 function veGraphStats(n, l) {
-  _graphStatsCuoi = { n: n, l: l };
-  graphStats.textContent = window.t("app.graph_stats", { n: n, l: l });
+  _graphStatsCuoi = { n: n + _graphRest.n, l: l + _graphRest.l, drawn: _graphRest.n ? n : 0, more: _graphRest.more };
+  graphStats.textContent = graphStatsText(_graphStatsCuoi);
 }
 window.addEventListener("uneti:i18n", () => {
-  if (_graphStatsCuoi) graphStats.textContent = window.t("app.graph_stats", _graphStatsCuoi);
+  if (_graphStatsCuoi) graphStats.textContent = graphStatsText(_graphStatsCuoi);
 });
 const graphSource = document.getElementById("graphSource");
 let unetiGraph = null;
@@ -3959,6 +4148,8 @@ async function reloadGraph() {
   try {
     const data = await unetiGraph.load(query);
     const stats = data.stats || {};
+    _graphRest = { n: Math.max(0, stats.trimmed || 0), l: Math.max(0, (stats.all_links || 0) - (stats.total_links || 0)),
+                   more: !!stats.scan_capped };
     veGraphStats(stats.total_notes, stats.total_links);
     renderConceptLabels(data.categories || [], stats.total_notes || 0);
   } catch (e) { _graphStatsCuoi = null; graphStats.textContent = window.t("models.err") + " " + e.message; }
@@ -5584,6 +5775,13 @@ document.getElementById("authSubmit").addEventListener("click", async () => {
   try {
     const r = await fetch("/auth/login", { method: "POST", body: fd });
     const d = await r.json();
+    if (d.ok && d.must_change_password) {
+      // Temporary password (2026-12-20): the "setpw" screen, given the one just typed.
+      if (!(await window.UnetiNapCham.cho("setpw"))) { location.reload(); return; }
+      authOverlay.classList.remove("open");
+      window.UnetiSetPassword.showFirst(fd.get("password"));
+      return;
+    }
     if (d.ok) {
       // The server accepted the password. If the browser did not keep the session cookie, a
       // reload shows this same empty form again with no error, which reads as "the right
@@ -5846,7 +6044,10 @@ if (document.getElementById("settingsBtn")) {
     } catch (err) { bao(false, window.t("app.err_net_low")); }
   });
   document.getElementById("logoutBtn").addEventListener("click", async () => {
-    await fetch("/auth/logout", { method: "POST" }); location.reload();
+    await fetch("/auth/logout", { method: "POST" });
+    // Every chat copy kept in this browser leaves with the session, in every open tab (chat-cache.js, "Leaving").
+    try { if (window.UnetiChatCache) await window.UnetiChatCache.leave(); } catch (e) {}
+    location.reload();
   });
   document.getElementById("disableAuthBtn").addEventListener("click", async (e) => {
     const curEl = document.getElementById("setAuthCur");

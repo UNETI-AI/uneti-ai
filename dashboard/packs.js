@@ -61,9 +61,10 @@
   }
   // Tên nhóm của gói là tiếng Việt và là KHOÁ lọc (`data-kho-nhom`), nên chỉ dịch lúc vẽ; xem
   // `UnetiI18n.catLabel`. Tên lạ do gói cộng đồng tự đặt thì giữ nguyên.
-  function nhanNhom(ten) {
+  function nhanNhom(ten, translations) {
     const i = (typeof window !== "undefined") && window.UnetiI18n;
-    return i && typeof i.catLabel === "function" ? i.catLabel(ten) : (ten || "");
+    const label = i && typeof i.catLabel === "function" ? i.catLabel(ten) : ten;
+    return label && label !== ten ? label : nn(translations, ten);
   }
 
   // name/description là map đa ngôn ngữ. Lấy theo ngôn ngữ giao diện, rơi về en, rồi về giá
@@ -272,12 +273,14 @@
   // "Huỷ" thay cho "Chọn tệp khác".
   //
   // `tuy` (0.73.0) cho lối vào từ chỗ khác ngoài trang kho, như "vừa quét QR Zalo xong thì mời cài gói
-  // Zalo": `batSan` bật sẵn công tắc chạy ngay (người dùng vừa tự tay đấu đúng dịch vụ này, gói tắt thì
-  // cài xong không có gì xảy ra), `sauKhiCai(r)` thay cho việc vẽ lại trang kho vào `el`.
+  // Zalo": `sauKhiCai(r)` thay cho việc vẽ lại trang kho vào `el`.
+  //
+  // Installed means on (owner, 2026-12-20): this screen has no "turn on after install" switch any more and
+  // the Install button always sends `enable: true`. The code warning above is the consent; a pack the owner
+  // does not want running is uninstalled, not left installed and off.
   function manHinhDongY(d, el, tuTep, tuy) {
     tuy = tuy || {};
     const coMa = d.tier === "code";
-    const batSan = !coMa || !!tuy.batSan;
     const py = (d.py_files || []);
     const kn = (d.connectors || []);
     // Inbox channels the pack adds: file stem only ("channels/zernio.py" -> "zernio").
@@ -334,6 +337,12 @@
             + '</div></div>' : "")
       // Gói chưa qua review của người phát hành kho: nói dài hơn một dòng. Không chặn - ai tin
       // nguồn nào là lựa chọn của người cài - nhưng họ phải biết mình đang chọn gì.
+      // E3a: UNETI AI trusts a signing key and this pack carries no signature by it (a zip or a link the store does
+      // not list). Allowed, but never silently.
+      + ((d.signature && d.signature.state === "unverified")
+          ? '<div class="pkm-canh vang"><div class="pkm-canh-tieu">' + ic("info")
+            + tw("store.inspect.unverified.title") + '</div><div>'
+            + tw("store.inspect.unverified.body") + '</div></div>' : "")
       + ((d._tin && d._tin.verified === false)
           ? '<div class="pkm-canh vang"><div class="pkm-canh-tieu">' + ic("info")
             + tw("store.inspect.community.title") + '</div><div>'
@@ -353,8 +362,8 @@
       // `min_mode` chỉ giới hạn cái MODEL được gọi chứ không giới hạn cái mã làm được.
       //
       // Từ 0.64.70 bỏ ô "gõ đúng mã gói": chủ app thấy nó chỉ thêm một bước gõ máy móc mỗi lần
-      // cập nhật mà không làm ai đọc cảnh báo kỹ hơn. Cảnh báo vẫn hiện nguyên, nút Huỷ vẫn
-      // nhận tiêu điểm mặc định, và công tắc "bật ngay" của gói có mã vẫn mặc định tắt.
+      // cập nhật mà không làm ai đọc cảnh báo kỹ hơn. Cảnh báo vẫn hiện nguyên và nút Huỷ vẫn
+      // nhận tiêu điểm mặc định.
       + (coMa
         ? '<div class="pkm-canh do"><div class="pkm-canh-tieu">' + ic("triangle-alert")
           + tw("store.inspect.code.title") + '</div>'
@@ -366,20 +375,6 @@
                     ? " " + tw("store.inspect.code.more", { count: py.length - 12 }) : "")
                 + '</div>' : "")
           + '</div>' : "")
-      // Mặc định của công tắc đi theo BẬC của gói, không phải một hằng số:
-      //
-      //   có mã   tắt. Người dùng nên mở tệp ra xem trước khi cho nó chạy trong máy chủ mình.
-      //   dữ liệu bật. Gói chỉ-dữ-liệu không chạy gì cả - nó chỉ thêm một khuôn connector hay
-      //           vài tệp vào bộ não - nên cài xong mà nó nằm im là một cái bẫy chứ không phải
-      //           một lớp an toàn. Vấp thật khi thử đường di trú: kết nối đang chết, người dùng
-      //           bấm cài đúng gói cần, và KHÔNG có gì xảy ra vì gói vào máy ở trạng thái tắt.
-      + '<button class="pkm-gat" id="pkBat" type="button" aria-pressed="' + (batSan ? "true" : "false") + '">'
-      + '<span><span class="pkm-gat-t">' + tw("store.inspect.enable.title") + '</span>'
-      + '<span class="pkm-gat-s">'
-      + (batSan ? tw("store.inspect.enable.on_note")
-                : tw("store.inspect.enable.off_note"))
-      + '</span></span>'
-      + '<span class="pkm-cong"><span></span></span></button>'
       + '</div>'
       + '<div class="pkm-chan"><span class="mp-note" id="pkNote"></span>'
       + '<button class="mp-btn" ' + (tuTep ? 'id="pkKhac"' : 'data-act="close"') + '>'
@@ -393,15 +388,12 @@
     if (trai) trai.focus();
     const khac = document.getElementById("pkKhac");
     if (khac) khac.onclick = tuTep;
-    const gat = document.getElementById("pkBat");
-    gat.onclick = () => gat.setAttribute("aria-pressed",
-      gat.getAttribute("aria-pressed") === "true" ? "false" : "true");
     const note = document.getElementById("pkNote");
     document.getElementById("pkCai").onclick = async () => {
       note.textContent = tw("store.installing");
       const r = await postJson("/packs/install", {
         staging_id: d.staging_id, consent_sha256: d.sha256,
-        enable: gat.getAttribute("aria-pressed") === "true",
+        enable: true,
         source: d.source || { kind: "zip" },
         // Brain ĐANG MỞ. `currentBrainPath` là hàm toàn cục mà app.js phơi ra và cả
         // console.js lẫn chat-render.js đều dùng - đi qua nó thay vì tự đoán chỗ khác.
@@ -438,6 +430,7 @@
     // cùng một chốt dấu vân tay.
     dangCho(tw("store.downloading.title"), tw("store.downloading.body"));
     const d = await postJson("/packs/install-url", { url: url, expect_sha256: expect || "" });
+    if (d && !d.ok && d.license) return licenseError(tin, d);
     if (!d || !d.ok) {
       manHinhLoi(tw("store.install_from_store"),
         (d && d.error) || tw("store.download_failed"), d && d.stage);
@@ -453,7 +446,7 @@
   // có đường tắt nào cài mà người dùng chưa thấy màn hình này.
   //
   // Trả "da_cai" khi gói đã cài và đang bật (không mở gì), "da_tat" khi đã cài nhưng đang tắt
-  // (bật lại là việc của người dùng ở trang kho), "khong_co" khi kho không có gói đó, "mo" khi
+  // (thẻ của gói trên trang kho có nút Bật), "khong_co" khi kho không có gói đó, "mo" khi
   // đã mở màn hình đồng ý.
   async function caiGoiKho(id, tuy) {
     tuy = tuy || {};
@@ -533,7 +526,7 @@
     if ((packs || []).every(g => Array.isArray((g.provides || {}).channels))) return packs;
     try {
       const d = await (await fetch("/packs/store?refresh=1" + brainQuery("&"))).json();
-      if (d && d.ok) { _kho.dl = d; return (d.packs || []).filter(coBanMoi); }
+      if (d && d.ok) { markPaid(d); _kho.dl = d; return (d.packs || []).filter(coBanMoi); }
     } catch (e) { /* no fresh catalog: the list is drawn from what is in hand, the guard stays strict */ }
     return packs;
   }
@@ -798,10 +791,10 @@
     }
     // Installed in another brain, nothing of it in this one (16/11/2026): install it here too.
     if (g.installed && g.add_to_brain) {
-      return { nhan: tw("store.btn.add_to_brain"), lop: "kho-btn kho-btn-chinh", act: "addbrain", tat: true };
+      return { nhan: tw("store.btn.add_to_brain"), lop: "kho-btn kho-btn-chinh", act: "addbrain", bat: true };
     }
     if (g.installed) {
-      return { nhan: tw("store.btn.uninstall"), lop: "kho-btn kho-btn-go", act: "go", tat: true };
+      return { nhan: tw("store.btn.uninstall"), lop: "kho-btn kho-btn-go", act: "go", bat: true };
     }
     return { nhan: tw("store.btn.install"), lop: "kho-btn kho-btn-chinh", act: "cai" };
   }
@@ -850,6 +843,7 @@
   function theKho(g, showKind) {
     const lo = LOAI[g.kind] || LOAI.bundle;
     const n = nutThe(g);
+    const paid = paidRows(g);
     // Số hiệu KHÔNG nằm ở đây khi gói đã cài. Dòng meta lấy `g.version` (số của KHO), nên thẻ
     // của một gói đã cài bản cũ hiện "v1.0.1" ngay trên dòng "Đã cài trên máy" - tức là nói
     // với người dùng rằng họ đang chạy 1.0.1, đúng lúc họ chạy 1.0.0. Gói đã cài thì để dòng
@@ -872,7 +866,7 @@
       + (g.tier === "code" ? '<span class="kho-chip-ma">' + tw("store.tier.code") + '</span>' : "")
       // A pack with no group already shows its kind in the group chip below: not twice.
       + (showKind === true && g.nhom ? '<span class="kho-nhom">' + esc(tw(lo.nhan)) + '</span>' : "")
-      + '<span class="kho-nhom">' + esc(g.nhom ? nhanNhom(g.nhom) : tw(lo.nhan)) + '</span>'
+      + '<span class="kho-nhom">' + esc(g.nhom ? nhanNhom(g.nhom, g.category_label) : tw(lo.nhan)) + '</span>'
       + '</span></div>'
       + '<div class="kho-ten">' + esc(nn(g.name, g.id))
       + (dai ? infoBtn() : "")
@@ -882,17 +876,714 @@
       + '<div class="prov-meta">' + meta + '</div>'
       + dongGoc(g)
       + dongDaCai(g)
-      + '<div class="kho-nut">'
-      // Bật/tắt tạm một gói đã cài. Trước 0.55.34 nút này chỉ có ở khối "Đã cài" dưới trang;
-      // khối đó bỏ đi rồi nên nó về đây, chứ không được biến mất - tắt tạm KHÁC gỡ hẳn, và
-      // người ta cần nó khi một gói đang gây phiền mà chưa muốn mất cấu hình.
-      + (n.tat
-          ? '<button class="kho-btn kho-btn-phu" data-kho-act="tat" data-kho-id="' + esc(g.id)
-            + '">' + (g.enabled === false ? tw("cb.bat") : tw("cb.tat")) + '</button>'
+      + paid.line
+      + (paid.locked ? paid.main : '<div class="kho-nut">'
+      // No on/off switch (owner, 2026-12-20): installed means on, and a pack nobody wants is uninstalled.
+      // Only a pack that is off anyway (switched off before this change, an update that replaced a pack
+      // from another store, a UNETI AI version the pack does not support) gets a Turn on button, so it is
+      // never stuck off with no way back. There is no Turn off.
+      + (n.bat && g.enabled === false
+          ? '<button class="kho-btn kho-btn-chinh" data-kho-act="bat" data-kho-id="' + esc(g.id)
+            + '">' + tw("cb.bat") + '</button>'
           : "")
       + '<button class="' + n.lop + '" data-kho-act="' + n.act + '" data-kho-id="' + esc(g.id) + '">'
-      + n.nhan + '</button></div>'
+      + n.nhan + '</button></div>')
+      + paid.code
+      + rollbackButton(g)
       + '</div>';
+  }
+
+  // E3a: an update keeps the version it replaced. The card offers it back on a row of its own, under the main
+  // buttons: a rare action, so it never takes the place of Update or Uninstall.
+  function rollbackButton(g) {
+    if (!g || g.nguon === "app" || !g.installed || !g.previous_version) return "";
+    return '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-lui" data-kho-act="lui" data-kho-id="'
+      + esc(g.id) + '">' + ic("undo-2") + ' ' + esc(tw("store.btn.rollback")) + '</button></div>';
+  }
+
+  // Asks once, then swaps the pack back (`POST /packs/rollback`). `post` and `ask` let a test stand in for the
+  // server and the dialog. Returns the server answer, or {ok: false, huy: true} when the owner said no.
+  async function rollbackPack(g, post, ask) {
+    const name = nn(g.name, g.id);
+    const yes = await (ask || hoi)({
+      id: g.id, ten: name, icon: g.icon, phu: name,
+      tieu: tw("store.rollback.title", { ver: g.previous_version || "?" }),
+      canhTieu: tw("store.btn.rollback"),
+      than: esc(tw("store.rollback.body", { cur: g.installed_version || "?" })),
+      co: tw("store.rollback.yes"),
+    });
+    if (!yes) return { ok: false, huy: true };
+    const r = await (post || postJson)("/packs/rollback", { id: g.replaces_installed || g.id });
+    return r && r.ok ? r : { ok: false, error: (r && r.error) || tw("store.rollback_failed") };
+  }
+
+  // ---- Paid packs (2026-12-22) ----
+  //
+  // A pack the catalog marks `paid` (server: packs_store._paid) is sold by the UNETI AI cloud. Until an activation code is
+  // saved its card offers "Buy" (the shop, with this install's id and the way back here) and "Enter code" instead of
+  // "Install". The code is saved once, as the Store token of api.uneti-ai.github.io only (POST /packs/license-code); from then
+  // "Install" and every update go the usual way and the server sends the code with each download. The page never gets
+  // the code back: the catalog only says `license.code_saved`.
+  const CODE_RE = /^JB-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+  const RENEW_URL = "https://my.uneti-ai.github.io/";
+  const isPaid = g => !!(g && g.nguon !== "app" && g.paid && g.paid.product);
+
+  // The code in its one written form (upper case, no spaces), or "" when it is not one.
+  function licenseCode(raw) {
+    const s = String(raw == null ? "" : raw).replace(/\s+/g, "").toUpperCase();
+    return CODE_RE.test(s) ? s : "";
+  }
+
+  // The code in a page address fragment: `#license-code=JB-...`, alone or after another part (`#p=packs#license-code=`).
+  function licenseFromHash(hash) {
+    const m = /(?:^#|[#&])license-code=([^&#]*)/.exec(String(hash == null ? "" : hash));
+    if (!m) return "";
+    let v = m[1];
+    try { v = decodeURIComponent(v); } catch (e) { return ""; }
+    return licenseCode(v);
+  }
+
+  // This UNETI AI's Store page, where the shop's "back to UNETI AI" button lands.
+  function storeReturnUrl() {
+    try { return location.origin + location.pathname + "#p=packs"; } catch (e) { return ""; }
+  }
+
+  // The Buy link: the catalog's shop address plus this install's id and the way back. "" when either is missing.
+  // Parsed, not glued: any `install` or `return` the catalog link already carries is removed before ours are set, so a
+  // link cannot point the shop at another install or send the code back to another page.
+  function buyHref(buyUrl, installId, returnUrl) {
+    if (!/^[0-9a-f]{32}$/.test(String(installId || ""))) return "";
+    let url;
+    try { url = new URL(String(buyUrl || "")); } catch (e) { return ""; }
+    if (url.protocol !== "https:" || String(url.hostname).toLowerCase() !== "my.uneti-ai.github.io" || url.username
+        || url.password || (url.port && url.port !== "443") || url.hash) return "";
+    url.searchParams.delete("install");
+    url.searchParams.delete("return");
+    url.searchParams.set("install", String(installId));
+    if (returnUrl) url.searchParams.set("return", String(returnUrl));
+    return url.toString();
+  }
+
+  // The card's rows for a paid pack. `main`: the Buy / "I have bought it" rows, drawn in place of Install while no code
+  // is saved. `code`: the "Code saved" line with Change and Remove, or an "I have bought it" row for an installed pack
+  // with no code. "I have bought it" opens the email sign-in (signIn), which also leads to the key form.
+  function paidRows(g) {
+    if (!isPaid(g)) return { locked: false, main: "", line: "", code: "" };
+    const id = esc(g.id);
+    const signinBtn = (cls) => '<button class="kho-btn ' + cls + ' kho-btn-ma" data-kho-act="signin" data-kho-id="' + id + '">'
+      + ic("mail") + '<span>' + esc(tw("store.signin.have_bought")) + '</span></button>';
+    if (g.code_saved) {
+      return { locked: false, main: "",
+        line: '<div class="kho-ma-dong">' + ic("check") + '<span>' + esc(tw("store.paid.saved")) + '</span></div>',
+        code: '<div class="kho-nut"><button class="kho-btn kho-btn-phu kho-btn-ma" data-kho-act="doima" data-kho-id="' + id + '">'
+          + esc(tw("store.paid.change")) + '</button>'
+          + '<button class="kho-btn kho-btn-phu kho-btn-ma kho-btn-ma-xoa" data-kho-act="xoama" data-kho-id="' + id + '">'
+          + esc(tw("store.paid.remove")) + '</button></div>' };
+    }
+    if (g.installed) return { locked: false, main: "", line: "", code: '<div class="kho-nut">' + signinBtn("kho-btn-phu") + '</div>' };
+    const href = buyHref(g.paid.buy_url, g.install_id, storeReturnUrl());
+    return { locked: true, line: "", code: "",
+      main: '<div class="kho-nut kho-nut-paid">'
+        + (href ? '<a class="kho-btn kho-btn-chinh kho-btn-ma" data-kho-buy="' + id + '" href="' + esc(href)
+            + '" target="_blank" rel="noopener noreferrer">' + ic("external-link") + '<span>'
+            + esc(tw("store.signin.buy_named", { name: nn(g.name, g.id) })) + '</span></a>' : "")
+        + signinBtn(href ? "kho-btn-phu" : "kho-btn-chinh") + '</div>' };
+  }
+
+  // Save (or, with "", remove) the code. Checks the form first, so a mistyped code never leaves the page.
+  async function saveLicenseCode(raw, post) {
+    const s = String(raw == null ? "" : raw).trim();
+    const code = licenseCode(s);
+    if (s && !code) return { ok: false, error: tw("store.paid.format") };
+    const r = await (post || postJson)("/packs/license-code", { code: code });
+    return r && r.ok ? r : { ok: false, error: (r && r.error) || tw("store.paid.save_failed") };
+  }
+
+  // The Store grid on screen, so a code saved from a dialog or a link redraws the cards.
+  let _storeView = null;
+  function redrawStore() {
+    if (_storeView && _storeView.host && _storeView.host.isConnected !== false) {
+      veKho(_storeView.el, _storeView.host, false, _kho.loai);
+    } else if (window.Alpine && Alpine.store("nav")) {
+      Alpine.store("nav").go("packs");
+    }
+  }
+
+  // The Enter code dialog: one field, the format checked as typed, what the code is for behind the (i).
+  // Resolves true once a code is saved, false when closed.
+  function codeForm(g, post) {
+    return new Promise(resolve => {
+      let done = false;
+      const end = (v) => { if (!done) { done = true; resolve(v); } };
+      const name = g ? nn(g.name, g.id) : "";
+      const m = modal(pkmDau(g || null, esc(tw("store.paid.form_title")) + infoBtn(), name ? esc(name) : "")
+        + infoBody(esc(tw("store.paid.form_info")))
+        + '<div class="pkm-than kho-ma-form">'
+        + '<label class="kho-ma-nhan" for="pkMa">' + esc(tw("store.paid.form_label")) + '</label>'
+        + '<input class="js-input kho-ma-o" id="pkMa" placeholder="JB-XXXX-XXXX" autocomplete="off" autocapitalize="characters"'
+        + ' spellcheck="false" maxlength="24" enterkeyhint="done">'
+        + '<div class="kho-ma-loi" id="pkMaLoi" role="alert" hidden></div>'
+        + '</div>'
+        + '<div class="pkm-chan"><button class="mp-btn" id="pkMaHuy">' + esc(tw("common.cancel")) + '</button>'
+        + '<button class="mp-btn primary" id="pkMaLuu">' + esc(tw("store.paid.save")) + '</button></div>', true);
+      const inp = document.getElementById("pkMa");
+      const err = document.getElementById("pkMaLoi");
+      const save = document.getElementById("pkMaLuu");
+      const close = () => { dong(); end(false); };
+      document.getElementById("pkMaHuy").onclick = close;
+      m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = close);
+      m.onclick = (e) => { if (e.target === m) close(); };
+      const go = async () => {
+        if (save.disabled) return;    // a second Enter: its answer would close whatever the first one opened
+        err.hidden = true;
+        save.disabled = true;
+        const r = await saveLicenseCode(inp.value, post);
+        save.disabled = false;
+        if (!r.ok) { err.textContent = r.error; err.hidden = false; inp.focus(); return; }
+        dong();
+        end(true);
+      };
+      save.onclick = go;
+      inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
+      inp.oninput = () => { err.hidden = true; };
+      try { inp.focus(); } catch (e) { /* no focus on some phones */ }
+    });
+  }
+
+  // The cloud refused a paid pack: say why, and offer the one way forward (enter the code again, or renew).
+  // One heading (the pack), the server's sentence in the red block, one button forward.
+  // `typed` (the sign-in's deps): the owner has just typed this code, so a refused one offers "Change code" next to
+  // the shop link.
+  function licenseError(g, d, typed) {
+    const kind = d.license;
+    const refused = kind === "refused";
+    modal(pkmDau(g || null, esc(g ? nn(g.name, g.id) : tw("store.install_from_store")), "")
+      + '<div class="pkm-than"><div class="pkm-canh do kho-ma-canh"><div class="kho-ma-canh-chu">' + ic("triangle-alert")
+      + '<span>' + esc(d.error || "") + '</span></div></div></div>'
+      + '<div class="pkm-chan">' + (refused && typed
+          ? '<button class="mp-btn" id="pkNhapLai">' + esc(tw("store.paid.change")) + '</button>'
+          : '<button class="mp-btn" data-act="close">' + esc(tw("common.close")) + '</button>')
+      + (refused
+          ? '<a class="mp-btn primary" id="pkGiaHan" href="' + RENEW_URL + '" target="_blank" rel="noopener noreferrer">'
+            + esc(tw("store.paid.open_shop")) + '</a>'
+          : '<button class="mp-btn primary" id="pkNhapLai">' + esc(tw(kind === "missing" ? "store.paid.enter" : "store.paid.change"))
+            + '</button>')
+      + '</div>', true);
+    const b = document.getElementById("pkNhapLai");
+    if (b) b.onclick = () => enterCode(g, typed);
+  }
+
+  // A link opened with `#license-code=...` (the shop's way back; console.js routes it here, after taking it out of the
+  // address bar itself). The fragment is cleared here too, for a call that did not come through console.js. This only
+  // rewrites the current history entry: the browser's own list of visited addresses may still hold it. Then the owner
+  // is asked once, and the code is saved. `ask` and `post` let a test stand in for the dialog and the server. Returns what happened.
+  function dropLicenseFragment() {
+    try {
+      if (/(?:^#|[#&])license-(?:code|handoff)=/.test(location.hash || "")) {
+        history.replaceState(null, "", location.pathname + location.search);
+      }
+    } catch (e) { /* no history API (tests): nothing to clear */ }
+  }
+
+  // Whether a code is saved now: from the catalog on screen, else asked once (the server answers from its cache).
+  async function codeSavedNow() {
+    if (_kho.dl && _kho.dl.license) return !!_kho.dl.license.code_saved;
+    try {
+      const d = await (await fetch("/packs/store" + brainQuery("?"))).json();
+      return !!(d && d.license && d.license.code_saved);
+    } catch (e) { return false; }
+  }
+
+  async function acceptLicenseLink(hash, deps) {
+    deps = deps || {};
+    dropLicenseFragment();
+    const code = licenseFromHash(hash);
+    if (!code) return "none";
+    const saved = deps.saved !== undefined ? !!deps.saved : await codeSavedNow();
+    const yes = await (deps.ask || hoi)({
+      tieu: tw("store.paid.link_title"), canhTieu: tw("store.paid.link_q"),
+      than: esc(tw("store.paid.link_body", { code: code.slice(0, 8) + "****" }))
+        + (saved ? "<br>" + esc(tw("store.paid.link_replace")) : ""),
+      co: tw("store.paid.save"),
+    });
+    if (!yes) return "declined";
+    const r = await saveLicenseCode(code, deps.post);
+    if (!r.ok) {
+      if (!deps.post) manHinhLoi(tw("store.paid.form_title"), r.error);
+      return "failed";
+    }
+    if (!deps.post) redrawStore();
+    if (!deps.post || deps.get) installByKey(null, deps);
+    return "saved";
+  }
+
+  // ---- Sign in with the purchase email (2026-12-22) ----
+  //
+  // "I have bought it" on a paid pack's card, or on the locked page of the feature the pack opens: the owner types the
+  // email they bought with, the UNETI AI cloud mails a 6-digit code, the owner types it. This UNETI AI server makes those
+  // calls (POST /packs/license-signin/start|verify|move|handoff, server/license_signin.py) and keeps the token it gets
+  // back where a key goes; the page only ever sees a `kind` and, on success, the plan (product, seats, paid_until).
+  // Then the pack is installed the usual way, with a short checklist: the catalog read again, download and inspect
+  // (/packs/install-url, fingerprint from the catalog), the same consent screen as any Store install, /packs/install.
+  // The shop's way back, `#license-handoff=<nonce>`, joins the same flow after one question.
+  const SIGNIN = "/packs/license-signin/";
+  // Each answer kind and its sentence (i18n store.signin.err.<kind>).
+  const SIGNIN_ERR = {
+    bad_email: "store.signin.err.bad_email", bad_code: "store.signin.err.bad_code", bad_token: "store.signin.err.bad_token",
+    bad_request: "store.signin.err.bad_request", wrong_code: "store.signin.err.wrong_code",
+    code_expired: "store.signin.err.code_expired", too_many_tries: "store.signin.err.too_many_tries",
+    no_plan: "store.signin.err.no_plan", ended: "store.signin.err.ended", locked: "store.signin.err.locked",
+    move_limit: "store.signin.err.move_limit", link_expired: "store.signin.err.link_expired",
+    throttled: "store.signin.err.throttled", network: "store.signin.err.network", failed: "store.signin.err.failed",
+    not_listed: "store.signin.err.not_listed",
+  };
+  const SIGNIN_KINDS = Object.keys(SIGNIN_ERR);
+  // Errors the owner fixes on the same screen: the code boxes stay, with the sentence under them.
+  const CODE_KINDS = ["bad_code", "wrong_code", "code_expired", "too_many_tries", "throttled", "network"];
+  const SHOP_KINDS = ["no_plan", "ended", "locked"];
+  const RESEND_WAIT = 60;
+  const STEPS = ["account", "download", "open"];
+  const STEP_WORDS = { account: "store.signin.step.account", download: "store.signin.step.download", open: "store.signin.step.open" };
+  const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+  const NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
+
+  // The email in one form (trimmed, lower case), or "" when it does not look like one. Same rule as the server.
+  function emailShape(raw) {
+    const s = String(raw == null ? "" : raw).trim().toLowerCase();
+    return s.length <= 254 && EMAIL_RE.test(s) ? s : "";
+  }
+
+  // The nonce in `#license-handoff=<nonce>`, alone or after another part, or "".
+  function handoffFromHash(hash) {
+    const m = /(?:^#|[#&])license-handoff=([^&#]*)/.exec(String(hash == null ? "" : hash));
+    return m && NONCE_RE.test(m[1]) ? m[1] : "";
+  }
+
+  function uiLang() {
+    try { return (window.UnetiI18n && UnetiI18n.lang()) || "vi"; } catch (e) { return "vi"; }
+  }
+  function fmtDate(ts, withTime) {
+    const n = Number(ts || 0);
+    if (!n) return "";
+    const o = { day: "2-digit", month: "2-digit", year: "numeric" };
+    if (withTime) { o.hour = "2-digit"; o.minute = "2-digit"; }
+    try { return new Date(n * 1000).toLocaleString(uiLang() === "vi" ? "vi-VN" : "en-GB", o); } catch (e) { return ""; }
+  }
+
+  // One plain sentence for an answer that is not a success.
+  function signinError(r) {
+    r = r || {};
+    if (SIGNIN_KINDS.indexOf(r.kind) < 0) {
+      // No `kind`: the session check of the route (its own words), or no answer at all.
+      return r.need_password !== undefined && r.error ? String(r.error) : tw("store.signin.err.network");
+    }
+    if (r.kind === "move_limit") {
+      const date = fmtDate(r.next_move_at);
+      return date ? tw("store.signin.err.move_limit", { date: date }) : tw("store.signin.err.move_limit_nodate");
+    }
+    return tw(SIGNIN_ERR[r.kind]);
+  }
+
+  async function getJson(url) {
+    try { return await (await fetch(url, { credentials: "same-origin" })).json(); } catch (e) { return null; }
+  }
+
+  // The one sign-in on screen. `deps` lets a test stand in for the server, the clock and the consent screen.
+  let S = null;
+  function newSignin(g, deps) {
+    if (S) stopResendTimer(S);
+    deps = deps || {};
+    S = { g: g || null, email: "", sentAt: 0, timer: null, closed: false, busy: false, plan: null, slot: "", menuId: "",
+          deps: { post: deps.post || postJson, get: deps.get || getJson, now: deps.now || (() => Date.now()),
+                  consent: deps.consent || manHinhDongY, wait: deps.wait || (ms => new Promise(r => setTimeout(r, ms))),
+                  tries: deps.tries === undefined ? 20 : deps.tries } };
+    return S;
+  }
+  const byId = (id) => document.getElementById(id);
+  const gone = (s) => s !== S || s.closed;
+  function focusEl(el) { try { if (el && el.focus) el.focus(); } catch (e) { /* phones without focus */ } }
+  function stopResendTimer(s) { if (s && s.timer) { clearInterval(s.timer); s.timer = null; } }
+  function signinName() { return S && S.g ? nn(S.g.name, S.g.id) : "UNETI AI Business"; }
+  function signinClose() {
+    if (S) { S.closed = true; stopResendTimer(S); }
+    dong();
+  }
+  const sgnBtn = (id, label, primary) => '<button type="button" class="mp-btn sgn-btn' + (primary ? " primary" : "") + '" id="' + id + '">'
+    + esc(label) + '</button>';
+  const sgnErrBox = (err) => '<div class="sgn-error" id="sgnError" role="alert"' + (err ? "" : " hidden") + '>' + esc(err || "") + '</div>';
+
+  // The frame every step draws in: the pack, a title (with an (i) when there is more to say: `infoHtml`, the block made
+  // by infoBody), one column, the buttons.
+  function sgnFrame(title, body, foot, infoHtml) {
+    const m = modal(pkmDau(S.g, esc(title) + (infoHtml ? infoBtn() : ""), "")
+      + (infoHtml || "")
+      + '<div class="pkm-than sgn">' + body + '</div>'
+      + (foot ? '<div class="pkm-chan sgn-foot">' + foot + '</div>' : ""), true);
+    if (m) {
+      if (m.querySelectorAll) m.querySelectorAll('[data-act="close"]').forEach(b => b.onclick = signinClose);
+      m.onclick = (e) => { if (e.target === m) signinClose(); };
+    }
+  }
+  function sgnShowErr(text) {
+    const e = byId("sgnError");
+    if (e) { e.textContent = text; e.hidden = false; }
+  }
+  function sgnHideErr() { const e = byId("sgnError"); if (e) e.hidden = true; }
+
+  // Step 1: the purchase email.
+  function sgnEmail(err) {
+    stopResendTimer(S);
+    S.step = "email";
+    sgnFrame(tw("store.signin.title", { name: signinName() }),
+      '<label class="sgn-label" for="sgnEmail">' + esc(tw("store.signin.email_label")) + '</label>'
+      + '<input class="js-input sgn-input" id="sgnEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off"'
+      + ' spellcheck="false" maxlength="254" enterkeyhint="send" placeholder="' + esc(tw("store.signin.email_ph"))
+      + '" value="' + esc(S.email) + '">'
+      + sgnErrBox(err)
+      + '<button type="button" class="sgn-link" id="sgnKey">' + ic("key-round") + '<span>' + esc(tw("store.signin.use_key"))
+      + '</span></button>',
+      sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnSend", tw("store.signin.send"), true),
+      infoBody(esc(tw("store.signin.email_info"))));
+    const mine = S;
+    const inp = byId("sgnEmail");
+    const send = byId("sgnSend");
+    byId("sgnCancel").onclick = signinClose;
+    byId("sgnKey").onclick = () => { const g = mine.g; signinClose(); return enterCode(g, mine.deps); };
+    const go = async () => {
+      if (mine.busy) return;
+      const email = emailShape(inp.value);
+      if (!email) { sgnShowErr(tw("store.signin.err.bad_email")); focusEl(inp); return; }
+      mine.busy = true;
+      send.disabled = true;
+      const r = await mine.deps.post(SIGNIN + "start", { email: email });
+      mine.busy = false;
+      if (gone(mine)) return;
+      send.disabled = false;
+      if (!r || !r.ok) { sgnShowErr(signinError(r)); return; }
+      mine.email = email;
+      mine.sentAt = mine.deps.now();
+      sgnCode();
+    };
+    send.onclick = go;
+    inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    inp.oninput = sgnHideErr;
+    focusEl(inp);
+    return mine;
+  }
+
+  // Step 2: six boxes. Typing, pasting or the phone's one-time-code fill all land here; six digits send by themselves.
+  function sgnCode(err) {
+    S.step = "code";
+    const mine = S;
+    let boxes = "";
+    for (let i = 0; i < 6; i++) {
+      boxes += '<input class="sgn-digit" id="sgnC' + i + '" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6"'
+        + ' autocomplete="' + (i ? "off" : "one-time-code") + '" aria-label="' + esc(tw("store.signin.digit", { n: i + 1 })) + '">';
+    }
+    sgnFrame(tw("store.signin.code_title"),
+      '<div class="sgn-sent"><span>' + esc(tw("store.signin.sent_to", { email: mine.email })) + '</span></div>'
+      + '<div class="sgn-boxes">' + boxes + '</div>'
+      + sgnErrBox(err)
+      + '<button type="button" class="sgn-link" id="sgnChangeEmail">' + ic("mail") + '<span>' + esc(tw("store.signin.change_email"))
+      + '</span></button>',
+      sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnRetry", tw("store.signin.resend")));
+    byId("sgnCancel").onclick = signinClose;
+    byId("sgnChangeEmail").onclick = () => { if (!mine.busy) sgnEmail(); };
+    const box = (i) => byId("sgnC" + i);
+    const read = () => { let s = ""; for (let i = 0; i < 6; i++) s += String(box(i).value || ""); return s; };
+    const put = (from, digits) => {
+      for (let k = 0; k < digits.length && from + k < 6; k++) box(from + k).value = digits[k];
+      focusEl(box(Math.min(5, from + digits.length)));
+    };
+    const submit = async () => {
+      const code = read();
+      if (mine.busy || !/^[0-9]{6}$/.test(code)) return;
+      mine.busy = true;
+      for (let i = 0; i < 6; i++) box(i).disabled = true;
+      const r = await mine.deps.post(SIGNIN + "verify", { email: mine.email, code: code });
+      mine.busy = false;
+      if (gone(mine)) return;
+      if (r && !r.ok && CODE_KINDS.indexOf(r.kind) >= 0) { sgnCode(signinError(r)); return; }
+      await sgnResult(r);
+    };
+    for (let i = 0; i < 6; i++) {
+      const b = box(i);
+      b.oninput = () => {
+        const digits = String(b.value || "").replace(/[^0-9]/g, "");
+        sgnHideErr();
+        if (digits.length > 1) { b.value = ""; put(i, digits.slice(0, 6 - i)); }
+        else { b.value = digits; if (digits && i < 5) focusEl(box(i + 1)); }
+        submit();
+      };
+      b.onpaste = (e) => {
+        const text = e && e.clipboardData ? e.clipboardData.getData("text") : "";
+        const digits = String(text || "").replace(/[^0-9]/g, "").slice(0, 6 - i);
+        if (!digits) return;
+        if (e.preventDefault) e.preventDefault();
+        put(i, digits);
+        submit();
+      };
+      b.onkeydown = (e) => {
+        if (e.key === "Backspace" && !b.value && i > 0) { box(i - 1).value = ""; focusEl(box(i - 1)); }
+      };
+    }
+    const again = byId("sgnRetry");
+    const tick = () => {
+      const left = Math.ceil((mine.sentAt + RESEND_WAIT * 1000 - mine.deps.now()) / 1000);
+      again.disabled = left > 0;
+      again.textContent = left > 0 ? tw("store.signin.resend_in", { s: left }) : tw("store.signin.resend");
+      if (left <= 0) stopResendTimer(mine);
+    };
+    mine.tick = tick;
+    again.onclick = async () => {
+      if (again.disabled || mine.busy) return;
+      mine.busy = true;
+      again.disabled = true;
+      const r = await mine.deps.post(SIGNIN + "start", { email: mine.email });
+      mine.busy = false;
+      if (gone(mine)) return;
+      if (!r || !r.ok) { again.disabled = false; sgnShowErr(signinError(r)); return; }
+      mine.sentAt = mine.deps.now();
+      sgnCode();
+    };
+    stopResendTimer(mine);
+    tick();
+    if (again.disabled && typeof setInterval === "function") mine.timer = setInterval(tick, 1000);
+    focusEl(box(0));
+    return mine;
+  }
+
+  // Where an answer of verify, move or handoff leads.
+  async function sgnResult(r) {
+    if (r && r.ok) {
+      S.plan = { product: String(r.product || ""), seats: Number(r.seats) || 0, paid_until: Number(r.paid_until) || 0 };
+      return sgnInstall();
+    }
+    if (r && r.kind === "other_machine") return sgnMove(r);
+    return sgnFail(r);
+  }
+
+  // The plan runs on another install: move it here, or leave it.
+  function sgnMove(r, err) {
+    stopResendTimer(S);
+    S.step = "move";
+    const mine = S;
+    const when = fmtDate(r.last_seen, true);
+    sgnFrame(tw("store.signin.move_title"),
+      '<p class="sgn-text">' + esc(when ? tw("store.signin.move_body", { when: when }) : tw("store.signin.move_body_nodate")) + '</p>'
+      + '<p class="sgn-text sgn-muted">' + esc(tw("store.signin.moves_left", { n: Number(r.moves_left) || 0 })) + '</p>'
+      + sgnErrBox(err),
+      sgnBtn("sgnCancel", tw("common.cancel")) + sgnBtn("sgnMoveYes", tw("store.signin.move_yes"), true));
+    byId("sgnCancel").onclick = signinClose;
+    const yes = byId("sgnMoveYes");
+    yes.onclick = async () => {
+      if (mine.busy) return;
+      mine.busy = true;
+      yes.disabled = true;
+      const a = await mine.deps.post(SIGNIN + "move", { move_token: String(r.move_token || "") });
+      mine.busy = false;
+      if (gone(mine)) return;
+      if (a && !a.ok && (a.kind === "network" || a.kind === "throttled")) { sgnMove(r, signinError(a)); return; }
+      await sgnResult(a && a.kind === "other_machine" ? { ok: false, kind: "failed" } : a);
+    };
+    return mine;
+  }
+
+  // A dead end: one sentence, and the one way on (the shop for a plan matter, try again for the rest).
+  function sgnFail(r) {
+    stopResendTimer(S);
+    S.step = "fail";
+    const kind = (r && r.kind) || "";
+    const shop = SHOP_KINDS.indexOf(kind) >= 0;
+    const again = !shop && kind !== "move_limit";
+    sgnFrame(tw("store.signin.title", { name: signinName() }),
+      '<div class="pkm-canh do sgn-ask"><div class="sgn-ask-text">' + ic("triangle-alert") + '<span>' + esc(signinError(r))
+      + '</span></div></div>',
+      sgnBtn("sgnCloseBtn", tw("common.close"))
+      + (shop ? '<a class="mp-btn sgn-btn primary" id="sgnShop" href="' + RENEW_URL + '" target="_blank" rel="noopener noreferrer">'
+          + esc(tw("store.paid.open_shop")) + '</a>' : "")
+      + (again ? sgnBtn("sgnStartOver", tw("store.signin.start_over"), true) : ""));
+    byId("sgnCloseBtn").onclick = signinClose;
+    const b = byId("sgnStartOver");
+    if (b) b.onclick = () => sgnEmail();
+    return S;
+  }
+
+  // The checklist. `st` maps each step to done, doing, todo or fail; `err` is the sentence of a failed step.
+  function sgnSteps(st, err) {
+    S.step = "steps";
+    const mark = { done: ic("circle-check"), doing: '<span class="pkm-quay"></span>', todo: ic("circle"), fail: ic("triangle-alert") };
+    const rows = STEPS.map(k => {
+      const s = st[k] || "todo";
+      return '<li class="sgn-row ' + s + '" data-sgn-step="' + k + '" data-sgn-state="' + s + '"><span class="sgn-mark">' + mark[s]
+        + '</span><span>' + esc(tw(k === "account" && S.byKey ? "store.paid.saved" : STEP_WORDS[k], { name: signinName() })) + '</span></li>';
+    }).join("");
+    sgnFrame(tw("store.signin.title", { name: signinName() }),
+      '<ul class="sgn-list">' + rows + '</ul>'
+      + (err ? '<div class="pkm-canh do sgn-ask"><div class="sgn-ask-text">' + ic("triangle-alert") + '<span>' + esc(err)
+          + '</span></div></div>' : ""),
+      err ? sgnBtn("sgnCloseBtn", tw("common.close"), true) : "");
+    const b = byId("sgnCloseBtn");
+    if (b) b.onclick = signinClose;
+  }
+
+  // The Store grid under the dialog learns that a code is saved now (only when it is on screen).
+  function refreshCards() {
+    if (_storeView && _storeView.host && _storeView.host.isConnected === true) {
+      veKho(_storeView.el, _storeView.host, false, _kho.loai);
+    }
+  }
+
+  // The locked feature this pack opens (server/locked_slots.py), read before it is installed.
+  async function lockedSlotOf(packId) {
+    const d = await S.deps.get("/ui/plugin-menu");
+    const hit = ((d && d.locked) || []).find(x => x && x.pack === packId);
+    return hit ? String(hit.slot || "") : "";
+  }
+
+  // The key form, then the same checklist as the email sign-in. Saving alone left the owner on an unchanged page (the
+  // locked Staff page above all), which read as "the code was not saved".
+  async function enterCode(g, deps) {
+    if (!await codeForm(g, deps && deps.post)) return null;
+    return installByKey(g, deps);
+  }
+  // A code was just saved: ask the cloud with it, and install the pack when it is not installed yet.
+  function installByKey(g, deps) {
+    const mine = newSignin(g, deps);
+    mine.byKey = true;    // no account was checked on this path: the first row says the code is in
+    mine.plan = { product: (isPaid(g) && String(g.paid.product)) || "", seats: 0, paid_until: 0 };
+    return sgnInstall();
+  }
+
+  // Signed in: the token is saved. Install the pack the usual way, then wait for its page.
+  async function sgnInstall() {
+    const mine = S;
+    sgnSteps({ account: "done", download: "doing", open: "todo" });
+    refreshCards();
+    const cat = await mine.deps.get("/packs/store?refresh=1" + brainQuery("&"));
+    if (gone(mine)) return mine;
+    if (!cat) {    // no answer at all: the pack may well be listed, so do not say it is not
+      sgnSteps({ account: "done", download: "fail", open: "todo" }, tw("store.signin.err.network"));
+      return mine;
+    }
+    markPaid(cat);
+    const packs = cat.packs || [];
+    const g = packs.find(x => isPaid(x) && x.paid.product === mine.plan.product)
+      || (mine.g ? packs.find(x => isPaid(x) && x.id === mine.g.id) : mine.plan.product ? null : packs.find(isPaid));
+    if (!g || !g.download || !g.download.url) {
+      sgnSteps({ account: "done", download: "fail", open: "todo" }, tw("store.signin.err.not_listed"));
+      return mine;
+    }
+    mine.g = g;
+    mine.slot = await lockedSlotOf(g.id);
+    if (gone(mine)) return mine;
+    if (g.installed && !mine.byKey) return sgnOpen(mine);
+    const d = await mine.deps.post("/packs/install-url", { url: g.download.url, expect_sha256: g.download.sha256 || "" });
+    if (gone(mine)) return mine;
+    if (mine.byKey && d && !d.ok && d.license) {    // the cloud refused the typed code: say so, with the way to change it
+      signinClose();
+      licenseError(g, d, mine.deps);
+      return mine;
+    }
+    if (g.installed && d && d.ok) {    // a key for a pack already here: nothing to install, the code is what the owner came to save
+      signinClose();
+      refreshCards();
+      try { if (window.UnetiToast) window.UnetiToast(tw("store.paid.saved")); } catch (e) { /* the card says it too */ }
+      return mine;
+    }
+    if (!d || !d.ok) {
+      sgnSteps({ account: "done", download: "fail", open: "todo" }, (d && d.error) || tw("store.download_failed"));
+      return mine;
+    }
+    d._tin = g;
+    // The same consent screen as every Store install; the checklist comes back once the owner presses Install.
+    mine.step = "consent";
+    mine.deps.consent(d, document.createElement("div"), null, { sauKhiCai: () => sgnOpen(mine) });
+    return mine;
+  }
+
+  // Installed: wait (up to ~20 s) until the menu has the page the pack opens, then say it is open.
+  async function sgnOpen(mine) {
+    if (gone(mine)) return mine;
+    sgnSteps({ account: "done", download: "done", open: "doing" });
+    if (mine.slot) {
+      for (let i = 0; i < mine.deps.tries; i++) {
+        const d = await mine.deps.get("/ui/plugin-menu");
+        if (gone(mine)) return mine;
+        const hit = ((d && d.items) || []).find(x => x && x.unlocks === mine.slot);
+        if (hit) { mine.menuId = String(hit.id || ""); break; }
+        await mine.deps.wait(1000);
+      }
+    }
+    try { if (window.UnetiReloadPluginMenu) window.UnetiReloadPluginMenu(); } catch (e) { /* the menu catches up on reload */ }
+    refreshCards();
+    if (gone(mine)) return mine;
+    return sgnDone(mine);
+  }
+
+  function sgnDone(mine) {
+    mine.step = "done";
+    const p = mine.plan || {};
+    const date = fmtDate(p.paid_until);
+    const line = p.seats && date ? tw("store.signin.plan", { seats: p.seats, date: date })
+      : (date ? tw("store.signin.plan_until", { date: date }) : "");
+    const page = mine.slot ? tw(`lock.${mine.slot}.label`) : "";
+    sgnFrame(tw("store.signin.done_title", { name: signinName() }),
+      '<div class="sgn-done-line">' + ic("circle-check") + '<span>' + esc(line || tw("store.signin.done_body")) + '</span></div>',
+      page ? sgnBtn("sgnOpenPage", tw("store.signin.open_page", { page: page }), true) : sgnBtn("sgnCloseBtn", tw("common.close"), true));
+    const go = byId("sgnOpenPage");
+    if (go) {
+      go.onclick = () => {
+        const target = mine.menuId || ("lock:" + mine.slot);
+        signinClose();
+        try { if (window.UnetiNav) window.UnetiNav.go(target); else Alpine.store("nav").go(target); } catch (e) { /* stays here */ }
+      };
+    }
+    const c = byId("sgnCloseBtn");
+    if (c) c.onclick = signinClose;
+    return mine;
+  }
+
+  // "I have bought it". `g` is the pack's card entry (null: the first paid pack the catalog lists, read here).
+  function signIn(g, deps) {
+    newSignin(g, deps);
+    return sgnEmail();
+  }
+
+  // From the locked page of a feature: the pack's entry read from the catalog first.
+  async function signInPack(packId, deps) {
+    const d = await ((deps && deps.get) || getJson)("/packs/store" + brainQuery("?"));
+    if (d) markPaid(d);
+    const g = ((d && d.packs) || []).find(x => isPaid(x) && x.id === packId) || null;
+    return signIn(g, deps);
+  }
+
+  // The shop's way back: `#license-handoff=<nonce>` (console.js routes it here after clearing the address bar; cleared
+  // here too for any other caller). The owner is asked once; on yes the nonce goes to the server, which trades it for
+  // the token, and the checklist follows. Returns what happened.
+  async function acceptHandoffLink(hash, deps) {
+    deps = deps || {};
+    dropLicenseFragment();
+    const nonce = handoffFromHash(hash);
+    if (!nonce) return "none";
+    const cat = await (deps.get || getJson)("/packs/store" + brainQuery("?"));
+    if (cat) markPaid(cat);
+    const g = ((cat && cat.packs) || []).find(isPaid) || null;
+    const name = g ? nn(g.name, g.id) : "UNETI AI Business";
+    const yes = await (deps.ask || hoi)({
+      tieu: tw("store.signin.title", { name: name }), canhTieu: tw("store.signin.handoff_q", { name: name }),
+      // A key saved now is replaced by the account behind this link, so say so (as the #license-code= link does).
+      than: esc(tw("store.signin.handoff_body"))
+        + (cat && cat.license && cat.license.code_saved ? "<br>" + esc(tw("store.signin.handoff_replace")) : ""),
+      co: tw("store.signin.handoff_yes"),
+    });
+    if (!yes) return "declined";
+    const mine = newSignin(g, deps);
+    sgnSteps({ account: "doing", download: "todo", open: "todo" });
+    const r = await mine.deps.post(SIGNIN + "handoff", { nonce: nonce });
+    if (gone(mine)) return "closed";
+    await sgnResult(r && !r.ok && r.kind === "failed" ? { ok: false, kind: "link_expired" } : r);
+    return r && r.ok ? "signed_in" : String((r && r.kind) || "failed");
   }
 
   // Trạng thái lưới kho. Để ở module vì mọi lần bấm tab, bấm nhóm hay đổi trang đều chỉ VẼ LẠI
@@ -927,6 +1618,13 @@
   // Danh mục cũ hơn ngần này (giây) thì trang Kho tự lấy lại một lần ở nền. Xem `veKho`.
   const CU_QUA = 30 * 60;
 
+  // Each paid pack of a catalog answer learns whether a code is saved and this install's id (for its Buy link).
+  function markPaid(d) {
+    const saved = !!(d && d.license && d.license.code_saved);
+    ((d && d.packs) || []).forEach(g => { if (isPaid(g)) { g.code_saved = saved; g.install_id = String(d.install_id || ""); } });
+    return d;
+  }
+
   async function veKho(el, host, lamMoi, loaiDau, timDau, onlyUpdates) {
     host.innerHTML = '<div class="mp-empty">' + tw("store.catalog_loading") + '</div>';
     let d;
@@ -944,7 +1642,9 @@
         + '<br>' + tw("store.catalog_failed_hint") + '</div>';
       return;
     }
+    markPaid(d);
     _kho.dl = d;
+    _storeView = { el: el, host: host };
     _kho.trang = 1;
     _kho.tim = timDau || "";
     if (loaiDau && LOAI[loaiDau]) _kho.loai = loaiDau;
@@ -965,7 +1665,7 @@
       fetch("/packs/store?refresh=1" + brainQuery("&"))
         .then(r => r.json())
         .then(d2 => {
-          if (d2 && d2.ok && _kho.dl === d) { _kho.dl = d2; veLuoi(el, host); }
+          if (d2 && d2.ok && _kho.dl === d) { markPaid(d2); _kho.dl = d2; veLuoi(el, host); }
         })
         .catch(() => {});
     }
@@ -1025,8 +1725,13 @@
     // Nhóm chỉ liệt kê nhóm THẬT SỰ có hàng trong loại đang xem. Một hàng bấm vào ra lưới rỗng
     // làm người ta tưởng kho hỏng, trong khi sự thật chỉ là loại đó chưa có mục nào thuộc nhóm.
     const dem = {};
-    cungLoai.forEach(g => { const k = g.nhom || "Khác"; dem[k] = (dem[k] || 0) + 1; });
-    const tenNhom = Object.keys(dem).sort((a, b) => a.localeCompare(b, "vi"));
+    const labels = new Map();
+    cungLoai.forEach(g => {
+      const k = g.nhom || "Khác";
+      dem[k] = (dem[k] || 0) + 1;
+      if (!labels.has(k) || labels.get(k) === k) labels.set(k, nhanNhom(k, g.category_label));
+    });
+    const tenNhom = Object.keys(dem).sort((a, b) => labels.get(a).localeCompare(labels.get(b)));
 
     // Gói do người ngoài gửi vào kho. Chủ kho đọc mã trước khi trộn nên chúng KHÔNG phải hàng
     // lạ, nhưng người cài vẫn có quyền muốn xem riêng - và khi kho lớn dần thì đây là bộ lọc
@@ -1118,7 +1823,7 @@
     const dsNhom = [["Tất cả", cungLoai.length, tw("studio.all")], ["Đã cài", daCai.length, tw("ol.installed")]]
       .concat(capNhatLoai.length ? [["Có bản mới", capNhatLoai.length, tw("cs.upd_have_new")]] : [])
       .concat(congDong.length ? [["Cộng đồng", congDong.length, tw("store.community")]] : [])
-      .concat(tenNhom.map((t, i) => [t, dem[t], nhanNhom(t), i === 0]));
+      .concat(tenNhom.map((t, i) => [t, dem[t], labels.get(t), i === 0]));
     const chonNhom = dsNhom.map(([ten, so, nhan]) => '<option value="' + esc(ten) + '"'
       + (_kho.nhom === ten ? " selected" : "") + '>' + esc(nhan) + ' (' + so + ')</option>').join("");
 
@@ -1274,8 +1979,27 @@
       const g = theo[b.dataset.khoId];
       if (!g) return;
       const act = b.dataset.khoAct;
+      if (act === "nhapma" || act === "doima") return enterCode(g);
+      if (act === "signin") return signIn(g);
+      if (act === "xoama") {
+        return hoi({ id: g.id, ten: nn(g.name, g.id), icon: g.icon, tieu: tw("store.paid.remove_title"),
+                     canhTieu: tw("store.paid.remove"), than: esc(tw("store.paid.remove_body")), mau: "do",
+                     co: tw("store.paid.remove") }).then(yes => {
+          if (!yes) return;
+          return saveLicenseCode("").then(r => {
+            if (r.ok) veKho(el, host, false, _kho.loai);
+            else alert(r.error);
+          });
+        });
+      }
       if (act === "cai") return tuUrl(el, g.download.url, g.download.sha256, g);
       if (act === "go") return hopGo(el, g.id);
+      if (act === "lui") {
+        return rollbackPack(g).then(r => {
+          if (r.ok) veKho(el, host, false, _kho.loai);
+          else if (!r.huy) alert(r.error);
+        });
+      }
       if (act === "addbrain") {
         b.disabled = true;
         return postJson("/packs/add-to-brain", {
@@ -1286,8 +2010,8 @@
           else { b.disabled = false; alert((r && r.error) || tw("store.add_to_brain_failed")); }
         });
       }
-      if (act === "tat") {
-        return postJson("/packs/toggle", { id: g.id, enabled: g.enabled === false }).then(r => {
+      if (act === "bat") {
+        return postJson("/packs/toggle", { id: g.id, enabled: true }).then(r => {
           if (r && r.ok) veKho(el, host, false, _kho.loai);
           else alert((r && r.error) || tw("store.toggle_failed"));
         });
@@ -1717,11 +2441,17 @@
   // chỉ gõ được đúng một chữ rồi văng con trỏ, và chỉ có gõ THẬT qua đường vẽ lại mới bắt
   // được lỗi đó.
   window.UnetiPacks = { render: render, moKho: moKho, LOAI: LOAI, goApp: goApp, hoi: hoi,
-                        coBanMoi: coBanMoi, nutThe: nutThe, theKho: theKho,
+                        coBanMoi: coBanMoi, nutThe: nutThe, theKho: theKho, rollbackPack: rollbackPack,
                         ghiConTro: ghiConTro, traConTro: traConTro, veKho: veKho,
                         caiGoiKho: caiGoiKho, caiPluginZip: caiPluginZip,
                         showNeedPassword: showNeedPassword,
                         pluginZipView: pluginZipView,
                         updatePlan: updatePlan, updateGuard: updateGuard, runUpdateAll: runUpdateAll,
-                        showUpdateAll: showUpdateAll, freshForUpdateAll: freshForUpdateAll };
+                        showUpdateAll: showUpdateAll, freshForUpdateAll: freshForUpdateAll,
+                        licenseCode: licenseCode, licenseFromHash: licenseFromHash, buyHref: buyHref,
+                        paidRows: paidRows, markPaid: markPaid, saveLicenseCode: saveLicenseCode,
+                        acceptLicenseLink: acceptLicenseLink, codeForm: codeForm, licenseError: licenseError,
+                        emailShape: emailShape, handoffFromHash: handoffFromHash, signinError: signinError,
+                        signIn: signIn, signInPack: signInPack, acceptHandoffLink: acceptHandoffLink,
+                        signinState: () => S };
 })();

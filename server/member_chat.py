@@ -18,6 +18,7 @@ the install. Another account's turn must not, so `main._chat_socket` sends such 
 Every refusal is a sentence for the page in the server's language (localefmt.chu), "" when allowed.
 """
 import os
+import re
 from pathlib import Path
 
 import access
@@ -140,6 +141,12 @@ def closed() -> str:
                          "This account cannot chat right now. Ask the owner to check your access.")
 
 
+def partner_refused() -> str:
+    """The answer of a chat with a partner the account may no longer use, or that is gone (2026-12-22)."""
+    return localefmt.chu("Bạn không còn dùng được cộng sự này. Mở cuộc chat mới, hoặc nhờ chủ máy cấp lại quyền.",
+                         "You can no longer use this partner. Start a new chat, or ask the owner for access again.")
+
+
 def failed() -> str:
     """What the account reads when the engine gave no answer. The engine's own error goes to the server log only: it
     can name the owner's keys, plans and settings."""
@@ -158,6 +165,13 @@ def session_refusal(owner_of_session, user_id, exists) -> str:
                          "This chat does not belong to your account. Start a new chat.")
 
 
+def new_chat_id(sent) -> str:
+    """The id the page proposes for a chat that does not exist yet, "" when it is not a plain id: the store then makes
+    one. The id later names folders and records of the chat, so only letters, digits, "-" and "_" pass."""
+    sid = str(sent or "")
+    return sid if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid) else ""
+
+
 def history(messages) -> list:
     """The last messages of a chat as engine messages: user and assistant text only, newest last, within the caps."""
     out, size = [], 0
@@ -173,3 +187,13 @@ def history(messages) -> list:
     while out and out[0]["role"] != "user":
         out.pop(0)
     return out
+
+
+# The messages of a chat as a person's own page shows them (GET /me/sessions/...) and as the owner's read-only view of
+# that person shows them (view_as.py, T9): their words and UNETI AI's answers, nothing else (no tool calls, reactions,
+# pins, voice data). One helper for both, so the two views cannot drift apart.
+MESSAGE_KEYS = ("id", "role", "content", "ts", "content_sha")
+
+
+def visible_messages(msgs) -> list:
+    return [{k: m.get(k) for k in MESSAGE_KEYS if k in m} for m in msgs or [] if m.get("role") in ("user", "assistant")]

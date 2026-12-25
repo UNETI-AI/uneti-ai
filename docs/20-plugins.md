@@ -226,6 +226,12 @@ Vài điều cần nhớ khi viết:
 - `ctx` có sẵn `ctx.slug`, `ctx.vault_root` (brain đang làm việc) và `ctx.data_dir` (thư mục riêng để plugin lưu state, **không** nằm trong brain nên không làm bẩn ghi chú của bạn).
 - Gọi một tool khác của UNETI AI (công cụ của UNETI AI, của kết nối, của plugin khác) bằng `await ctx.call_tool("inbox_reply", {"conversation_id": 1, "text": "..."})`, trong handler `async`; handler sự kiện webhook viết hàm thường thì dùng `ctx.call_tool_sync(...)`. Lời gọi đi qua đúng cổng quyền như khi AI gọi, ở mức của lượt đang chạy nhưng không cao hơn `min_mode` của tool hay handler đang chạy: tool khai `readonly` thì không gửi tin được qua tool khác. Tên tool lạ bị từ chối; kết quả là chuỗi, lỗi bắt đầu bằng `ERROR:`.
 - Muốn tool tự từ chối khi chưa đủ điều kiện (chưa đăng nhập, thiếu khoá), truyền thêm `check_fn=` là một hàm trả về `None` khi sẵn sàng hoặc một câu tiếng Việt giải thích khi chưa.
+- Plugin của gói trả phí (ví dụ UNETI AI Business) đọc mã kích hoạt chủ máy đã nhập ở UNETI AI Store bằng `ctx.cloud_code()`
+  (từ 2026-12-22): trả mã đã lưu cho `api.uneti-ai.github.io`, hoặc chuỗi rỗng khi chưa nhập hay đã xoá. Nhờ vậy gói tự kích hoạt
+  mà không hỏi lại mã. Chỉ plugin đi kèm app hoặc plugin của gói đã cài mới gọi được; plugin trong brain bị từ chối
+  (`PermissionError`). Đừng ghi mã vào log, đừng đặt nó vào URL, chỉ gửi nó tới `api.uneti-ai.github.io`. Chủ máy đăng nhập bằng
+  email đã mua (nút "Tôi đã mua", từ 2026-12-22) thì giá trị là mã máy dạng `JM-...` thay cho key `JB-XXXX-XXXX`; gói gửi
+  nó đi y như key.
 - Một plugin lỗi **không làm sập** UNETI AI: mọi bước nạp, mọi lần gọi tool và hook đều được bọc lại, lỗi chỉ hiện trên thẻ plugin đó.
 
 ### Bước 4: Bật plugin
@@ -304,7 +310,7 @@ Rào UNETI AI tự giữ, plugin không nới được:
 
 - **Không plugin nào nghe thì prompt giống hệt từng byte** như trước khi có hook này.
 - Lõi **không bao giờ tự ghi mã người gửi vào prompt**. Chỉ dòng plugin trả về mới vào, nên plugin nên trả kết luận ("đã xác nhận") chứ đừng trả lại mã.
-- Mỗi dòng bị ép về **một dòng**: xuống dòng, ký tự điều khiển, ký tự đảo chiều và ký tự vô hình thành dấu cách; cắt ở **300 ký tự**. Nhiều plugin thì mỗi plugin một dòng, tổng **900 ký tự**. Chữ `<operator_context>` trong dòng bị gỡ để không ai đóng được khối.
+- Mỗi dòng bị ép về **một dòng**: xuống dòng, ký tự điều khiển, ký tự đảo chiều và ký tự vô hình thành dấu cách; cắt ở **1.200 ký tự**. Nhiều plugin thì mỗi plugin một dòng, tổng **1.600 ký tự**. Phần bị cắt được ghi vào log máy chủ (mỗi plugin tối đa một dòng mỗi giờ), không mất im lặng. Chữ `<operator_context>` trong dòng bị gỡ để không ai đóng được khối.
 - Callback ném lỗi hoặc chạy quá **2 giây** thì bị bỏ qua và ghi log, lượt trả lời vẫn đi tiếp. Callback đồng bộ chạy ở luồng riêng nên không chặn các cuộc chat khác.
 - Mỗi callback nhận **bản sao riêng** của các khoá: plugin trước sửa gì cũng không đổi thứ plugin sau thấy.
 
@@ -330,6 +336,53 @@ def register(ctx):
 - **`register_well_known`**: chỉ GET, công khai, không cookie. Hai plugin xin cùng tên thì plugin nạp trước giữ.
 - Khai `page: ""` trong `plugin.yaml` thì thẻ plugin có nút **Mở trang**.
 - Chỉ plugin đi kèm app, plugin của gói đã cài và plugin toàn cục mới có đường. **Plugin trong brain thì không**, vì model ghi được vào brain.
+
+### Một mục trên menu bên trái (từ 2026-12-17)
+
+Plugin có trang riêng được thêm **một** mục vào một trong năm nhóm sẵn có của menu (Làm việc, Bộ não, Năng lực, Kết
+nối, Hệ thống). Bấm vào là trang của plugin mở ngay trong khung UNETI AI: thanh trên cùng, chuông và menu vẫn còn.
+
+```yaml
+page: ""
+menu:
+  label: members        # một khoá trong strings, hoặc chữ thường (tối đa 40 ký tự)
+  icon: users           # tên icon Lucide có trong dashboard/icons.manifest.json
+  group: he_thong       # viec, bo_nao, nang_luc, ket_noi hoặc he_thong; bỏ trống là he_thong
+strings:
+  vi: {members: "Thành viên"}
+  en: {members: "Members"}
+```
+
+- Trang phải là đường GET chính plugin đã mở bằng `ctx.register_http` (`menu.page`, bỏ trống thì lấy `page`). Sai nhóm,
+  sai icon, nhãn quá dài hay trang không có thì chỉ mất mục menu, plugin vẫn chạy.
+- Chữ trong `strings` vào bộ dịch của dashboard dưới tên `plugin.<slug>.<khoá>`, nên tên mục đổi theo ngôn ngữ đang
+  chọn và không đè được chữ nào của app.
+- Trang mở trong khung (iframe cùng tên miền): đừng gửi `X-Frame-Options: DENY` cho trang này. Tự đọc giao diện sáng
+  tối và font như trang của `javis.gate` 2.2.2, và đừng vẽ lại tên trang: mục menu đã sáng lên.
+- Tài khoản không phải chủ chỉ thấy mục khi nó mở được đúng trang đó (trang công khai, hoặc nhà cấp quyền trả lời có
+  cho đường `/ext/<slug>/...`).
+
+**Mở khoá một mục có ổ khoá (từ 2026-12-21).** Bản lõi hiện vài mục có ổ khoá cho tính năng trả phí
+(`server/locked_slots.py`), hiện giờ chỉ có `staff` (Nhân viên, nhóm Hệ thống, ngay dưới Cài đặt). Chỉ chủ máy thấy.
+Bấm vào mở trang giới thiệu: chưa có gói trên Store thì nút "Báo tôi khi ra mắt" (UNETI AI báo một lần vào chuông khi Store
+liệt kê gói), có rồi thì nút "Nâng cấp" mở `listing.purchase_url` hay `homepage` của mục đó trong danh mục. Mục đó là
+gói trả phí bán ngay trên thẻ Store (trường `paid` trong danh mục, từ 2026-12-22) thì "Nâng cấp" mở thẳng thẻ của gói
+trên trang UNETI AI Store, nơi có nút Mua và Nhập mã.
+
+```yaml
+menu:
+  label: staff
+  icon: users
+  unlocks: staff        # mục có ổ khoá mà mục này thay chỗ
+```
+
+- Chỉ plugin đi kèm app hoặc plugin của gói đã cài mới mở khoá được. Plugin toàn cục vẫn có mục của nó, nhưng ổ khoá ở yên.
+- Mục mở khoá đứng đúng chỗ mục có ổ khoá (cùng nhóm, cùng vị trí), nhóm khai trong `group` bị bỏ qua. Tên khác danh
+  sách `menu_unlocks` của `plugin_api.contract()` thì khoá này bị bỏ qua (có dòng báo lý do), mục vẫn hiện như mục
+  thường.
+- Nút nâng cấp chỉ trỏ tới uneti-ai.github.io hoặc tên miền con của nó. Gói đã cài nhưng đang tắt thì trang hiện "đã cài",
+  kèm nút mở trang Gói.
+- Cần bản UNETI AI có `unlocks` (bản phát hành sau 0.785.0); bản cũ hơn bỏ qua khoá này và vẫn hiện mục như mục thường.
 
 ## UNETI AI Gate: AI bên ngoài nhắn vào khung chat (từ 0.440.0)
 

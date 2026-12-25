@@ -27,6 +27,7 @@ import httpx
 import fast_mode   # composer Fast mode bolt: per-provider parameters (0.164.0)
 import limit_learner
 import localefmt
+import provider_presets   # sellers that need a per-conversation header (OpenCode Go)
 import vision_input
 import steer_inbox   # 0.206.0: messages the owner sends while a turn runs
 import tool_result_reuse   # 2026-11-17: repeated results become references, JSON compact
@@ -461,6 +462,7 @@ class _GomCC:
         self.id = None
         self.content, self.reasoning_content, self.reasoning = [], [], []
         self.calls, self.order = {}, []
+        self.refusal = False
         self.usage = None
         self.finish = None
 
@@ -476,6 +478,8 @@ class _GomCC:
             if (ch.get("index") or 0) != 0:
                 continue
             d = ch.get("delta") or ch.get("message") or {}
+            if d.get("refusal"):
+                self.refusal = True
             c = d.get("content")
             if isinstance(c, str) and c:
                 self.content.append(c)
@@ -531,6 +535,8 @@ class _GomCC:
 
     def ket(self) -> dict:
         msg = {"role": "assistant", "content": "".join(self.content) or None}
+        if self.refusal:
+            msg["refusal"] = True
         if self.reasoning_content:
             msg["reasoning_content"] = "".join(self.reasoning_content)
         if self.reasoning:
@@ -1288,6 +1294,7 @@ async def _openai_compat_stream(url, label, api_key, model, messages, reasoning,
     Stream token-by-token + usage token ở chunk cuối. label chỉ dùng cho thông báo lỗi.
     extra_payload: provider-specific fields merged last (DeepSeek's thinking switch)."""
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    headers.update(provider_presets.session_headers(url))   # OpenCode Go: x-opencode-session, else nothing
     payload = {"model": model, "messages": messages, "stream": True,
                "stream_options": {"include_usage": True}}   # → chunk cuối kèm usage token
     if reasoning not in (None, "", "off") and send_reasoning:
@@ -1435,6 +1442,7 @@ async def openai_compat_chat_with_mcp(api_key, model, messages, reasoning, mcp_t
         yield {"type": "error", "content": _c("Chưa đặt Base URL cho OpenAI Compatible trong trang Models.", "No Base URL set for OpenAI Compatible on the Models page.")}
         return
     headers = {"Authorization": f"Bearer {api_key or 'none'}", "Content-Type": "application/json"}
+    headers.update(provider_presets.session_headers(url))   # one id for every tool round of the turn
     yield {"type": "meta", "model": model}
     async for ev in _cc_tool_loop(url, headers, model, messages,
                                   mcp_tools, mcp_route, {}, "OpenAI Compatible"):
@@ -1485,7 +1493,7 @@ async def ollama_local_chat_with_mcp(api_key, model, messages, reasoning, mcp_to
     yield {"type": "meta", "model": model}
     async for ev in _cc_tool_loop(url, headers, model, messages,
                                   mcp_tools, mcp_route, extra, "Ollama (Local)",
-                                  thinking_fallback=fallback):
+                                  thinking_fallback=fallback, retry_empty_stream=True):
         yield ev
 
 
@@ -1632,9 +1640,9 @@ async def _anthropic_stream_once(api_key, model, messages, reasoning="off", fast
                                          "⚠️ The reply was cut off at max_tokens. Say 'continue' to let the model keep writing."),
                         "refusal": _c("⚠️ Model từ chối phản hồi (refusal).", "⚠️ The model refused to answer (refusal)."),
                     }
-                    yield {"type": "text", "content": "\n\n" + notes.get(stop_reason, _c(
+                    yield notice_event(NOTICE_CUT_OFF, "\n\n" + notes.get(stop_reason, _c(
                         f"⚠️ Stream kết thúc bất thường (stop_reason={stop_reason}).",
-                        f"⚠️ The stream ended abnormally (stop_reason={stop_reason})."))}
+                        f"⚠️ The stream ended abnormally (stop_reason={stop_reason}).")), detail=f"stop_reason={stop_reason}")
     except Exception as e:
         yield ev_loi_exc(_c(f"{label} lỗi", f"{label} error"), e)
 
@@ -1704,6 +1712,7 @@ async def single_tool_plan(provider, api_key, model, messages, reasoning, tool_s
         return {"status": "error", "error_code": "provider_not_supported", "input": 0, "output": 0}
     url, actual_model = endpoints[provider]
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    headers.update(provider_presets.session_headers(url))
     if provider == "openrouter":
         headers.update({"HTTP-Referer": "http://localhost:7777", "X-Title": "UNETI AI"})
     payload = {
@@ -1862,9 +1871,9 @@ async def _openrouter_stream_once(api_key, model, messages, reasoning="off", fas
                             "content_filter": _c("⚠️ Phản hồi bị lọc do bộ lọc nội dung.",
                                                  "⚠️ The reply was blocked by the content filter."),
                         }
-                        yield {"type": "text", "content": "\n\n" + notes.get(finish, _c(
+                        yield notice_event(NOTICE_CUT_OFF, "\n\n" + notes.get(finish, _c(
                             f"⚠️ Stream kết thúc bất thường (finish_reason={finish}).",
-                            f"⚠️ The stream ended abnormally (finish_reason={finish})."))}
+                            f"⚠️ The stream ended abnormally (finish_reason={finish}).")), detail=f"finish_reason={finish}")
                     if usage:
                         yield {"type": "usage", "input": usage.get("prompt_tokens", 0), "output": usage.get("completion_tokens", 0)}
                     return  # success → thoát vòng retry
@@ -2297,11 +2306,16 @@ def _schedule_tool_allowed(messages, name, args):
     if name != "uneti_schedule":
         return True
     op = str((args or {}).get("op") or "").strip().lower()
+    if op in ("notify", "update") and args.get("notify_agent"):
+        import agent_notices
+        return bool(agent_notices.request_text(_schedule_intent_text(messages, max_chars=1200), op == "update"))
     if op == "list":
+        import agent_notices
         return (
             _schedule_read_request(messages)
             or _schedule_create_request(messages)
             or _schedule_cancel_request(messages)
+            or bool(agent_notices.request_text(_schedule_intent_text(messages), update=True))
         )
     if op == "create":
         return _schedule_create_request(messages)
@@ -2501,7 +2515,7 @@ def _gon_ket_qua_cu(hoi_thoai, ngan_sach: int | None = None) -> int:
 
 
 async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, reasoning_extra, label,
-                        cache_system=False, thinking_fallback=None, transport=None):
+                        cache_system=False, thinking_fallback=None, transport=None, retry_empty_stream=False):
     """Vòng Chat Completions + tool (OpenAI/OpenRouter). Non-stream từng vòng; yield tool_call + text cuối.
     cache_system=True (OpenRouter + model Claude): đánh cache_control lên system - OpenAI/Gemini
     tự cache nên không cần.
@@ -2638,6 +2652,19 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
                     print(f"[vòng stream] {label} không nhận stream, lui về non-stream: {(r.text or '')[:160]}",
                           file=sys.stderr)
                     continue
+                # #2551. Ollama can end an SSE response with no answer after a tool.
+                # Retry just this model request once as JSON, preserving the tool results.
+                if (retry_empty_stream and not vong_hien and r.status_code == 200
+                        and "event-stream" in (r.headers.get("content-type") or "").lower()):
+                    empty = r.json()
+                    choice = empty["choices"][0]
+                    msg = choice["message"]
+                    if (choice.get("finish_reason") in (None, "stop") and not msg.get("content")
+                            and not msg.get("tool_calls") and not msg.get("refusal")
+                            and not msg.get("reasoning") and not msg.get("reasoning_content")):
+                        usage_in += (empty.get("usage") or {}).get("prompt_tokens") or 0
+                        usage_out += (empty.get("usage") or {}).get("completion_tokens") or 0
+                        r = await _gui()
             else:
                 r = await _gui_vong(_gui, label)
             if r.status_code == 200 and (reasoning_extra or {}).get("service_tier"):
@@ -2744,7 +2771,7 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
             if guard.ket():
                 if usage_in or usage_out:
                     yield {"type": "usage", "input": usage_in, "output": usage_out}
-                yield {"type": "text", "content": _loi_ket_vong()}
+                yield stuck_loop_notice(guard, _vong + 1, label)
                 return
             continue
         content = msg.get("content") or ""
@@ -2779,7 +2806,7 @@ async def _cc_tool_loop(url, headers, model, messages, mcp_tools, mcp_route, rea
         else:
             yield {"type": "error", "content": _c(f"{label} trả về rỗng.", f"{label} returned nothing.")}
         return
-    yield {"type": "text", "content": _het_vong_msg()}
+    yield notice_event(NOTICE_ROUNDS_USED, _het_vong_msg())
 
 
 # ── Trần số vòng gọi tool của engine API (Claude Code/Codex tự quản vòng lặp của chúng) ──
@@ -2863,6 +2890,29 @@ async def chay_trong_phien_coding(tao_gen):
             pass
 
 
+# Engine notices that ride in the answer as text (issue #2481). The owner's chat shows them as they are; a customer
+# bot must never send one, so each carries a machine-readable `notice` field and the bot paths turn it into a failed
+# turn (`main._bot_doc_stream`). Read the field, never the wording.
+NOTICE_LOOP_STUCK = "loop_stuck"          # the loop guard stopped the turn (`_LapGuard`)
+NOTICE_ROUNDS_USED = "tool_rounds_used"   # the turn ran out of tool rounds (`_het_vong_msg`)
+NOTICE_CUT_OFF = "cut_off"                # the stream stopped early: max tokens, refusal, content filter
+
+
+def notice_event(kind: str, content: str, detail: str = "") -> dict:
+    """A notice as a text event: shown in the owner's chat, a failed turn for a customer bot."""
+    ev = {"type": "text", "content": content, "notice": kind}
+    if detail:
+        ev["detail"] = detail
+    return ev
+
+
+def stuck_loop_notice(guard, rounds: int, label: str) -> dict:
+    """The loop guard stopped a turn: logged with the repeated tool and the round, so the cause can be traced."""
+    detail = f"{guard.describe()}, round {rounds}"
+    print(f"[{label} loop guard] stopped the turn: {detail}", file=sys.stderr)
+    return notice_event(NOTICE_LOOP_STUCK, _loi_ket_vong(), detail=detail)
+
+
 def _het_vong_msg() -> str:
     """Chạm trần phải nói ĐƯỢC VIỆC CẦN LÀM. Bản cũ chỉ báo con số rồi im, người dùng không
     biết mình vừa mất gì hay chỉnh ở đâu."""
@@ -2917,6 +2967,7 @@ class _LapGuard:
         self.lap = 0
         self.tham_do = 0
         self._lich_su = []
+        self._names = []   # tool names of each round, for `describe`
 
     @staticmethod
     def _bam(ket_qua) -> str:
@@ -2942,6 +2993,8 @@ class _LapGuard:
         self._kq = kq if ket_qua is not None else None
         self._lich_su.append(sig + "|" + kq)
         del self._lich_su[:-12]
+        self._names.append(sorted({str(n) for n, _a in calls}))
+        del self._names[:-12]
 
     def _xoay_vong(self) -> bool:
         h = self._lich_su
@@ -2968,6 +3021,17 @@ class _LapGuard:
 
     def ket(self) -> bool:
         return self.lap >= self.DUNG or self.tham_do >= self.DUNG_THAM_DO or self._xoay_vong()
+
+    def describe(self) -> str:
+        """Which tool kept coming back and how, for the log (issue #2481)."""
+        if self.tham_do >= self.DUNG_THAM_DO:
+            how, rounds = f"polled {self.tham_do} times in a row", self._names[-1:]
+        elif self.lap >= self.DUNG:
+            how, rounds = f"same call {self.lap} times in a row", self._names[-1:]
+        else:
+            how, rounds = "the same cycle of calls", self._names[-3:]
+        names = sorted({n for r in rounds for n in r})
+        return f"{', '.join(names) or '?'} ({how})"
 
 
 def _loi_ket_vong() -> str:
@@ -3230,7 +3294,7 @@ async def _responses_with_mcp_account(access_token, account_id, model, messages,
                 if guard.ket():
                     if usage_in or usage_out:
                         yield {"type": "usage", "input": usage_in, "output": usage_out}
-                    yield {"type": "text", "content": _loi_ket_vong()}
+                    yield stuck_loop_notice(guard, _vong + 1, "ChatGPT")
                     return
                 continue
             text = ""
@@ -3248,7 +3312,7 @@ async def _responses_with_mcp_account(access_token, account_id, model, messages,
                 yield {"type": "error", "content": _c("ChatGPT trả về rỗng (backend Codex có thể chưa hỗ trợ tool).",
                                                       "ChatGPT returned nothing (the Codex backend may not support tools yet).")}
             return
-        yield {"type": "text", "content": _het_vong_msg()}
+        yield notice_event(NOTICE_ROUNDS_USED, _het_vong_msg())
 
 
 async def anthropic_compat_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools, mcp_route):
@@ -3398,7 +3462,7 @@ async def anthropic_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools
                 if guard.ket():
                     if usage_in or usage_out:
                         yield {"type": "usage", "input": usage_in, "output": usage_out}
-                    yield {"type": "text", "content": _loi_ket_vong()}
+                    yield stuck_loop_notice(guard, _vong + 1, label)
                     return
                 continue
             text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
@@ -3410,4 +3474,4 @@ async def anthropic_chat_with_mcp(api_key, model, messages, reasoning, mcp_tools
                 yield {"type": "error", "content": _c(f"{label} trả về rỗng. Thử model khác trong Models.",
                                                       f"{label} returned nothing. Try another model in Models.")}
             return
-        yield {"type": "text", "content": _het_vong_msg()}
+        yield notice_event(NOTICE_ROUNDS_USED, _het_vong_msg())

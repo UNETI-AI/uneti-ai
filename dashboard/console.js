@@ -80,13 +80,14 @@
 
   // Icon cho TẦNG 1 (nhãn nhóm) - chỉ dùng ở header nhóm rail. Khoá theo `id` nhóm trong
   // RAIL_GROUPS, không theo tên nhóm: tên là chữ hiện ra, đã nằm ở từ điển (nav.group.*).
-  const GICON = {
-    bo_nao: ic("brain"),
-    nang_luc: ic("lightbulb"),
-    viec: ic("clipboard-check"),
-    ket_noi: ic("link"),
-    he_thong: ic("sliders-horizontal"),
+  const GICON_NAME = {
+    bo_nao: "brain",
+    nang_luc: "lightbulb",
+    viec: "clipboard-check",
+    ket_noi: "link",
+    he_thong: "sliders-horizontal",
   };
+  const GICON = Object.fromEntries(Object.entries(GICON_NAME).map(([id, name]) => [id, ic(name)]));
   // Icon nút thu/mở sidebar: kiểu "panel sidebar". Tĩnh, không xoay.
   const COLLAPSE_ICON = ic("panel-left");
 
@@ -123,8 +124,10 @@
   // Thứ tự & thành viên đổi ở đây; RAIL_ITEMS vẫn là nguồn icon/label + tra cứu cho go().
   const RAIL_GROUPS = [
     // Voice commands use stable group ids. Keep Work first and System pinned at the bottom.
-    { id: "viec", get label() { return t("nav.group.viec"); },        icon: GICON.viec,        ids: ["tasks", "workspace", "teams", "conversations"] },
-    { id: "bo_nao", get label() { return t("nav.group.bo_nao"); },      icon: GICON.bo_nao,      ids: ["home", "files", "learn", "share"] },
+    { id: "viec", get label() { return t("nav.group.viec"); },        icon: GICON.viec,        ids: ["tasks", "workspace", "teams", "conversations", "share"] },
+    // 2026-12-21: Sharing moved from Brain to Work. It lists everything handed to other people (public links, and
+    // what a plugin shared with a team or a person), which is part of working with others, not of the brain.
+    { id: "bo_nao", get label() { return t("nav.group.bo_nao"); },      icon: GICON.bo_nao,      ids: ["home", "files", "learn"] },
     // 0.347.0: the "Code" group is gone (owner, 27/10/2026): every chat now works in a folder and
     // can code, so a separate Coding area is redundant. Terminal lives here; Coding stays a real
     // page (old links, voice commands) but is hidden from the rail, see RAIL_AN.
@@ -146,6 +149,11 @@
   }
   const railGroupByLabel = (label) => RAIL_GROUPS.find(g => g.label === label);
   const RAIL_BY_ID = Object.fromEntries(RAIL_ITEMS.map(i => [i.id, i]));
+  // 2026-12-20: own profile picture as the Account icon.
+  Object.defineProperty(RAIL_BY_ID.account, "icon", { get() {
+    const u = typeof window !== "undefined" && window.UnetiAccount ? window.UnetiAccount.avatar() : "";
+    return u ? '<img class="rail-av" src="' + esc(u) + '" alt="">' : ICON.account;
+  } });
   // Rows that stand ALONE at the very top of the rail, outside every group: no header, never folded, always on screen.
   // 2026-11-05 (owner): "phần trò chuyện tách luôn ra làm mục đầu tiên". Not a group, so voice commands that open a
   // group (ui_targets.GROUPS) never see it; opening the page itself works as before.
@@ -153,13 +161,180 @@
 
   // Hidden pages keep their ids, icons and labels for voice commands, old links and settings tabs.
   const RAIL_AN = new Set(["chatbots", "usage", "pet", "logs", "coding"]);
+  // E2 (2026-12-17): the plugins' items (one per plugin, in one of the five groups), from GET /ui/plugin-menu through
+  // rail-layout.js. Each opens the plugin's own page inside the UNETI AI frame (renderPluginPage). None: the menu is as
+  // it always was.
+  let _railPlugins = [];
+  const _pluginRailItems = {};
+  // 2026-12-21: the owner's locked items for paid features (server/locked_slots.py, rail-layout.js lockedItems). A tap
+  // opens the slot's intro page (locked-page.js); a plugin item that unlocks the slot takes its place.
+  let _railLocked = [];
+  const _lockRailItems = {};
+  function railItem(id) {
+    if (RAIL_BY_ID[id]) return RAIL_BY_ID[id];
+    const l = _railLocked.find(x => x.id === id);
+    if (l) {
+      if (!_lockRailItems[id] || _lockRailItems[id].src !== l) {
+        _lockRailItems[id] = { id, src: l, locked: true, icon: ic(l.icon), get label() { return t(`lock.${this.src.slot}.label`); } };
+      }
+      return _lockRailItems[id];
+    }
+    const p = _railPlugins.find(x => x.id === id);
+    if (!p) return null;
+    if (!_pluginRailItems[id] || _pluginRailItems[id].src !== p) {
+      _pluginRailItems[id] = {
+        id, src: p, plugin: true, path: p.path, icon: ic(p.icon),
+        get label() {
+          const k = this.src.labelKey;
+          const s = k ? t(k) : "";
+          return s && s !== k ? s : this.src.label;
+        },
+      };
+    }
+    return _pluginRailItems[id];
+  }
+  // D7 (2026-12-17): an account that is not the owner keeps its own order inside each group (GET /me/prefs,
+  // `menu_order`). The owner keeps the app's order: null here.
+  let _menuOrder = null;
+  // Member dashboard (2026-12-17): an account that is not the owner sees and opens only the pages it can use
+  // (rail-layout.js MEMBER_PAGES, plugin items). Known at once from the page (account-mode.js), so the owner's menu is
+  // never drawn first for them. The owner: every page, exactly as before.
+  const isMember = () => !!(typeof window !== "undefined" && window.UnetiAccount && window.UnetiAccount.member());
+  function pageOpen(id) {
+    if (!isMember()) return true;
+    const L = window.UnetiRailLayout;
+    return L ? L.memberPage(id) : id === "chat" || id === "account";
+  }
+  function railGroupIds(useOrder = true) {
+    const L = typeof window !== "undefined" ? window.UnetiRailLayout : null;
+    if (!L) return RAIL_GROUPS.map(g => ({ id: g.id, ids: (g.ids || []).filter(pageOpen) }));
+    const base = L.groupIds(RAIL_GROUPS, _railPlugins, isMember() ? [] : _railLocked);
+    const out = useOrder && _menuOrder ? L.applyOrder(base, _menuOrder) : base;
+    return isMember() ? L.memberGroups(out) : out;
+  }
+  function _railTick() { try { const s = Alpine.store("nav"); s.i18nTick++; } catch (e) {} }
+  async function loadMenuOrder() {
+    const who = window.UnetiAccount ? await window.UnetiAccount.ready : null;
+    if (!who || !who.member) return;
+    let me = null;
+    try {
+      const r = await fetch("/me/prefs", { credentials: "same-origin" });
+      me = r.ok ? await r.json() : null;
+      const order = ((me || {}).prefs || {}).menu_order;
+      _menuOrder = Array.isArray(order) && order.length ? order : null;
+    } catch (e) { return; }
+    _railTick();
+    memberLang(me);
+  }
+  // A member's language (2026-12-17): its account's `ui_lang`, saved there by the rail box. I.init, not setLang, which
+  // writes the browser's shared key (the owner's on a shared device).
+  function memberLang(me) {
+    const I = window.UnetiI18n, langs = (me && me.ui_langs) || [];
+    const mine = String(((me || {}).prefs || {}).ui_lang || (me || {}).default_language || "");
+    if (I && mine && langs.some(l => l.ma === mine) && mine !== I.lang()) I.init(mine);
+    const wrap = document.getElementById("railLangWrap"), sel = document.getElementById("railLang");
+    if (!wrap || !sel || langs.length < 2) return;
+    const cur = mine || (I && I.lang()) || "vi";
+    sel.innerHTML = langs.map(l => `<option value="${esc(l.ma)}"${l.ma === cur ? " selected" : ""}>${esc(l.ten)}</option>`).join("");
+    sel.onchange = async () => {
+      const pick = sel.value;
+      try { if (I) await I.init(pick); } catch (e) { /* noop */ }
+      // As picked: /me/prefs checks the same list, only the dashboard reads it (no uiLangForServer).
+      fetch("/me/prefs", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ui_lang: pick }) }).catch(() => {});
+    };
+    wrap.hidden = false;
+  }
+  // The box that orders the menu (reorder-dialog.js with groups), opened from the account's Account page. Rows move
+  // inside their group, Chat stays first, the groups keep their order; "Back to the default order" and Save.
+  function openMenuOrder() {
+    const R = window.UnetiReorder, L = window.UnetiRailLayout;
+    if (!R || !L) return;
+    const toBox = (gs) => gs.map(g => {
+      const def = RAIL_GROUPS.find(x => x.id === g.id) || {};
+      const items = g.ids.filter(id => !RAIL_AN.has(id)).map(railItem).filter(Boolean)
+        .map(it => ({ id: it.id, label: it.label, icon: it.plugin ? it.src.icon : (VIEW_ICON[it.id] || "") }));
+      return { id: g.id, label: def.label || g.id, icon: GICON_NAME[g.id] || "", items };
+    }).filter(g => g.items.length);
+    const info = "<ul><li>" + esc(t("menu_order.tip_1")) + "</li><li>" + esc(t("menu_order.tip_2")) + "</li><li>" +
+      esc(t("menu_order.tip_3")) + "</li></ul>";
+    R.open({
+      title: t("menu_order.title"), info,
+      groups: toBox(railGroupIds()), defaults: toBox(railGroupIds(false)),
+      fixed: RAIL_TOP.map(id => ({ label: t(`page.${id}.label`), icon: VIEW_ICON[id] || "" })),
+      fixedLabel: t("menu_order.always_first"),
+      save: async (ids, groups) => {
+        const mine = groups.map(g => ({ id: g.id, ids: g.items.map(x => x.id) }));
+        // Both sides without hidden pages, so the default order still saves as null.
+        const shown = railGroupIds(false).map(g => ({ id: g.id, ids: g.ids.filter(id => !RAIL_AN.has(id)) }));
+        const order = L.orderToSave(mine, shown);
+        try {
+          const r = await fetch("/me/prefs", { method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify({ menu_order: order.length ? order : null }) });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) return d.error || t("reorder.save_err");
+        } catch (e) { return t("reorder.save_err"); }
+        _menuOrder = order.length ? order : null;
+        _railTick();
+        toast(t("menu_order.saved"));
+        return "";
+      },
+    });
+  }
+  // The pages the server opens for a member: Chatbot (an inbox it holds, C6) and Partners (a partner or workflow it may
+  // use). A read that failed changes nothing.
+  const _memberHas = {};
+  async function loadMemberPages() {
+    const L = window.UnetiRailLayout, who = window.UnetiAccount && await window.UnetiAccount.ready;
+    if (!who || !who.member || !L) return;
+    const ask = async (id, url, has) => {
+      try {
+        const r = await fetch(url, { credentials: "same-origin" });
+        if (r.ok || r.status === 403) _memberHas[id] = r.ok && has(await r.json());
+      } catch (e) {}
+    };
+    await Promise.all([
+      ask("conversations", "/me/customer-inbox?limit=1", d => (d.accounts || []).length > 0),
+      ask("workspace", "/me/agents?brain=*&first=1", d => (d.agents || []).length + (d.workflows || []).length > 0)]);
+    L.setMemberExtra(Object.keys(_memberHas).filter(id => _memberHas[id]));
+    _railTick();
+  }
+  // Its rights can change while it is signed in: the menu asks again when it touches the page or comes back to it, at
+  // most every 30 seconds.
+  let _memberAsked = Date.now();
+  function memberMenuAgain() {
+    if (!isMember() || document.hidden || Date.now() - _memberAsked < 30000) return;
+    _memberAsked = Date.now();
+    loadPluginMenu(); loadMemberPages();
+  }
+  let _pluginMenuP = null;
+  function loadPluginMenu() { return (_pluginMenuP = _loadPluginMenu()); }
+  // A pack just installed from the Store (the paid sign-in checklist, 2026-12-22) brings its menu item in at once.
+  if (typeof window !== "undefined") window.UnetiReloadPluginMenu = () => { if (!isMember()) loadPluginMenu(); };
+  async function _loadPluginMenu() {
+    const L = window.UnetiRailLayout;
+    if (!L) return;
+    let raw = [], locked = [];
+    try {
+      const r = await fetch("/ui/plugin-menu", { credentials: "same-origin" });
+      if (!r.ok) return;
+      const d = (await r.json()) || {};
+      raw = d.items || [];
+      locked = d.locked || [];
+    } catch (e) { return; }
+    _railPlugins = L.pluginItems(raw);
+    _railLocked = isMember() ? [] : L.lockedItems(locked, _railPlugins);
+    _railPlugins.forEach(p => { try { if (window.UnetiI18n && UnetiI18n.addStrings) UnetiI18n.addStrings(p.strings); } catch (e) {} });
+    try { const s = Alpine.store("nav"); s.i18nTick++; } catch (e) {}
+  }
   // Trả về [{label, foot, items:[...]}], bỏ id không tồn tại. Mục nào chưa xếp nhóm → dồn vào "Khác".
   function railGroups() {
     const seen = new Set(RAIL_TOP);
-    const top = RAIL_TOP.map(id => RAIL_BY_ID[id]).filter(Boolean);
+    const top = RAIL_TOP.filter(pageOpen).map(id => RAIL_BY_ID[id]).filter(Boolean);
+    const idsOf = Object.fromEntries(railGroupIds().map(g => [g.id, g.ids]));
     const groups = RAIL_GROUPS.map(g => {
-      const items = (g.ids || [])
-        .map(id => { seen.add(id); return RAIL_AN.has(id) ? null : RAIL_BY_ID[id]; })
+      const items = (idsOf[g.id] || g.ids || [])
+        .map(id => { seen.add(id); return RAIL_AN.has(id) ? null : railItem(id); })
         .filter(Boolean);
       return { label: g.label, icon: g.icon || "", foot: !!g.foot, items };
     }).filter(g => g.items.length);
@@ -168,7 +343,7 @@
     // nào, nên `seen` không bao giờ chứa nó, nên nó rơi vào nhánh "dồn vào nhóm cuối" và
     // hiện ra ở cuối nhóm Hệ thống - đúng chỗ chẳng ai ngờ (chủ repo thấy 21/09). Chú thích
     // của RAIL_AN thì vẫn khẳng định nó đã bị ẩn.
-    const rest = RAIL_ITEMS.filter(i => !seen.has(i.id) && !RAIL_AN.has(i.id));
+    const rest = RAIL_ITEMS.filter(i => !seen.has(i.id) && !RAIL_AN.has(i.id)).filter(i => pageOpen(i.id));
     if (rest.length) {
       const foot = groups.find(g => g.foot);
       if (foot) foot.items.push(...rest); else groups.push({ label: t("nav.group.khac"), foot: false, items: rest });
@@ -181,7 +356,8 @@
   function groupLabelOf(id) {
     if (RAIL_TOP.includes(id)) return "";   // a top row belongs to no group: leave the open group as it is
     if (["pet", "usage", "logs", "runtime"].includes(id)) id = "settings";
-    const g = RAIL_GROUPS.find(gr => (gr.ids || []).includes(id));
+    const p = _railPlugins.find(x => x.id === id) || _railLocked.find(x => x.id === id);
+    const g = RAIL_GROUPS.find(gr => (p ? gr.id === p.group : (gr.ids || []).includes(id)));
     return g ? g.label : (RAIL_GROUPS.find(gr => gr.id === "bo_nao") || RAIL_GROUPS[0] || {}).label || "";
   }
 
@@ -199,6 +375,83 @@
       return rieng === `page.${id}.title` ? t(`page.${id}.label`) : rieng;
     },
   }]));
+
+  // E2 (2026-12-17): a plugin's page, opened from its menu item, inside the UNETI AI frame (top bar, bell and menu stay).
+  // The page is the plugin's own, same origin, so it reads the dashboard's theme and font itself (javis.gate 2.2.2
+  // shows how); a theme change here is passed on to it at once. The page draws no title: the menu item is lit.
+  function renderPluginPage(el, id) {
+    const item = railItem(id);
+    el.classList.add("cview-flush");
+    _pageLeave = () => { el.classList.remove("cview-flush"); };
+    if (!item) {
+      el.innerHTML = '<div class="plugin-gone">' + esc(window.t("rail.plugin_gone")) + "</div>";
+      return;
+    }
+    // A bell notice may name a part of the page (2026-12-22, ctx.notify_owner): its #fragment, once.
+    const want = window.UnetiExtHash && window.UnetiExtHash.id === id ? String(window.UnetiExtHash.hash || "") : "";
+    window.UnetiExtHash = null;
+    // The frame always loads the item's own page; only a fragment is added, and only to a path that has none.
+    const frag = /^#[^\s"'<>]{0,300}$/.test(want) && String(item.path || "").indexOf("#") < 0 ? want : "";
+    el.innerHTML = '<iframe class="plugin-frame" src="' + esc(item.path) + esc(frag) + '" title="' + esc(item.label) + '"></iframe>';
+    const frame = el.querySelector("iframe");
+    const passTheme = () => {
+      try {
+        const doc = frame.contentDocument;
+        if (doc && doc.documentElement) {
+          doc.documentElement.setAttribute("data-theme",
+            document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
+        }
+      } catch (e) {}
+    };
+    // A page that forbids being framed (X-Frame-Options: DENY, like the UNETI AI Gate sign-in pages) loads as an error
+    // the dashboard cannot read: say so and offer the page in a tab of its own, never a blank area.
+    frame.addEventListener("load", () => {
+      let own = false;
+      try { own = !!(frame.contentDocument && frame.contentDocument.location.pathname.indexOf("/ext/") === 0); } catch (e) {}
+      if (own || el.querySelector(".plugin-gone")) return;
+      el.insertAdjacentHTML("afterbegin", '<div class="plugin-gone">' + esc(window.t("rail.plugin_no_frame")) +
+        ' <a href="' + esc(item.path) + '" target="_blank" rel="noopener">' + esc(window.t("rail.plugin_open_tab")) + "</a></div>");
+    });
+    window.addEventListener("uneti-theme-change", passTheme);
+    _pageLeave = () => { window.removeEventListener("uneti-theme-change", passTheme); el.classList.remove("cview-flush"); };
+  }
+
+  // 2026-12-21: a locked item's intro page (locked-page.js, lazy group "locked"): what the paid feature does and either
+  // "Tell me when it is out" or "Upgrade". Pure intro, no permission screen. Once a plugin unlocks the slot, its own
+  // page opens instead (an old link, a bell notice).
+  async function renderLockPage(el, id) {
+    const gen = _renderGen;
+    el.innerHTML = `<div class="pg-loading pg-page">${esc(window.t("common.loading"))}</div>`;
+    // Read the menu again (the server answers from caches, no network): the Store check may have found the pack
+    // after the first load, and the bell notice it rang opens this page expecting the Upgrade state (review 2026-12-21).
+    if (_pluginMenuP) { try { await _pluginMenuP; } catch (e) {} }
+    try { await _loadPluginMenu(); } catch (e) {}
+    if (!window.UnetiLockedPage && window.UnetiNapCham) { try { await window.UnetiNapCham.cho(["locked"]); } catch (e) {} }
+    if (gen !== _renderGen) return;
+    const slot = String(id).slice(5);
+    const opener = _railPlugins.find(p => p.unlocks === slot);
+    if (opener) { Alpine.store("nav").go(opener.id); return; }
+    const item = _railLocked.find(x => x.id === id);
+    if (!item || !window.UnetiLockedPage) {
+      el.innerHTML = '<div class="plugin-gone">' + esc(window.t("lock.gone")) + "</div>";
+      return;
+    }
+    window.UnetiLockedPage.render(el, item, {
+      back: () => Alpine.store("nav").go(_pagePrev && _pagePrev !== id && _pagePrev !== OWNER_ONLY_PAGE ? _pagePrev : "chat"),
+      packs: () => Alpine.store("nav").go("packs"),
+      // A paid pack's own Store card, found by its id in the search box, with a way back to this page.
+      store: (pack, label) => {
+        const open = () => { if (window.UnetiPacks && window.UnetiPacks.moKho) window.UnetiPacks.moKho("all", id, label || id, pack); };
+        if (window.UnetiNapCham && !window.UnetiPacks) window.UnetiNapCham.goi("packs", open); else open();
+      },
+      // "I have bought it": the purchase email sign-in of that pack, right over this page.
+      signin: (pack) => {
+        const open = () => { if (window.UnetiPacks && window.UnetiPacks.signInPack) window.UnetiPacks.signInPack(pack); };
+        if (window.UnetiNapCham && !window.UnetiPacks) window.UnetiNapCham.goi("packs", open); else open();
+      },
+    });
+  }
+  let _pagePrev = "";
 
   // Trang tách từ Studio cũ - render container rồi gọi loader trong studio.js (window.UnetiStudio).
   const STUDIO_PAGES = ["skills"];
@@ -378,9 +631,22 @@
     const m = /^#ht=([1-9][0-9]{0,11})$/.exec(String(hash == null ? "" : hash));
     return m ? parseInt(m[1], 10) : 0;
   }
+  // `#license-code=` (a paid pack's activation code) and `#license-handoff=` (the shop's one-time way back after a
+  // purchase), both 2026-12-22, out of the address bar: replaceState rewrites only the current history entry and fires
+  // no hashchange, so nothing loops. The browser's own list of visited addresses may still hold the full address; that
+  // is outside what a page can clear. Only ever called for a licence fragment.
+  const LICENSE_FRAGMENT = /(?:^#|[#&])license-(?:code|handoff)=/;
+  function dropLicenseFragment() {
+    try {
+      if (LICENSE_FRAGMENT.test(location.hash || "")) history.replaceState(null, "", location.pathname + location.search);
+    } catch (e) {}
+  }
   // conversations.js loads lazily: go to its page, wait (up to ~15 s) until it is there, then open the chat.
   async function openConvLink(id) {
     Alpine.store("nav").go("conversations");
+    // A member cannot open that page (it shows the "only the owner" line): no wait for a module that never loads.
+    if (!pageOpen("conversations")) return false;
+    if (isMember()) return false;   // C6: no deep link
     for (let i = 0; i < 150; i++) {
       const C = window.UnetiConversations;
       if (C && typeof C.mo === "function") { C.mo({ tab: "inbox", conv: id }); return true; }
@@ -392,6 +658,7 @@
   // this brain does not have leaves the reader on the Tasks page with a line saying so, never on a blank screen.
   async function openTaskLink(id) {
     Alpine.store("nav").go("tasks");
+    if (!pageOpen("tasks")) return false;   // a member: the "only the owner" line, no wait and no "link missing" toast
     for (let i = 0; i < 150; i++) {
       const nv = window.UnetiTasks;
       if (nv && typeof nv.ready === "function" && nv.ready() && typeof nv.openItem === "function") {
@@ -405,17 +672,53 @@
     return false;
   }
   const TRANG_CUOI_KEY = "uneti_last_page";
+  // The pseudo page a member lands on for a page only the owner can use (navigateTo, renderPage).
+  const OWNER_ONLY_PAGE = "owner-only";
+  function renderOwnerOnly(el) {
+    // data-i18n: on a cold load this can draw before the dictionary is in; applyDom fills the words in then.
+    el.innerHTML = '<div class="owner-only"><p data-i18n="rail.owner_only">' + esc(window.t("rail.owner_only")) + '</p>' +
+      '<button type="button" class="owner-only-back">' + ic("message-circle") + ' <span data-i18n="rail.back_to_chat">' +
+      esc(window.t("rail.back_to_chat")) + "</span></button></div>";
+    const b = el.querySelector(".owner-only-back");
+    if (b) b.onclick = () => Alpine.store("nav").go("chat");
+  }
   function khoiPhucTrang() {
-    let id = "home";
+    let id = isMember() ? "chat" : "home";
     try {
       const saved = localStorage.getItem(TRANG_CUOI_KEY);
       const resolved = TRANG_GOP[saved] || saved;
-      if (resolved === "chat" || resolved === "workspace") id = resolved;
+      // A member's saved page that it cannot open (an owner's "workspace" on a shared browser) lands on Chat.
+      if ((resolved === "chat" || resolved === "workspace") && pageOpen(resolved)) id = resolved;
     } catch (e) {}
     const store = Alpine.store("nav");
     // The menu shows where the owner lands. Chat stands alone, so it keeps the group that was open last.
     const landGroup = groupLabelOf(id); if (landGroup) store.openGroup = landGroup;
     navigateTo(id);
+  }
+  // Local diagnostic ring: time to the first frame after a page renderer returns.
+  // This is not INP. Async panels may still update. Never store URLs, account or brain names.
+  const navigationSamples = [];
+  window.UnetiPagePerformance = { samples: () => navigationSamples.map(x => ({ ...x })) };
+  // Reuse the viewport together with the fetch cache, without retaining handlers or forms.
+  const viewports = new Map();
+  function saveViewport(id, view) {
+    if (!view || !["mcp", "share", "learn", "models", "plugins", "skills"].includes(id)) return;
+    viewports.delete(id);
+    if (view.scrollTop > 0) viewports.set(id, view.scrollTop);
+    if (viewports.size > 4) viewports.delete(viewports.keys().next().value);
+  }
+  function restoreViewport(id, view) {
+    if (view && viewports.has(id) && !view.scrollTop) view.scrollTop = viewports.get(id);
+  }
+  function trackNavigation(id, start, rendered) {
+    if (!Object.prototype.hasOwnProperty.call(RAIL_BY_ID, id) || document.hidden) return;
+    const gen = _renderGen;
+    Promise.resolve(rendered).then(() => requestAnimationFrame(() => {
+      if (gen !== _renderGen || document.hidden || Alpine.store("nav").active !== id) return;
+      if (!_pageTouched) restoreViewport(id, body());
+      navigationSamples.push({ page: id, ms: Math.round(performance.now() - start) });
+      if (navigationSamples.length > 80) navigationSamples.shift();
+    })).catch(() => {});
   }
   function navigateTo(id) {
     // Trang Chatbot là TAB của trang Hội thoại từ 0.61.0: nhớ tab rồi đi tới trang đó.
@@ -431,12 +734,17 @@
     let tab = oldTab || (id === "settings" ? arguments[2] || "general" : null);
     if (tab && !["general", "voice", "pet", "usage", "updates"].includes(tab)) tab = "general";
     if (oldTab) id = "settings";
+    // A page a member cannot use (a link, a voice command, an old bookmark): the "only the owner" line in its place.
+    if (!pageOpen(id)) { id = OWNER_ONLY_PAGE; tab = null; }
     if (store.active === id && (!tab || store.settingsTab === tab)) return;
     // A page holding unsaved edits (the mascot menu card) asks first: OK drops them, Cancel stays on the page.
     if (window.UnetiLeaveGuard && !window.UnetiLeaveGuard.ok()) return;
+    const start = window.performance?.now();
     const swap = () => {
       const leave = _pageLeave; _pageLeave = null;
+      if (start != null) saveViewport(store.active, body());
       if (leave) { try { leave(); } catch (e) {} }   // dọn trang cũ trước khi thay nội dung
+      if (store.active !== id) _pagePrev = store.active;
       // (Trước 0.12.4 ở đây còn một nhát thu lớp chat phóng to. Lớp nổi đó đã bỏ - phóng to
       // giờ là chuyển hẳn sang trang Trò chuyện, và _pageLeave ở trên đã trả node về HUD.)
       store.active = id;
@@ -453,7 +761,10 @@
       document.body.classList.toggle("in-console", id !== "home");
       // Rời trang Cài đặt → cất #quickSet về holder TRƯỚC khi cviewBody bị ghi đè (giữ node + handler).
       if (id !== "settings") parkQuickSet(true);
-      if (id !== "home") renderPage(id);
+      if (id !== "home") {
+        const rendered = renderPage(id);
+        if (start != null) trackNavigation(id, start, rendered);
+      }
       recomputeGraph();
     };
     // The page changes at once, with no cross-fade (2026-12-13). A View Transition on the document made the browser
@@ -641,12 +952,19 @@
     // provider presets and the CLI updates) were already in; the Apps page (mcp, above) by console-apps.js.
     models: ["models"],
     resources: ["resources"],
+    // 2026-12-21: the Sharing page is drawn by share-page.js.
+    share: ["share"],
   };
+  // A member's Chatbot page is member-inbox.js (C6), its Partners page member-agents.js.
+  Object.defineProperty(NHOM_TRANG, "conversations", { enumerable: true, get: () => isMember() ? ["memberinbox"] : ["hoithoai"] });
+  Object.defineProperty(NHOM_TRANG, "workspace", { enumerable: true, get: () => isMember() ? ["account"] : ["congviec"] });
+  // 2026-12-21: every locked item's intro page ("lock:<slot>") is drawn by locked-page.js. Never for a member.
+  const pageGroupsOf = (id) => NHOM_TRANG[id] || (String(id).indexOf("lock:") === 0 && !isMember() ? ["locked"] : null);
   // Performance (2026-11-05): pointing at (or touching) a page in the side rail starts loading that page's code, so by the
   // time the click lands it is usually there. Costs nothing on a group that is already loaded.
   document.addEventListener("pointerover", (e) => {
     const b = e.target && e.target.closest ? e.target.closest(".rail-item[data-page]") : null;
-    const nhom = b && NHOM_TRANG[b.dataset.page];
+    const nhom = b && pageGroupsOf(b.dataset.page);
     if (nhom && window.UnetiNapCham && !window.UnetiNapCham.daXong(nhom)) window.UnetiNapCham.cho(nhom);
   }, { passive: true });
   // Tab Hội thoại cần chọn khi conversations.js còn chưa nạp (navigateTo("chatbots") lúc đầu): renderPage chọn hộ sau khi nạp.
@@ -722,6 +1040,10 @@
     // fetch) nếu ghi trễ (el.innerHTML=...) sẽ ghi vào node cũ ĐÃ THÁO RỜI → vô hại, không phá
     // nội dung/nút của trang mới. Đặc biệt bảo vệ các node chat mà tab Trò chuyện mượn vào
     // cviewBody (trước đây bị 1 render async trễ xoá mất → chat vỡ). Cũng hết nháy nội dung cũ.
+    // A direct Files redraw skips navigateTo. Return the borrowed editor before detaching its host.
+    if (id === "files") {
+      if (document.getElementById("fmEdit")) _fmRoiTrang();
+    }
     const fresh = el.cloneNode(false); el.parentNode.replaceChild(fresh, el); el = fresh;
     // #936: the clone keeps every attribute. The Teams page marks this node data-localdrop (its own drop zone), so after a
     // visit there the Chat page, which borrows the chat into this same node, ignored every dropped file. A new page starts
@@ -750,6 +1072,7 @@
       // 2026-11-09: the page's code is still on its way: the shared "Loading..." look, not the placeholder that read
       // "<page> - in development".
       el.innerHTML = `<div class="pg-loading pg-page">${esc(window.t("common.loading"))}</div>`;
+      if (window.UnetiNapCham.remember && !isMember()) window.UnetiNapCham.remember(nhomCan);
       await window.UnetiNapCham.cho(nhomCan);
       if (gen !== _renderGen) return;
       el.innerHTML = "";
@@ -758,7 +1081,12 @@
       }
       _tabHoiThoaiCho = "";
     }
+    if (id === OWNER_ONLY_PAGE || !pageOpen(id)) return renderOwnerOnly(el);
+    if (id === "conversations" && isMember()) return window.UnetiMemberInbox?.render(el);
+    if (id === "workspace" && isMember()) return window.UnetiMemberAgents?.render(el);
     if (id === "chat")     return renderChat(el);
+    if (String(id).indexOf("ext:") === 0) return renderPluginPage(el, id);
+    if (String(id).indexOf("lock:") === 0) return renderLockPage(el, id);
     if (id === "resources") {
       if (!window.UnetiResources) {
         el.innerHTML = placeholder(id, window.t("res.error"));
@@ -778,7 +1106,11 @@
       if (id === "logs") return CS.renderLogs(el);
       return CS.renderUsage(el);
     }
-    if (id === "share") return renderSharePage(el);
+    if (id === "share") {
+      if (window.UnetiSharePage) return window.UnetiSharePage.render(el);
+      el.innerHTML = placeholder("share", window.t("cs.mod_not_ready", { ten: "share-page.js" }));
+      return;
+    }
     // 2026-12-14: the Models page is drawn by console-models.js and the Apps page by console-apps.js (lazy groups
     // "models" and "apps", awaited above).
     if (id === "models" || id === "mcp") {
@@ -1132,21 +1464,82 @@
 
   // Rời trang Tệp tin: TRẢ trình sửa về khoang não trước khi #cviewBody bị ghi đè, y như trang
   // Trò chuyện vẫn làm. Không trả là mất luôn node #noteEditor, và lần sau mở file ra trắng trơn.
+  let disposeFileList = null;
   function _fmRoiTrang() {
+    if (disposeFileList) disposeFileList();
+    disposeFileList = null;
     _neHideLocationSide();
     document.body.classList.remove("on-files");
     _fmSauKhiDong = null;
     _returnNoteEditor();
   }
 
+  // Large folders share the page scrollbar. Fixed row slots retain the scroll range even
+  // when the visible nodes change. Keep overlapping rows (and their buttons) in place.
+  function folderWindow(view, list, items, build) {
+    const top = document.createElement("div"), bottom = document.createElement("div");
+    const rows = new Map();
+    let frame = 0, first = -1, last = -1, height = 0, target = -1;
+    list.classList.add("fm-window");
+    list.replaceChildren(top, bottom);
+    function draw(at) {
+      frame = 0;
+      if (!list.isConnected || !view.clientHeight) return;
+      const size = parseFloat(getComputedStyle(list).getPropertyValue("--fm-slot")) || 52;
+      const offset = view.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      const start = Math.floor(offset / size);
+      const visible = Math.ceil(view.clientHeight / size) + 1;
+      const anchor = at == null ? start : at - Math.floor(visible / 2);
+      const lo = Math.max(0, Math.min(items.length - visible, anchor) - 8);
+      const hi = Math.min(items.length, Math.max(0, anchor) + visible + 8);
+      if (lo === first && hi === last && height === size) return;
+      first = lo; last = hi; height = size;
+      top.style.height = lo * size + "px";
+      bottom.style.height = (items.length - hi) * size + "px";
+      rows.forEach((node, i) => {
+        if (i < lo || i >= hi) { node.remove(); rows.delete(i); }
+      });
+      let next = bottom;
+      for (let i = hi - 1; i >= lo; i--) {
+        if (!rows.has(i)) {
+          const node = build(items[i]);
+          if (i === target) node.classList.add("fm-target");
+          list.insertBefore(node, next);
+          rows.set(i, node);
+        }
+        next = rows.get(i);
+      }
+    }
+    function schedule() { if (!frame) frame = requestAnimationFrame(() => draw()); }
+    view.addEventListener("scroll", schedule, { passive: true });
+    const resize = window.ResizeObserver && new ResizeObserver(schedule);
+    if (resize) resize.observe(view);
+    draw();
+    return {
+      reveal(name) {
+        target = items.findIndex(item => item.name === name);
+        if (target >= 0) draw(target);
+      },
+      stop() {
+        if (frame) cancelAnimationFrame(frame);
+        if (resize) resize.disconnect();
+        view.removeEventListener("scroll", schedule);
+        list.classList.remove("fm-window");
+      }
+    };
+  }
+
   async function renderFiles(el) {
     _injectExtraCss();
     let cur = "";
-    // Vào LẠI trang này trong khi trình sửa đang mượn khung của bản render cũ (openFilesAt gọi
-    // thẳng renderPage("files") nên _pageLeave không chạy) → trả node về trước, kẻo el.innerHTML
-    // bên dưới xoá luôn cả trình sửa.
-    if (document.getElementById("fmEdit")) _fmRoiTrang();
     document.body.classList.add("on-files");
+    let folder = null;
+    function stopFolder() {
+      if (folder) folder.stop();
+      folder = null;
+    }
+    let searchMode = "name", searchTimer = null, searchSeq = 0;
+    disposeFileList = () => { stopFolder(); clearTimeout(searchTimer); searchSeq++; };
     _pageLeave = _fmRoiTrang;
     const more = `<button class="s-btn-ghost fm-more" aria-label="${window.t("cs.vt_more")}">⋯</button>`;
     el.innerHTML = `<div class="fm-page">
@@ -1203,7 +1596,6 @@
     const IMG_EXTS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico"];   // .svg = sửa text
     // URL tĩnh phục vụ file inline (ảnh hiện, pdf mở tab). dl=1 → ép tải về.
     const rawUrl = (rel, dl) => `/files/raw?brain=${encodeURIComponent(fbrain())}&path=${encodeURIComponent(rel)}${dl ? "&dl=1" : ""}`;
-    let searchMode = "name", searchTimer = null, searchSeq = 0;
     let homeRel = "";   // tiền tố nhà brain (server trả trong /files/list) - để cắt cho gọn khi hiện đường dẫn
 
     function resetSearchUi() {
@@ -1219,12 +1611,19 @@
     async function load(path) {
       // path === undefined → điểm vào mặc định (brain); "" = trần (ổ đĩa); chuỗi = tương đối trần
       resetSearchUi();
+      const seq = searchSeq;
+      stopFolder();
       missEl.innerHTML = "";
       listEl.innerHTML = `<div class="pg-loading">${esc(window.t("common.loading"))}</div>`;
       const qp = (path === undefined || path === null) ? "" : `&path=${encodeURIComponent(path)}`;
       let resp, d;
       try { resp = await fetch(`/files/list?brain=${encodeURIComponent(fbrain())}${qp}`); d = await resp.json().catch(() => ({})); }
-      catch (e) { listEl.innerHTML = `<div class="empty" style="padding:20px;color:var(--red)">${window.t("cs.fm_conn_err")} ${esc(e.message)}</div>`; return null; }
+      catch (e) {
+        if (seq !== searchSeq || !el.isConnected) return null;
+        listEl.innerHTML = `<div class="empty" style="padding:20px;color:var(--red)">${window.t("cs.fm_conn_err")} ${esc(e.message)}</div>`;
+        return null;
+      }
+      if (seq !== searchSeq || !el.isConnected) return null;
       if (!resp.ok || d.error) {
         const msg = d.error || (resp.status === 404
           ? window.t("cs.fm_err_404")
@@ -1247,7 +1646,8 @@
       crumb(d.root);
       const items = d.items || [];
       if (!items.length) listEl.innerHTML = `<div class="empty" style="padding:20px;text-align:center;color:var(--text3)">${window.t("cs.fm_empty_dir")}</div>`;
-      else { listEl.innerHTML = ""; items.forEach(it => listEl.appendChild(row(it))); }
+      else if (items.length > 120) folder = folderWindow(el, listEl, items, row);
+      else listEl.replaceChildren(...items.map(row));
       // Link trỏ vào chỗ không có gì: nói rõ đã tìm cái gì, đang đứng ở đâu, rồi tự đi tìm theo
       // TÊN (server khớp cả khi lệch dấu tiếng Việt) - tên trong chat hay khác tên trên đĩa.
       if (d.missing) khongThayFile(d.missing, d.home);
@@ -1363,6 +1763,7 @@
       searchInput.focus();
     }
     async function runSearch() {
+      stopFolder();
       searchTimer = null;
       const q = searchInput.value.trim();
       searchClear.hidden = !q;
@@ -1536,6 +1937,7 @@
     };
     // Sau khi nạp thư mục: cuộn tới đúng file mục tiêu + tô sáng để "tìm thấy vị trí" ngay.
     function revealFile(name) {
+      if (folder) folder.reveal(name);
       let hit = null;
       listEl.querySelectorAll(".fm-row").forEach(r => {
         r.classList.remove("fm-target");
@@ -1544,7 +1946,7 @@
       });
       if (!hit) return;
       hit.classList.add("fm-target");
-      try { hit.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
+      try { hit.scrollIntoView({ block: "center", behavior: folder ? "instant" : "smooth" }); } catch (e) {}
     }
     // Mở đúng vị trí một mục tiêu từ chat: path trong chat tương đối GỐC BRAIN, còn load() tính theo
     // TRẦN duyệt → cần ghép tiền tố brain (home) mà /files/list trả về.
@@ -2472,7 +2874,13 @@
         // cũng đã được sao lưu, tới lúc mất máy mới biết là không.
         const mq = r.media_bo_qua
           ? `<div style="color:var(--text3);font-size:12.5px;margin-top:3px">${esc(window.t("cs.bk_skipped", { so: r.media_bo_qua }))}${r.media_bytes ? " (" + _humanSize(r.media_bytes) + ")" : ""} ${esc(bkAnhOn ? window.t("cs.bk_skip_why_img") : window.t("cs.bk_skip_why_txt"))}${esc(window.t("cs.bk_skip_tail"))}</div>` : "";
-        el.querySelector("#bkStatus").innerHTML = `<span style="color:var(--green)">${CHECK_ICON} ${esc(window.t("cs.bk_sync_done"))}${bits.length ? " - " + esc(bits.join(", ")) : " - " + esc(window.t("cs.bk_synced_same"))}.</span>${cf}${mq}`;
+        // Text files over the per-file cap (issue #2513) are named: a dump left in a brain is usually a mistake.
+        const tm = r.text_skipped_sample || [];
+        const tq = r.text_skipped
+          ? `<div style="color:var(--text3);font-size:12.5px;margin-top:3px">${esc(window.t("cs.bk_text_skipped", { so: r.text_skipped, mb: r.text_max_mb || 50 }))}${tm.length ? ": " + esc(tm.slice(0, 3).join(", ")) + (r.text_skipped > 3 ? "..." : "") : ""}</div>` : "";
+        const uw = (r.oversized_dropped || []).length
+          ? `<div style="color:var(--text3);font-size:12.5px;margin-top:3px">${esc(window.t("cs.bk_unwedged", { so: r.oversized_dropped.length }))}</div>` : "";
+        el.querySelector("#bkStatus").innerHTML = `<span style="color:var(--green)">${CHECK_ICON} ${esc(window.t("cs.bk_sync_done"))}${bits.length ? " - " + esc(bits.join(", ")) : " - " + esc(window.t("cs.bk_synced_same"))}.</span>${cf}${mq}${tq}${uw}`;
       } else {
         el.querySelector("#bkStatus").innerHTML = `<span style="color:var(--red)">${ic("circle-x")} ${esc(r.error || window.t("app.err_low"))}</span>`;
       }
@@ -2997,12 +3405,21 @@
 
   async function renderChannels(el) {
     el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
-    const [s, ...stats] = await Promise.all([freshSettings(), ...ADMIN_CH.map(achFetch)]);
-    const state = {};
-    ADMIN_CH.forEach((def, i) => { state[def.key] = achState(def, stats[i]); });
     let cur = "";
     try { cur = localStorage.getItem(ACH_TAB_KEY) || ""; } catch (e) {}
-    if (!ADMIN_CH.some(c => c.key === cur)) {
+    const state = {}, reads = {};
+    const settings = freshSettings();
+    for (const def of ADMIN_CH) {
+      reads[def.key] = achFetch(def).then(data => {
+        const status = state[def.key] = achState(def, data);
+        const dot = el.querySelector(`#ach-tab-${def.key} .ach-dot`);
+        if (dot) dot.className = "ach-dot st-" + status.state;
+      });
+    }
+    const saved = ADMIN_CH.some(c => c.key === cur);
+    const [s] = await Promise.all([settings, saved ? reads[cur] : Promise.all(Object.values(reads))]);
+    if (!el.isConnected) return;
+    if (!saved) {
       // Lần đầu: mở kênh đang chạy (hoặc đang lỗi) đầu tiên, không thì Telegram.
       const live = ADMIN_CH.find(c => ["run", "err", "start"].includes(state[c.key].state));
       cur = live ? live.key : "telegram";
@@ -3013,7 +3430,7 @@
         <div class="ach-tabs" role="tablist" aria-label="${esc(t("page.channels.title"))}">
           ${ADMIN_CH.map(c => `<button type="button" role="tab" id="ach-tab-${c.key}" data-ach-tab="${c.key}"
             aria-controls="ach-panel" aria-selected="${c.key === cur}" tabindex="${c.key === cur ? 0 : -1}">
-            ${Icons.kenh(c.key, { size: "18px" })}<span>${esc(c.tab || c.title)}</span><i class="ach-dot st-${state[c.key].state}" aria-hidden="true"></i></button>`).join("")}
+            ${Icons.kenh(c.key, { size: "18px" })}<span>${esc(c.tab || c.title)}</span><i class="ach-dot st-${state[c.key]?.state || "pending"}" aria-hidden="true"></i></button>`).join("")}
         </div>
         <section id="ach-panel" class="ach-panel" role="tabpanel" tabindex="0"></section>
         <div class="ach-opt"><label for="achTrace"><input type="checkbox" id="achTrace"${(s.chat || {}).tool_trace === true ? " checked" : ""}> ${esc(t("ach.tool_trace"))}</label>${infoBtn()}</div>
@@ -3055,7 +3472,12 @@
         }
       });
       panel.setAttribute("aria-labelledby", "ach-tab-" + key);
-      achPanel(panel, ADMIN_CH.find(c => c.key === key), s, state, el);
+      const draw = () => achPanel(panel, ADMIN_CH.find(c => c.key === key), s, state, el);
+      if (state[key]) draw();
+      else {
+        panel.textContent = t("common.loading");
+        reads[key].then(() => { if (cur === key && el.isConnected) draw(); });
+      }
     };
     el.querySelectorAll("[data-ach-tab]").forEach(btn => {
       btn.onclick = () => select(btn.dataset.achTab, true);
@@ -3309,6 +3731,25 @@
   // ---- Trang Tài khoản: workspace + đăng nhập ----
   async function renderAccount(el) {
     el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
+    // D6 (2026-12-17): an account that is not the owner gets its own page (member-account.js, lazy group "account"):
+    // its name, its linked Telegram and Zalo chats. The owner's page below is about the install.
+    const who = window.UnetiAccount ? await window.UnetiAccount.ready : null;
+    if (who && who.member) {
+      const gen = _renderGen;
+      if (window.UnetiNapCham) await window.UnetiNapCham.cho("account");
+      if (gen !== _renderGen) return;
+      if (window.UnetiMemberAccount) {
+        // D7: the row that opens the menu order.
+        window.UnetiMemberAccount.addRow({
+          id: "menu-order", onClick: openMenuOrder,
+          html: () => '<span class="ma-ico">' + ic("menu") + '</span><span class="ma-t">' + esc(t("menu_order.title")) +
+            '</span><span class="ma-chev">' + ic("chevron-right") + "</span>",
+        });
+        return window.UnetiMemberAccount.render(el);
+      }
+      el.innerHTML = placeholder("account", window.t("cs.mod_not_ready", { ten: "member-account.js" }));
+      return;
+    }
     const s = await freshSettings();
     const auth = s.auth || {};
     // 2026-11-09 (owner): Security has its own tab: account state, 2FA, devices signed in, sign-in history.
@@ -3321,6 +3762,7 @@
         <button type="button" role="tab" data-ac-tab="security" aria-controls="acPanelSecurity" aria-selected="${acTab === "security"}" tabindex="${acTab === "security" ? 0 : -1}">${ic("shield")}<span>${esc(t("sec.tab_security"))}</span><i class="ach-dot" id="secTabDot" aria-hidden="true"></i></button>
       </div>
       <div id="acPanelAccount" role="tabpanel" ${acTab === "account" ? "" : "hidden"}>
+      <div class="cview-section"><div class="ac-pp" id="acProfile"></div></div>
       <div class="cview-section">
         <h3>Workspace</h3>
         <div class="gcard" style="max-width:560px">
@@ -3399,6 +3841,9 @@
     });
     renderSecurity();
     renderForgot(document.getElementById("acForgot"));
+    // 2026-12-20: the owner's own profile picture.
+    if (window.UnetiNapCham) window.UnetiNapCham.goi("account", () => window.UnetiProfilePicture.render(
+      document.getElementById("acProfile"), { name: auth.username || s.workspace_name || "", role: t("pp.role_owner"), fresh: true })).catch(() => {});
     const wsStatus = document.getElementById("acWsStatus");
     document.getElementById("acWsSave").onclick = async () => {
       wsStatus.textContent = window.t("settings.saving");
@@ -3453,8 +3898,9 @@
     const lo = document.getElementById("acLogout");
     if (lo) lo.onclick = async () => {
       await fetch("/auth/logout", { method: "POST" });
-      // 2026-11-08: chats kept in this browser for a quick first paint (chat-cache.js) leave with the session.
-      try { if (window.UnetiChatCache) await window.UnetiChatCache.clear(); } catch (e) {}
+      // Every chat copy kept in this browser leaves with the session, in every open tab (chat-cache.js, "Leaving").
+      // (clear: a page opened before an update still holds the earlier chat-cache.js, which only had that.)
+      try { const kept = window.UnetiChatCache; if (kept) await (kept.leave ? kept.leave() : kept.clear()); } catch (e) {}
       location.reload();
     };
     const dis = document.getElementById("acDisable");
@@ -3479,7 +3925,7 @@
   const AC_TAB_KEY = "uneti.account.tab";
   const SEC_EVENT_GROUP = {
     login_ok: "login", login_new_network: "login", login_fail: "login", login_2fa_fail: "login",
-    login_recovery_code: "login", login_locked: "login", logout: "login", sessions_revoked: "login",
+    login_recovery_code: "login", login_locked: "login", login_rush: "login", logout: "login", sessions_revoked: "login",
     setup: "change", username_changed: "change", password_changed: "change", "2fa_enabled": "change",
     "2fa_disabled": "change", "2fa_recovery_regenerated": "change", token_created: "change", token_revoked: "change",
     login_disabled: "change", env_account_created: "change", env_account_reset: "change", env_2fa_reset: "change",
@@ -3921,328 +4367,8 @@
 
   // The Settings page (its cards and tabs) lives in console-settings.js (lazy group "settings", 2026-12-13).
 
-  // ---- Trang CHIA SẺ: mọi link công khai đang sống, và nút thu hồi từng cái ----
-  // Vì sao trang này bắt buộc phải có: link chia sẻ không hết hạn và không mật khẩu, ai cầm
-  // cũng xem được. Chỉ tạo được mà không có chỗ nhìn lại toàn bộ thì người dùng sẽ quên mình
-  // đã mở những gì, và một link lỡ gửi nhầm sẽ sống mãi. Chủ dự án nói đúng chỗ đó ngày 18/09.
-  // 2026-11-06 rebuild (owner: "đổi được đường dẫn", "bộ đếm thống kê view", "buton làm thành icon như phong cách trang
-  // nhiệm vụ", "nhớ có cả phân trang", "tự phản biện và tạo lại 1 trang quản lý link hữu dụng hơn"). What the page is
-  // for, in order: see which links are live and who reads them, find one fast, then copy, edit or kill it.
-  // - One low summary row: links, total views, views in the last 7 days.
-  // - Filter chips (all / files / conversations / never viewed) and a sort (newest, most viewed, recently viewed):
-  //   "never viewed" plus "oldest" is how a forgotten link gets found and revoked.
-  // - Row actions are icons like the Tasks page (open, copy, edit, revoke); revoke asks first, it cannot be undone.
-  // - Edit is one dialog for the name AND the custom address (/s/<slug>); the random token keeps working.
-  // Links per page, and the list size from which the search box shows.
-  const SHARE_PER_PAGE = 20;
-  // Ô tìm hiện từ link thứ HAI (chủ repo 20/09: "có thêm tìm kiếm và phân trang nữa nhé").
-  const SHARE_SEARCH_MIN = 1;
+  // The Sharing page is drawn by share-page.js (lazy group "share", 2026-12-21).
 
-  async function renderSharePage(el) {
-    const gen = _renderGen;
-    const state = { query: "", filter: "all", sort: "new", page: 0 };
-    try {
-      const saved = JSON.parse(localStorage.getItem("uneti.share.view") || "{}");
-      if (["all", "file", "chat", "unseen"].indexOf(saved.filter) >= 0) state.filter = saved.filter;
-      if (["new", "views", "recent"].indexOf(saved.sort) >= 0) state.sort = saved.sort;
-    } catch (e) {}
-    el.innerHTML = `<div class="pg-loading pg-page">${esc(t("common.loading"))}</div>`;
-    let links = [];
-    try {
-      const r = await fetch("/share/list");
-      const d = await r.json();
-      links = (d && d.items) || [];
-    } catch (e) {
-      el.innerHTML = `<div class="settings-page"><div class="settings-card compact"><p>${esc(t("app.err_net"))}</p></div></div>`;
-      return;
-    }
-    if (gen !== _renderGen) return;
-    const stats = (m) => m.stats || { views: 0, visitors: 0, last: 0, week: 0, days: [] };
-    const num = (n) => Number(n || 0).toLocaleString();
-    draw();
-
-    function remember() {
-      try { localStorage.setItem("uneti.share.view", JSON.stringify({ filter: state.filter, sort: state.sort })); } catch (e) {}
-    }
-    // Strip marks so "ghi chu" finds "ghi-chú". Declared here, not borrowed: tests run this function on its own.
-    function plain(x) {
-      return String(x || "").normalize("NFD").replace(/[̀-ͯ]/g, "")
-        .replace(/[đĐ]/g, "d").toLowerCase();
-    }
-    // Search by link name, path or custom address; several words must ALL match, to narrow down step by step.
-    function visible() {
-      const words = plain(state.query).trim().split(/\s+/).filter(Boolean);
-      let out = links.filter((m) => {
-        if (state.filter === "file" && m.loai === "hoi_thoai") return false;
-        if (state.filter === "chat" && m.loai !== "hoi_thoai") return false;
-        if (state.filter === "unseen" && stats(m).views > 0) return false;
-        if (!words.length) return true;
-        const hay = plain((m.ten || "") + " " + (m.path || "") + " " + (m.slug || ""));
-        return words.every((w) => hay.indexOf(w) >= 0);
-      });
-      const by = {
-        new: (a, b) => (b.tao_luc || 0) - (a.tao_luc || 0),
-        views: (a, b) => stats(b).views - stats(a).views || (b.tao_luc || 0) - (a.tao_luc || 0),
-        recent: (a, b) => (stats(b).last || 0) - (stats(a).last || 0) || (b.tao_luc || 0) - (a.tao_luc || 0),
-      }[state.sort];
-      return out.slice().sort(by);
-    }
-
-    function draw() {
-      if (!links.length) {
-        el.innerHTML = `<div class="settings-page"><div class="settings-card compact">
-          <p>${esc(t("share.empty"))}</p></div></div>`;
-        return;
-      }
-      const JI = window.UnetiInfo;
-      const infoBtn = () => (JI ? JI.btn(t("info.more")) : "");
-      const infoBody = (h) => (JI ? JI.body(h) : '<div class="info-body">' + h + "</div>");
-      const total = links.reduce((s, m) => s + stats(m).views, 0);
-      const week = links.reduce((s, m) => s + stats(m).week, 0);
-      const showSearch = links.length > SHARE_SEARCH_MIN;
-      const chip = (v, key) => `<button type="button" class="share-chip${state.filter === v ? " on" : ""}" data-share-filter="${v}" aria-pressed="${state.filter === v}">${esc(t(key))}</button>`;
-      const opt = (v, key) => `<option value="${v}"${state.sort === v ? " selected" : ""}>${esc(t(key))}</option>`;
-      el.innerHTML = `<div class="settings-page"><div class="settings-card share-card">
-        <div class="share-sum">
-          <span class="share-stat"><b class="share-total">${links.length}</b> ${esc(t("share.live_links"))}</span>
-          <span class="share-stat">${ic("eye")}<b>${num(total)}</b> ${esc(t("share.views"))}</span>
-          <span class="share-stat">${ic("trending-up")}<b>${num(week)}</b> ${esc(t("share.in_7_days"))}</span>
-          ${infoBtn()}
-        </div>
-        ${infoBody(esc(t("share.warn")) + "<br><br>" + esc(t("share.stats_info")))}
-        ${showSearch ? `<input id="shareSearch" class="share-search" type="search" spellcheck="false"
-          autocomplete="off" placeholder="${esc(t("share.search_ph"))}" value="${esc(state.query)}">` : ""}
-        <div class="share-tools">
-          <div class="share-chips" role="group">${chip("all", "share.f_all")}${chip("file", "share.f_file")}${chip("chat", "share.f_chat")}${chip("unseen", "share.f_unseen")}</div>
-          <label class="share-sort">${ic("arrow-up-down")}<select id="shareSort" aria-label="${esc(t("share.sort"))}">${opt("new", "share.s_new")}${opt("views", "share.s_views")}${opt("recent", "share.s_recent")}</select></label>
-        </div>
-        <div class="share-count" id="shareCount"></div>
-        <div class="share-list" id="shareList"></div>
-      </div></div>`;
-      drawList();
-      const box = el.querySelector("#shareSearch");
-      // Typing redraws ONLY the list, never this card, so the box keeps focus and the caret stays put.
-      if (box) box.oninput = () => { state.query = box.value; state.page = 0; drawList(); };
-      el.querySelectorAll("[data-share-filter]").forEach((b) => {
-        b.onclick = () => { state.filter = b.dataset.shareFilter; state.page = 0; remember(); draw(); };
-      });
-      const sel = el.querySelector("#shareSort");
-      if (sel) sel.onchange = () => { state.sort = sel.value; state.page = 0; remember(); drawList(); };
-    }
-
-    // Filter, sort, then page with the shared pager (window.UnetiPager, same as Skills and the log panel).
-    function drawList() {
-      const box = el.querySelector("#shareList");
-      if (!box) return;
-      const rows = visible();
-      const count = el.querySelector("#shareCount");
-      if (count) count.textContent = (state.query.trim() || state.filter !== "all")
-        ? t("share.count", { so: rows.length, tong: links.length }) : "";
-      const empty = `<div class="share-empty">${esc(t("share.no_match"))}</div>`;
-      const P = (typeof window !== "undefined" && window.UnetiPager) || null;
-      if (P) {
-        P(box, rows, SHARE_PER_PAGE, (page) => page.map(row).join(""), empty,
-          { page: state.page, onPage: (p) => { state.page = p; } });
-      } else {
-        box.innerHTML = rows.length ? rows.map(row).join("") : empty;
-      }
-      // ONE handler on the list box, not one per button: the pager redraws the rows when the page turns, and buttons
-      // wired one by one were dead from page 2 on (bug until 2026-11-06).
-      box.onclick = (e) => {
-        const b = e && e.target && e.target.closest
-          ? e.target.closest("[data-share-revoke],[data-share-copy],[data-share-qr],[data-share-edit]") : null;
-        if (!b || b.disabled) return undefined;
-        if (b.dataset.shareRevoke) return revoke(b);
-        if (b.dataset.shareCopy) return copy(b);
-        if (b.dataset.shareQr) return qr(b.dataset.shareQr);
-        return edit(b.dataset.shareEdit);
-      };
-    }
-
-    function ago(sec) {
-      const s = Math.max(0, Date.now() / 1000 - sec);
-      if (s < 60) return t("share.ago_now");
-      if (s < 3600) return t("share.ago_min", { n: Math.floor(s / 60) });
-      if (s < 86400) return t("share.ago_hour", { n: Math.floor(s / 3600) });
-      if (s < 30 * 86400) return t("share.ago_day", { n: Math.floor(s / 86400) });
-      return when(sec);
-    }
-    function when(sec) {
-      try { return new Date(sec * 1000).toLocaleDateString(); } catch (e) { return ""; }
-    }
-    // 14 bars, oldest first; a bar's height is its share of the busiest day. Only drawn once the link has views.
-    function spark(days) {
-      const top = Math.max.apply(null, (days || []).concat([0]));
-      if (!top) return "";
-      return `<span class="share-spark" title="${esc(t("share.chart"))}" aria-hidden="true">${days.map((n) =>
-        `<i style="height:${n ? Math.max(12, Math.round((n / top) * 100)) : 4}%"${n ? "" : ' class="z"'}></i>`).join("")}</span>`;
-    }
-
-    function row(m) {
-      const url = location.origin + m.url;
-      const name = m.ten || String(m.path || "").split("/").pop() || m.path;
-      const st = stats(m);
-      const chat = m.loai === "hoi_thoai";
-      const where = chat ? ic("messages-square") + " " + esc(t("share.chat_label")) : esc(m.path || "");
-      const seen = st.views
-        ? `<span class="share-views">${ic("eye")}<b>${num(st.views)}</b></span>`
-          + `<span>${esc(t("share.visitors", { n: num(st.visitors) }))}</span>`
-          + `<span>${esc(t("share.week", { n: num(st.week) }))}</span>`
-          + (st.last ? `<span>${esc(t("share.last_seen", { t: ago(st.last) }))}</span>` : "")
-        : `<span class="share-views none">${ic("eye-off")}${esc(t("share.never"))}</span>`;
-      const b = (attr, val, icon, key, cls) => `<button type="button" class="share-ib${cls ? " " + cls : ""}" ${attr}="${esc(val)}" aria-label="${esc(t(key) + ": " + name)}" title="${esc(t(key))}">${ic(icon)}</button>`;
-      return `<div class="share-row" data-token="${esc(m.token)}">
-        <div class="share-info">
-          <div class="share-name">${esc(name)}</div>
-          <div class="share-path">${where}${m.tao_luc ? " · " + esc(when(m.tao_luc)) : ""}</div>
-          <a class="share-url" href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>
-          <div class="share-meta">${seen}${spark(st.days)}</div>
-        </div>
-        <div class="share-acts">
-          <a class="share-ib" href="${esc(url)}" target="_blank" rel="noopener" aria-label="${esc(t("share.a_open") + ": " + name)}" title="${esc(t("share.a_open"))}">${ic("external-link")}</a>
-          ${b("data-share-copy", url, "copy", "share.a_copy")}
-          ${b("data-share-qr", m.token, "qr-code", "share.a_qr")}
-          ${b("data-share-edit", m.token, "pencil", "share.a_edit")}
-          ${b("data-share-revoke", m.token, "trash-2", "share.a_revoke", "bad")}
-        </div>
-      </div>`;
-    }
-
-    function copy(b) {
-      const url = b.dataset.shareCopy;
-      const done = () => {
-        b.innerHTML = ic("check");
-        b.classList.add("ok");
-        b.title = t("common.copied");
-        setTimeout(() => { b.innerHTML = ic("copy"); b.classList.remove("ok"); b.title = t("share.a_copy"); }, 1400);
-      };
-      writeClipboard(url, done);
-    }
-    // The QR dialog's labelled Copy button: same clipboard path, its own "copied" feedback.
-    function copyText(url, b) {
-      writeClipboard(url, () => {
-        const was = b.innerHTML;
-        b.innerHTML = ic("check") + " " + esc(t("common.copied"));
-        setTimeout(() => { b.innerHTML = was; }, 1400);
-      });
-    }
-    function writeClipboard(url, done) {
-      // execCommand fallback: navigator.clipboard does not exist over plain HTTP on a LAN.
-      if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(url).then(done).catch(() => {});
-      } else {
-        const o = document.createElement("textarea");
-        o.value = url; document.body.appendChild(o); o.select();
-        try { document.execCommand("copy"); done(); } catch (e) {}
-        o.remove();
-      }
-    }
-
-    // QR of the link's current address (owner, 2026-11-06): drawn by the server (/share/qr, segno), shown big enough to
-    // scan off a screen, with a PNG download for print. Same dialog shell as Edit.
-    function qr(token) {
-      const m = links.find((x) => x.token === token);
-      if (!m) return;
-      const url = location.origin + m.url;
-      const src = (fmt, dl) => "/share/qr?token=" + encodeURIComponent(token) + "&origin=" + encodeURIComponent(location.origin)
-        + "&fmt=" + fmt + (dl ? "&dl=1" : "");
-      const dlg = document.createElement("div");
-      dlg.className = "share-dlg-wrap";
-      dlg.innerHTML = `<div class="share-dlg-scrim" data-dlg="close"></div>
-        <div class="share-dlg share-qr-dlg" role="dialog" aria-modal="true" aria-label="${esc(t("share.qr_title"))}">
-          <div class="share-dlg-h"><b>${esc(m.ten || t("share.qr_title"))}</b>
-            <button type="button" class="share-ib" data-dlg="close" aria-label="${esc(t("common.cancel"))}">${ic("x")}</button></div>
-          <img class="share-qr-img" src="${esc(src("svg"))}" alt="${esc(t("share.qr_title") + ": " + url)}" width="240" height="240">
-          <div class="share-qr-url">${esc(url)}</div>
-          <div class="share-dlg-acts">
-            <button type="button" class="gcard-btn ghost" data-dlg="copy">${ic("copy")} ${esc(t("share.a_copy"))}</button>
-            <a class="gcard-btn" data-dlg="png" href="${esc(src("png", true))}" download>${ic("download")} ${esc(t("share.qr_png"))}</a>
-          </div>
-        </div>`;
-      document.body.appendChild(dlg);
-      const close = () => { document.removeEventListener("keydown", onKey); dlg.remove(); };
-      const onKey = (e) => { if (e.key === "Escape") close(); };
-      document.addEventListener("keydown", onKey);
-      dlg.querySelectorAll('[data-dlg="close"]').forEach((x) => { x.onclick = close; });
-      const cp = dlg.querySelector('[data-dlg="copy"]');
-      if (cp) cp.onclick = () => copyText(url, cp);
-    }
-
-    // One dialog for the name and the custom address. Phone: a sheet from the bottom (CSS), like the Tasks page.
-    function edit(token) {
-      const m = links.find((x) => x.token === token);
-      if (!m) return;
-      const dlg = document.createElement("div");
-      dlg.className = "share-dlg-wrap";
-      dlg.innerHTML = `<div class="share-dlg-scrim" data-dlg="close"></div>
-        <div class="share-dlg" role="dialog" aria-modal="true" aria-label="${esc(t("share.edit_title"))}">
-          <div class="share-dlg-h"><b>${esc(t("share.edit_title"))}</b>
-            <button type="button" class="share-ib" data-dlg="close" aria-label="${esc(t("common.cancel"))}">${ic("x")}</button></div>
-          <label class="share-fld"><span>${esc(t("share.f_name"))}</span>
-            <input type="text" data-dlg-name="1" maxlength="120" value="${esc(m.ten || "")}" placeholder="${esc(t("share.f_name_ph"))}"></label>
-          <label class="share-fld"><span>${esc(t("share.f_slug"))}</span>
-            <span class="share-slug"><span class="share-slug-pre">/s/</span>
-            <input type="text" data-dlg-slug="1" maxlength="64" spellcheck="false" autocapitalize="off" autocomplete="off" value="${esc(m.slug || "")}" placeholder="${esc(t("share.f_slug_ph"))}"></span></label>
-          <div class="share-dlg-note">${esc(t("share.slug_note"))}</div>
-          <div class="share-dlg-note">${esc(t("share.token_url"))}: <span class="share-tok">${esc(location.origin + (m.token_url || "/s/" + m.token))}</span></div>
-          <div class="share-dlg-err" data-dlg-err="1" role="alert"></div>
-          <div class="share-dlg-acts">
-            <button type="button" class="gcard-btn ghost" data-dlg="close">${esc(t("common.cancel"))}</button>
-            <button type="button" class="gcard-btn" data-dlg="save">${esc(t("common.save"))}</button>
-          </div>
-        </div>`;
-      document.body.appendChild(dlg);
-      const nameIn = dlg.querySelector("[data-dlg-name]");
-      const slugIn = dlg.querySelector("[data-dlg-slug]");
-      const err = dlg.querySelector("[data-dlg-err]");
-      const close = () => { document.removeEventListener("keydown", onKey); dlg.remove(); };
-      const onKey = (e) => {
-        if (e.key === "Escape") close();
-        else if (e.key === "Enter" && e.target && e.target.tagName === "INPUT") save();
-      };
-      document.addEventListener("keydown", onKey);
-      dlg.querySelectorAll('[data-dlg="close"]').forEach((x) => { x.onclick = close; });
-      const saveBtn = dlg.querySelector('[data-dlg="save"]');
-      if (saveBtn) saveBtn.onclick = () => save();
-      if (nameIn && nameIn.focus) nameIn.focus();
-      async function save() {
-        if (saveBtn) saveBtn.disabled = true;
-        try {
-          const r = await (await fetch("/share/rename", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token, nhan: nameIn ? nameIn.value : m.ten, slug: slugIn ? slugIn.value : m.slug }),
-          })).json();
-          if (r && r.ok) {
-            m.ten = r.ten; m.slug = r.slug || ""; if (r.url) m.url = r.url;
-            close();
-            drawList();
-            return;
-          }
-          if (err) err.textContent = (r && r.error) || t("share.rename_fail");
-        } catch (e) {
-          if (err) err.textContent = t("share.rename_fail");
-        }
-        if (saveBtn) saveBtn.disabled = false;
-      }
-    }
-
-    async function revoke(b) {
-      const token = b.dataset.shareRevoke;
-      const m = links.find((x) => x.token === token);
-      if (!window.confirm(t("share.revoke_ask", { ten: (m && m.ten) || token }))) return;
-      b.disabled = true;
-      try {
-        await fetch("/share/revoke", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token }),
-        });
-        links = links.filter((x) => x.token !== token);
-        // Redraw the WHOLE card: the totals drop and the search box may fall under its threshold. The query lives in
-        // `state`, so it survives, and so does the page number (the pager clamps it when the last page empties).
-        draw();
-      } catch (e) { b.disabled = false; }
-    }
-  }
 
   // The Mascot page and the Settings page itself live in console-settings.js (lazy group "settings", 2026-12-13).
 
@@ -4811,6 +4937,7 @@
       set openGroup(label) { const g = railGroupByLabel(label); if (g && this.opened !== g.id) this.setOpen(g.id); },
       collapsed: (() => { try { return localStorage.getItem("uneti_rail_collapsed") === "1"; } catch (e) { return false; } })(),
       collapseIcon: COLLAPSE_ICON,
+      lockIcon: ic("lock"),   // the lock at the right edge of a locked item (2026-12-21)
       // Alpine không biết từ điển i18n đổi (nó là object thuần), nên phải có một biến
       // ĐẾM phản ứng để đá vào getter. Thiếu nó thì đổi ngôn ngữ xong rail vẫn chữ cũ
       // cho tới khi F5 - một kiểu hỏng nhìn như "lưu không ăn".
@@ -4842,7 +4969,7 @@
         try { localStorage.setItem("uneti_rail_collapsed", this.collapsed ? "1" : "0"); } catch (e) {}
       },
       go(id) {
-        const item = RAIL_ITEMS.find(i => i.id === id);
+        const item = railItem(id);
         if (item && item.launch) { item.launch(); recomputeGraph(); return; }  // launcher: không đổi view
         const gl = groupLabelOf(id); if (gl) this.openGroup = gl;   // giữ nhóm chứa mục vừa mở luôn bung ra
         navigateTo(id);
@@ -6294,7 +6421,8 @@
   // and the two then share one request (fetch-gop.js). Every later poll asks for the newest answer on its own.
   async function refreshEngineBanner(shared) {
     const b = document.getElementById("engineBanner");
-    if (!b) return;
+    // /connect/health is the owner's (member dashboard, 2026-12-17).
+    if (!b || (window.UnetiAccount && window.UnetiAccount.member())) return;
     let d;
     try {
       const r = await fetch("/connect/health", shared === true ? undefined : { cache: "no-store" });
@@ -6325,6 +6453,10 @@
 
   function boot() {
     document.body.classList.add("has-rail");
+    loadPluginMenu();   // E2: the plugins' menu items (none: nothing changes)
+    loadMenuOrder();    // D7: an account's own menu order (the owner keeps the app's)
+    loadMemberPages();
+    ["pointerdown", "visibilitychange"].forEach(n => document.addEventListener(n, memberMenuAgain, { passive: true }));
     // Áp lại trạng thái thu gọn panel Vault ĐÃ LƯU ngay lúc tải trang (nút bấm gắn trong
     // _vtWire, nhưng chờ tới đó mới áp thì panel nháy to rồi mới thu).
     try { if (localStorage.getItem("uneti_vault_thu") === "1") document.body.classList.add("vault-thu"); } catch (e) {}
@@ -6338,6 +6470,9 @@
     if (cct) cct.onclick = () => datChatColThu(true);
     if (ccm) ccm.onclick = () => datChatColThu(false);
     try { if (localStorage.getItem("uneti_chatcol_thu") === "1") document.body.classList.add("chatcol-thu"); } catch (e) {}
+    // A member's page asks no owner route (member dashboard, 2026-12-17): no engine banner, no version, no settings
+    // read, no vault tree. The owner's start-up is unchanged.
+    const member = isMember();
     refreshEngineBanner(true);
     setInterval(refreshEngineBanner, 90000);
     // Báo "chưa kết nối" mà không đưa được người ta tới chỗ kết nối thì chỉ là than phiền.
@@ -6350,7 +6485,7 @@
       let verTam = APP_VERSION;
       try { verTam = JSON.parse(document.getElementById("uneti-fresh").textContent).version || APP_VERSION; } catch (e) {}
       ver.textContent = "v" + verTam;
-      fetch("/version").then(r => r.json()).then(d => { if (d && d.current) ver.textContent = "v" + d.current; }).catch(() => {});
+      if (!member) fetch("/version").then(r => r.json()).then(d => { if (d && d.current) ver.textContent = "v" + d.current; }).catch(() => {});
     }
     // Theo dõi Studio mở/đóng → bật/tắt graph theo
     const st = document.getElementById("studio");
@@ -6361,8 +6496,11 @@
     // Đổi brain (Select Brain) → nạp lại trang quản lý đang xem theo brain mới (không cần F5)
     const gs = document.getElementById("graphSource");
     if (gs) gs.addEventListener("change", () => {
+      viewports.clear();
+      if (window.UnetiFetchGop && window.UnetiFetchGop.forget) window.UnetiFetchGop.forget();
       const active = Alpine.store("nav").active;
       if (active !== "home") renderPage(active);
+      if (isMember()) return;
       // Cây vault ở cột trái sống ngoài hệ cview → tự làm mới theo brain mới
       _vtCache.clear(); _vtIndex = null; _vtActivePath = null; renderVaultTree();
       // Ghim của brain cũ trỏ ra ngoài brain mới → bỏ, kẻo UNETI AI sửa nhầm file brain khác.
@@ -6372,7 +6510,7 @@
     });
 
     // Cột trái = Vault explorer (luôn có trong DOM ở màn home) → nạp cây ngay khi khởi động
-    renderVaultTree();
+    if (!member) renderVaultTree();
     initRailTooltip();   // tooltip nhanh cho rail thu gọn
     // Trang đầu của thiết bị là Trò chuyện; các lần sau quay lại đúng khung đang dùng.
     // Khôi phục ngay, trước các lời gọi mạng ở freshSettings, để tránh nháy màn UNETI AI.
@@ -6393,6 +6531,25 @@
       const h = location.hash || "";
       if (h === deepHashDone) return;
       deepHashDone = h;
+      // 2026-12-22: the shop's "back to UNETI AI" button after a purchase, `#license-code=JB-...` or
+      // `#license-handoff=<nonce>` (also after `#p=packs`). The fragment leaves the address bar first, for everyone and
+      // before any module loads; then the Store asks the owner before it saves a code or trades the nonce for one.
+      // A member's tab only drops it.
+      if (/(?:^#|[#&])license-(?:code|handoff)=/.test(h)) {
+        dropLicenseFragment();
+        if (isMember()) return;
+        try {
+          Alpine.store("nav").go("packs");
+          const handoff = /(?:^#|[#&])license-handoff=/.test(h);
+          const accept = () => {
+            const P = window.UnetiPacks;
+            if (P && handoff && P.acceptHandoffLink) P.acceptHandoffLink(h);
+            else if (P && !handoff && P.acceptLicenseLink) P.acceptLicenseLink(h);
+          };
+          if (window.UnetiNapCham && !window.UnetiPacks) window.UnetiNapCham.goi("packs", accept); else accept();
+        } catch (e) {}
+        return;
+      }
       // #open= goes through openVaultPath, NOT openFilesAt: an editable file opens straight in the editor, exactly like
       // a plain click on the link (before 0.30.2 the two paths gave two different results).
       try {
@@ -6410,6 +6567,17 @@
     };
     window.addEventListener("hashchange", runDeepLink);
 
+    if (member) {
+      // A saved or default group the member's menu does not have opens the first one it has, so Account is in sight.
+      try {
+        const nav = Alpine.store("nav"), mine = railGroupIds().filter(g => g.ids.length).map(g => g.id);
+        if (nav.opened && mine.indexOf(nav.opened) < 0) nav.opened = mine[0] || "";
+      } catch (e) {}
+      graphEnabled = false;
+      recomputeGraph();
+      runDeepLink();
+      return;
+    }
     freshSettings().then(async s => {
       // Máy này CHƯA chọn ngôn ngữ (i18n đang đoán theo trình duyệt): ngôn ngữ đã lưu trên
       // server thắng phần đoán. Không có bước này thì người dùng Việt cũ có trình duyệt để

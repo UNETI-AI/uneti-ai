@@ -9,6 +9,9 @@ So a bot sends an image only when its Agent ASKS for it, by writing a Markdown i
 and only when that path passes every gate here:
 
   - it resolves INSIDE the bot's own brain (symlinks resolved too), never another brain or the machine;
+  - it is not in a folder closed to a customer (`bot_paths`): what ANOTHER chat sent to `inbox/`, the owner's memory,
+    UNETI AI's own folders. A customer may get back a picture of their own chat, never one of somebody else's. A bot at
+    Full access is not held to this gate: the owner gave it the rights of their own chat;
   - it is an existing image file (`IMAGE_EXTS`), not a document: a bot that may quote a document must still not
     hand out the raw file, and that is a separate decision from images;
   - it is at most `MAX_BYTES`, and at most `MAX_IMAGES` per reply.
@@ -40,6 +43,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 from urllib.parse import unquote, urljoin, urlsplit
 
+import bot_paths
 import channel_context
 import channels
 
@@ -349,8 +353,9 @@ def channel_sends_files(channel: str) -> bool:
     return bool(spec and spec.nl("gui_file"))
 
 
-def _resolve(raw: str, brain_root: str) -> str:
-    """Absolute path of an allowed image for one Markdown target, else ""."""
+def _resolve(raw: str, brain_root: str, chat_id=None, full_access: bool = False) -> str:
+    """Absolute path of an allowed image for one Markdown target, else "". `chat_id`: the chat being answered, whose own
+    folder under `inbox/` is the only one open (`bot_paths.closed`), except to a bot at Full access."""
     raw = str(raw or "").strip()
     if not raw:
         return ""
@@ -373,6 +378,8 @@ def _resolve(raw: str, brain_root: str) -> str:
             continue
         if p.suffix.lower() not in IMAGE_EXTS or not p.is_file():
             continue
+        if not full_access and bot_paths.closed(p, root, chat_id):
+            continue
         try:
             if p.stat().st_size > MAX_BYTES:
                 continue
@@ -383,7 +390,7 @@ def _resolve(raw: str, brain_root: str) -> str:
 
 
 def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = (),
-         turn_text: str = "") -> Tuple[str, List[dict]]:
+         turn_text: str = "", segments=None, full_access: bool = False) -> Tuple[str, List[dict]]:
     """Split the images the Agent asked to send out of `text`.
 
     Returns `(text without those images, [{"path": absolute path, "caption": alt text}])`. A web image is taken only
@@ -397,7 +404,13 @@ def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = ()
     docs = set(doc_links or ())
     deadline = time.monotonic() + PICK_DEADLINE_S
 
+    # One text segment before each unique, approved file, plus the tail.
+    # Rejected markdown stays in place and duplicate images disappear.
+    cursor = 0
+    pending = []
+
     def repl(m):
+        nonlocal cursor
         if m.group(1) != "!" or len(files) >= MAX_IMAGES:
             return m.group(0)
         target = channel_context._md_link_target(m)
@@ -406,10 +419,16 @@ def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = ()
             ok = remote_allowed(url, chat_id, docs) and not _customer_wrote(url, turn_text)
             path = fetch_remote(url, deadline) if ok else ""
         else:
-            path = _resolve(target, brain_root)
+            path = _resolve(target, brain_root, chat_id, full_access)
         if not path:
             return m.group(0)
         key = os.path.normcase(path)
+        if segments is not None:
+            pending.append(text[cursor:m.start()])
+            cursor = m.end()
+            if key not in seen:
+                segments.append("".join(pending))
+                pending.clear()
         if key not in seen:
             seen.add(key)
             files.append({"path": path, "caption": (m.group(2) or "").strip()[:200]})
@@ -418,6 +437,8 @@ def pick(text: str, brain_root: str, chat_id=None, doc_links: Iterable[str] = ()
     cleaned = channel_context._MD_LINK_RE.sub(repl, text)
     if not files:
         return text, []
+    if segments is not None:
+        segments.append("".join(pending) + text[cursor:])
     cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip(), files

@@ -69,6 +69,64 @@
   var TAB_CU = { chatbot: "bot" };
   function chuanTab(id) { return TAB_CU[id] || id; }
   var _host = null, _timer = null, _tab = "inbox";
+  // ---- phone Back (issue 2445) BEGIN
+  // On a one-column screen an open chat (and the Channels tab's right side) replaces the list. With no history entry
+  // behind it, the system Back gesture left the whole app instead of going back to the list. Each such layer pushes one
+  // entry while it opens on a phone; Back (popstate) closes the layers whose entry went; closing on screen (the arrow,
+  // a delete) takes its entry back, so no dead step is left. Same idea as the picture viewer (chat-render.js) and the
+  // file editor (file-editor.js), whose entries always sit on top of these.
+  // `{jvi: n}` numbers our entries from the bottom, so a popstate tells how many of our layers are still below the
+  // current entry. A state with no `jvi` (the picture viewer's, the editor's) means a full-screen layer above ours went
+  // back to its own entry and ours is untouched. A layer that can no longer close anything visible (its page or tab
+  // was left) passes the Back on, so the press behaves as if that entry had never been there.
+  function backSteps(win) {
+    var lop = [];       // our entries, bottom first: {id, i, dong}; `dong()` closes the layer, true if it closed something
+    var skipPops = 0;      // popstate events our own history.go() is about to cause
+    var hist = function () { return win && win.history; };
+    function so(s) { return (s && s.jvi) || 0; }
+    function oneColumn() { try { return win.matchMedia("(max-width: 900px)").matches; } catch (e) { return false; } }
+    function co(id) { return lop.some(function (l) { return l.id === id; }); }
+    function mo(id, dong) {
+      if (co(id) || !oneColumn()) return false;
+      var i;
+      try {
+        i = Math.max(so(hist().state), lop.length ? lop[lop.length - 1].i : 0) + 1;
+        hist().pushState({ jvi: i }, "");
+      } catch (e) { return false; }
+      lop.push({ id: id, i: i, dong: dong });
+      return true;
+    }
+    // Closed on screen: take back this layer's entry and every entry of ours above it.
+    function dong(id) {
+      var k = 0;
+      while (k < lop.length && lop[k].id !== id) k++;
+      if (k >= lop.length) return;
+      var n = lop.length - k;
+      lop.length = k;
+      skipPops++;
+      try { hist().go(-n); } catch (e) { skipPops--; }
+    }
+    if (win && win.addEventListener) win.addEventListener("popstate", function (e) {
+      if (skipPops) { skipPops--; return; }
+      var s = e.state;
+      if (s && typeof s === "object" && !s.jvi) return;
+      var cur = so(s), bo = 0, hien = false;
+      while (lop.length && lop[lop.length - 1].i > cur) {
+        var l = lop.pop();
+        bo++;
+        try { if (l.dong()) hien = true; } catch (x) { /* one layer failing must not keep the rest open */ }
+      }
+      if (bo && !hien) { try { hist().back(); } catch (x) { /* nothing below */ } }
+    });
+    return { mo: mo, dong: dong, co: co, oneColumn: oneColumn };
+  }
+  // ---- phone Back (issue 2445) END
+  var _back = backSteps(window);
+  // The open chat is on screen: this page is showing, on the Conversations tab, with a chat open.
+  function threadShown() { return !!(_host && document.body.contains(_host) && _host.querySelector(".ht-wrap.thread-on")); }
+  function pushThreadStep() {
+    _back.mo("thread", function () { if (!threadShown() || !_chon) return false; dongThread(); return true; });
+  }
   var _items = [], _stats = {}, _dauVet = "";
   var _kenhLoc = "", _botLoc = "", _q = "";
   var _files = {};                      // conversation id -> images or files picked with + and not sent yet (2026-11-24)
@@ -269,7 +327,7 @@
     _q = postId; _kind = "comment";
     var s = _host && _host.querySelector(".ht-search");
     if (s) s.value = _q;
-    if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) dongThread();
+    if (_back.oneColumn()) dongThread();     // one column (900px, the CSS breakpoint): the list must show
     onFilterChange();
   }
   // Only a private direct-message chat has one customer, so only it has a customer profile. The server says which
@@ -473,6 +531,7 @@
       accounts: function () { return _tk; },
       youByAcc: youByAcc,
       allBrains: function () { return _tkMoiBrain; },
+      brainParam: brainParam,
       setAllBrains: function (on) { _tkMoiBrain = !!on; _dauVetTK = ""; return taiTK(false); },
       reloadAccounts: function () { _dauVetTK = ""; return Promise.all([taiTK(false), whoCounts()]).then(function () { veTabs(); }); },
       accountCard: function (a) { return theTK(a); },
@@ -484,6 +543,7 @@
       // Open one chat on the Conversations tab, every filter put aside so it is surely in the list.
       openChat: function (id) { _cho = {}; _chon = id; _msgs = []; _conv = null; _dauVetTin = ""; _vetMeta = ""; chonTab("inbox"); },
       goWho: function (w) { _who = w || ""; saveFilters(); chonTab("inbox"); },
+      backStep: _back,       // the phone Back entries (issue 2445), for the right side of the Channels tab
     };
   }
 
@@ -571,6 +631,7 @@
         '</div>' +
       '</div>';
     if (_chon) body.querySelector(".ht-wrap").classList.add("thread-on");     // a chat opened from another tab
+    if (_chon) pushThreadStep();
     var s = body.querySelector(".ht-search");
     // The query lives in `_q`, which outlives this box: the inbox is rebuilt on every tab or page switch. Put it back in
     // the new box, or the list stays filtered by a search nobody can see and "clearing" the empty box does nothing
@@ -1573,12 +1634,14 @@
   async function mo(id) {
     closeRowMenu(false);
     if (id !== _chon) { _pinsOpen = false; _pinMenu = ""; _tagPop = false; _tagEdit = 0; _tagErr = ""; _draftEdit = null; _noteEdit = null; _ctEdit = null; _privFor = null; _cmtReply = null; _msheet = false; dropMic(); }
+    if (id !== _chon) _back.dong("priv");      // the private chat view went with the chat it belonged to
     luuCache();
     _chon = id;
     _dauVetTin = "";
     _actNote = null;
     _msgs = []; _conCu = false; _dangTaiCu = false; _vetMeta = "";       // hội thoại khác: tải lại từ tin mới nhất
     _host.querySelector(".ht-wrap").classList.add("thread-on");
+    pushThreadStep();
     // Answer the tap at once (2026-11-04): move the highlight instead of redrawing the whole list, and show the chat from
     // the last visit (or a loading line) before the network answers. Only what came since is fetched then.
     chonDong(id);
@@ -1630,6 +1693,7 @@
     _chon = null;
     _msgs = [];
     _infoN = false; _msheet = false; _privFor = null; _cmtReply = null;
+    _back.dong("thread");      // closed on screen: take back its Back entry (a Back gesture already took it)
     var w = _host.querySelector(".ht-wrap");
     if (w) w.classList.remove("thread-on");
     stashBox();
@@ -1715,6 +1779,45 @@
       (c.metadata && c.metadata.post) || null]);
   }
 
+  // Use the same local calendar as gio(). Each top-level message, including reactions
+  // and notices, has exactly one row. Only decorate the newly inserted page.
+  function dayOfMessage(t) {
+    if (!t || !t.created_at) return "";
+    var d = new Date(t.created_at * 1000);
+    if (isNaN(d.getTime())) return "";
+    return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") + "/" + d.getFullYear();
+  }
+
+  function markDays(m, start, count) {
+    var rows = m.querySelectorAll(":scope > .ht-msg");
+    var prev = dayOfMessage(_msgs[start - 1]);
+    for (var i = start; i < start + count && i < rows.length; i++) {
+      var day = dayOfMessage(_msgs[i]);
+      rows[i].dataset.day = day;
+      if (day && day !== prev) rows[i].insertAdjacentHTML("beforebegin", '<div class="ht-day">' + day + '</div>');
+      prev = day;
+    }
+    // An older page may end on the same day as the first row we already had.
+    var next = rows[start + count];
+    if (next && prev && prev === next.dataset.day && next.previousElementSibling.classList.contains("ht-day")) {
+      next.previousElementSibling.remove();
+    }
+    m._dayRows = rows;
+  }
+
+  function showVisibleDay(m) {
+    var rows = m._dayRows, label = m.parentNode && m.parentNode.querySelector(".ht-visible-day");
+    if (!rows || !rows.length || !label) return;
+    var top = m.getBoundingClientRect().top, lo = 0, hi = rows.length - 1;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (rows[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
+      else hi = mid;
+    }
+    var day = rows[lo].dataset.day;
+    if (label.textContent !== day) label.textContent = day;
+  }
+
   // Chèn tin mới vào cuối khung, trước dòng "Bot im" nếu có. Đang ở đáy thì trượt theo tin mới; đang đọc tin cũ thì đứng yên.
   function chenTin(moi) {
     var m = _host && _host.querySelector(".ht-thread .ht-msgs");
@@ -1723,7 +1826,9 @@
     var html = moi.map(renderMessage).join("");
     var sil = m.querySelector(".ht-silent");
     if (sil) sil.insertAdjacentHTML("beforebegin", html); else m.insertAdjacentHTML("beforeend", html);
+    markDays(m, _msgs.length - moi.length, moi.length);
     if (oDay) m.scrollTop = m.scrollHeight;
+    showVisibleDay(m);
   }
 
   function nutTinCu() {
@@ -1754,7 +1859,9 @@
         var cuNut = m2.querySelector(".ht-older");
         if (cuNut) cuNut.parentNode.removeChild(cuNut);
         m2.insertAdjacentHTML("afterbegin", nutTinCu() + cu.map(renderMessage).join(""));
+        markDays(m2, 0, cu.length);
         m2.scrollTop = m2.scrollHeight - tuDay;
+        showVisibleDay(m2);
         noiTinCu(m2);
         tiep = _conCu && m2.clientHeight > 0 && m2.scrollHeight <= m2.clientHeight + 40;      // tin ngắn chưa đủ cao để cuộn: tải tiếp cho tới khi cuộn được
       } else if (nut) {
@@ -1822,7 +1929,7 @@
         '<div class="ht-head-text"><span class="ib-hname"><strong>' + esc(ten) + '</strong>' +
           '<span class="ib-htags">' + tags + '<button type="button" class="ib-htag-add" aria-label="' + esc(window.t("ht.tag_title")) + '">' +
             ic("plus") + '<span>' + esc(window.t("ht.tag_btn")) + '</span></button></span></span>' +
-          '<small>' + chipOf(c) + (accLabel(c) ? ' · ' + esc(accLabel(c)) : "") +
+          '<small><span class="ht-visible-day"></span>' + chipOf(c) + (accLabel(c) ? ' · ' + esc(accLabel(c)) : "") +
           (c.chat_type === "group" ? ' · ' + esc(window.t("ht.nhom")) : "") +
           (soTin ? ' · ' + esc(window.t("sess.msgs", { count: soTin })) : "") + '</small></div>' +
         (threeModes ? '<span class="ib-hmode" title="' + esc(say) + '">' + bar + '</span>' + (V ? V.modeChipHtml(c, ic) : "") : "") +
@@ -1892,9 +1999,13 @@
       // The private chat view shows no comment of the thread: nothing older to load while it is open.
       m.onscroll = null;
     } else {
+      markDays(m, 0, _msgs.length);
       if (oDay) m.scrollTop = m.scrollHeight;
       else if (cuon) m.scrollTop = m.scrollHeight - tuDay;
       noiTinCu(m);
+      showVisibleDay(m);
+      m.addEventListener("scroll", function () { showVisibleDay(m); }, { passive: true });
+      m.addEventListener("load", function () { showVisibleDay(m); }, true);
       m.onscroll = function () { if (_conCu && m.scrollTop < 120) taiCu(); };
       if (_conCu && m.clientHeight > 0 && m.scrollHeight <= m.clientHeight + 40) taiCu();      // 40 tin ngắn chưa đủ cao để cuộn thì kéo thêm tin cũ cho tới khi cuộn được
     }
@@ -1945,7 +2056,7 @@
         b.onclick = function () { dropFile(c, Number(b.getAttribute("data-i")) || 0); };
       });
       var cx = box.querySelector(".ht-cmt-x");
-      if (cx) cx.onclick = function () { _privFor = null; _cmtReply = null; focusComposer(); };
+      if (cx) cx.onclick = function () { _privFor = null; _cmtReply = null; _back.dong("priv"); focusComposer(); };
       var ask = box.querySelector(".ib-ask");
       if (ask) ask.onclick = function () { aiReply(c, ta.value.trim(), "ask"); };
       var mic = box.querySelector(".ib-mic");
@@ -3259,6 +3370,7 @@
     _privFor = null;
     _dauVetTin = "";
     veThread();
+    _back.dong("priv");       // closed on screen: take back its Back entry
   }
 
   // The private chat a comment's "Message privately" opens: the existing one, else the private chat view (its first
@@ -3277,12 +3389,15 @@
     dropMic();
     _cmtReply = null;
     _privFor = { conv: c.id, mid: m.id, cid: cid, name: m.sender_name || d.name || "", text: m.text || "" };
+    // On a phone the private chat view takes the pane: Back returns to the comment thread, like its arrow.
+    _back.mo("priv", function () { if (!threadShown() || !privOn(_conv)) return false; closePrivate(); return true; });
     focusComposer();
   }
   function cmtReply(c, mid) {
     var m = _msgs.filter(function (x) { return String(x.id) === String(mid); })[0];
     if (!m || !c) return;
     _privFor = null;
+    _back.dong("priv");
     _cmtReply = { conv: c.id, mid: m.id, cid: String(m.external_message_id || ""), name: m.sender_name || "", text: m.text || "" };
     focusComposer();
   }
@@ -3315,12 +3430,23 @@
     _dangGui = true;
     ta.disabled = true; if (nut) nut.disabled = true;
     try {
-      // Picked files first, one by one; the typed words ride as the caption of the first, so nothing is sent twice.
+      // Keep the caption pending until delivery, even if it fails after a successful album.
+      var album = c.channel === "messenger" && !chatKind(c) && ds.length >= 2 && ds.length <= 30 &&
+        ds.every(function (entry) { return /\.(png|jpe?g|gif|webp|bmp)$/i.test(entry.file.name); });
+      if (album) {
+        var batch = fd({});
+        ds.forEach(function (entry) { batch.append("files", entry.file); });
+        var delivery = await api("/conversations/" + c.id + "/send-images", { method: "POST", body: batch });
+        album = delivery.ok === true;
+        if (!album && !delivery.fallback) throw new Error(window.t("ht.loi_gui"));
+      }
       while (ds.length) {
         var f = ds[0];
-        await api("/conversations/" + c.id + "/send-file", { method: "POST", body: fd({ file: f.file, text: txt }) });
-        clearSent(boxKey, txt);
-        txt = ""; ta.value = "";
+        if (!album) {
+          await api("/conversations/" + c.id + "/send-file", { method: "POST", body: fd({ file: f.file, text: txt }) });
+          clearSent(boxKey, txt);
+          txt = ""; ta.value = "";
+        }
         ds.shift();
         var left = _files[c.id] || [];
         if (left[0] === f) { left.shift(); if (f.url && window.URL && URL.revokeObjectURL) URL.revokeObjectURL(f.url); }
@@ -3382,6 +3508,9 @@
       return !isGenericName(t.sender_name) ? String(t.sender_name)
         : (_conv && _conv.bot_name) || window.t("ht.bot");
     }
+    // A reply a staff account sent (its inbox page or its chat's inbox_reply, C6): that person's name, never "You".
+    var staff = t.metadata && t.metadata.by_user ? String(t.metadata.by_user) : "";
+    if (t.sender_type === "human" && staff) return String(t.sender_name || "").trim() || staff;
     if (t.sender_type === "human") return !isGenericName(t.sender_name) ? String(t.sender_name) : window.t("ht.ban");
     return t.sender_type === "customer" ? (t.sender_name || "") : "";
   }
@@ -3408,6 +3537,13 @@
   function renderMessage(t) {
     var side = t.sender_type === "customer" ? "khach" : t.sender_type === "ai" ? "bot"
              : t.sender_type === "human" ? "nguoi" : "hethong";
+    var event = side === "hethong" && t.metadata && t.metadata.zalo_event;
+    if (event === "delete" || event === "delete_local" || event === "recall") {
+      var notice = event === "recall" ? window.t("ht.zalo_recall")
+        : event === "delete_local" ? window.t("ht.zalo_delete_local") : window.t("ht.zalo_delete");
+      return '<div class="ht-msg hethong ht-zalo-notice"><span>' + esc(notice) +
+        ' <span class="ht-notice-time">· ' + esc(gio(t.created_at)) + '</span></span></div>';
+    }
     var who = senderName(t);
     if (t.message_type === "reaction") return renderReaction(t, side, who);
     var body;
@@ -3417,11 +3553,11 @@
     // it used to read "image https://...zdn.vn/....jpg". Any non-text message goes through the same parser.
     var wantMedia = t.sender_type === "customer" || (t.message_type && t.message_type !== "text");
     var media = (wantMedia && window.UnetiHtMedia) ? window.UnetiHtMedia.phanTich(t, t.conversation_id) : null;
-    var hasMedia = !!(media && (media.anh || media.file));
+    var hasMedia = !!(media && (media.anh || media.file || media.label || media.items));
     if (hasMedia) {
       body = window.UnetiHtMedia.html(media, esc, ic, window.t) + (media.chu ? '<div class="ht-chu-thich">' + esc(media.chu) + '</div>' : "");
     } else if (t.sender_type === "ai" && window.mdToHtml) {
-      try { body = window.mdToHtml(t.text || "", ""); } catch (e) { body = esc(t.text || ""); }
+      try { body = window.mdToHtml(t.text || "", "", { chat: true }); } catch (e) { body = esc(t.text || ""); }
     } else {
       body = esc(t.text || "");
     }
@@ -3548,7 +3684,7 @@
     var ten = a.external_id ? (a.tien_to_ten || "") + a.external_id : "";
     // BRAIN hiện khi nó là thông tin MỚI, không phải lúc nào cũng hiện:
     //   - đang xem "mọi brain": mỗi thẻ phải tự nói nó thuộc về đâu;
-    //   - tài khoản CHƯA gán chủ: nó hiện ở mọi brain, và đó là thứ người dùng cần biết để gắn;
+    //   - tài khoản CHƯA gán chủ: nó hiện ở brain mặc định (#2452), và đó là thứ người dùng cần biết để gắn;
     //   - bot trực nằm ở brain KHÁC chủ tài khoản: dữ liệu cũ lệch nhau, nói ra để còn sửa.
     // Lọc theo brain rồi mà thẻ nào cũng dán tên brain đang mở thì chỉ là tiếng ồn.
     var brNay = brain();
@@ -4203,7 +4339,7 @@
     };
   }
 
-  // Numeric account settings (`account_settings_spec`), shown on the edit form of any channel that declares them.
+  // Account settings (`account_settings_spec`), shown on the edit form of any channel that declares them.
   // A setting with `options` ([{value, nhan}], 2026-12-15: Pancake's comment mode) is a choice, drawn as a select.
   function accountSettingsHtml(k, md) {
     return (k.cai_dat_tk || []).map(function (f) {
@@ -4215,6 +4351,10 @@
             return '<option value="' + esc(ov) + '"' + (ov === String(v) ? " selected" : "") + '>' +
               esc((o && o.nhan) || ov) + '</option>';
           }).join("") + '</select>';
+      }
+      if (f.type === "text") {
+        return '<label>' + esc(f.nhan) + '</label><input class="ht-cai-dat" type="text" data-k="' +
+          esc(f.key) + '" value="' + esc(v) + '">';
       }
       return '<label>' + esc(f.nhan) + '</label><input class="ht-cai-dat" type="number" inputmode="numeric" data-k="' +
         esc(f.key) + '" min="' + esc(f.min) + '" max="' + esc(f.max) + '" value="' + esc(v) + '">';

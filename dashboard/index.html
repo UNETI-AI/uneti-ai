@@ -91,9 +91,9 @@
   <!-- Biến --ic-* cho icon dùng trong content: của CSS. Phải đứng TRƯỚC style.css
        vì style.css tham chiếu các biến này. -->
   <link rel="stylesheet" href="/static/vendor/lucide-icons.css?v=1">
-  <link rel="stylesheet" href="/static/style.css?v=189">
+  <link rel="stylesheet" href="/static/style.css?v=196">
   <link rel="stylesheet" href="/static/pin-bar.css?v=1">
-  <link rel="stylesheet" href="/static/console.css?v=151">
+  <link rel="stylesheet" href="/static/console.css?v=153">
   <!-- Áp tông đã lưu TRƯỚC khi vẽ để không nháy tối rồi mới đổi sang sáng.
        Giá trị cũ "dim" (tông tối-nhạt, gỡ ở 0.9.250) quy về tối; theme.js sẽ ghi đè lại.
        Chưa chọn gì thì SÁNG (2026-11-05; trước đó là "auto"). Chế độ "auto" (0.74.0) tính theo khung giờ "HH:MM-HH:MM", cùng quy tắc với lightAt() trong
@@ -794,11 +794,13 @@
                  được dựng lại vì khoá :key="g.label" đổi khi từ điển về; khối "solo:chat" (Trò chuyện trên đầu,
                  0.480.0) có khoá cố định nên giữ nguyên chữ vẽ lúc từ điển chưa về: rail hiện `page.chat.label`
                  sau khi cập nhật (khách báo 05/11/2026). Đọc i18nTick ở đây để mọi mục tự vẽ lại khi đổi chữ. -->
+            <!-- 2026-12-21: a locked item (server/locked_slots.py) is dimmer and carries a lock at its right edge. -->
             <template x-for="it in g.items" :key="it.id">
-              <button class="rail-item" :class="{ active: $store.nav.active === it.id }"
+              <button class="rail-item" :class="{ active: $store.nav.active === it.id, locked: !!it.locked }"
                       @click="$store.nav.go(it.id)" :title="($store.nav.i18nTick, it.label)" :data-page="it.id">
-                <span class="rail-ico" x-html="it.icon"></span>
+                <span class="rail-ico" x-html="($store.nav.i18nTick, it.icon)"></span>
                 <span class="rail-lbl" x-text="($store.nav.i18nTick, it.label)"></span>
+                <span class="rail-lock" x-show="it.locked" aria-hidden="true" x-html="it.locked ? $store.nav.lockIcon : ''"></span>
                 <span class="rail-dot" x-show="$store.nav.unread[it.id]" role="img"
                       :aria-label="($store.nav.i18nTick, t('nav.unread'))" :title="($store.nav.i18nTick, t('nav.unread'))"></span>
               </button>
@@ -1135,23 +1137,40 @@
   <script src="/static/loi-may-khach.js?v=1"></script>
   <!-- Gộp các lượt đọc trùng nhau lúc mở app (fetch-gop.js, 0.416.0). Đứng trước mọi file gọi máy chủ. -->
   <script src="/static/fetch-gop.js?v=2"></script>
+  <!-- Who is signed in, the owner or another account (account-mode.js, E2). Right after fetch-gop.js and before every
+       file that calls the server: a member's page never sends an owner route (2026-12-17). -->
+  <script src="/static/account-mode.js?v=4"></script>
   <!-- Recently opened chats kept in this browser for an instant first paint (chat-cache.js, 2026-11-08). Before app.js. -->
   <script src="/static/chat-cache.js?v=1"></script>
   <!-- Code của từng trang nạp khi cần (nap-cham.js, 0.417.0): các file LỚN chỉ một trang dùng không còn chặn lúc mở app.
-       Nhóm nào trang nào cần: console.js renderPage. Trang rảnh thì nạp nốt ở nền theo đúng thứ tự dưới đây. -->
+       The console waits for a page's groups. Idle loading favors recent and common pages. -->
   <script id="uneti-lazy" type="application/json">{
+ "planacct": [
+  "/static/plan-account.js?v=1"
+ ],
+ "share": [
+  "/static/share-page.js?v=1"
+ ],
+ "locked": [
+  "/static/locked-page.css?v=1",
+  "/static/locked-page.js?v=2"
+ ],
+ "visuals": [
+  "/static/chat-card.js?v=4",
+  "/static/chat-controls.js?v=1"
+ ],
  "setup": [
   "/static/setup.css?v=3",
-  "/static/setup.js?v=3"
+  "/static/setup.js?v=4"
  ],
  "bellpanel": [
-  "/static/bell-panel.js?v=3"
+  "/static/bell-panel.js?v=5"
  ],
  "chatjump": [
   "/static/chat-search-jump.js?v=1"
  ],
  "oauthpaste": [
-  "/static/oauth-paste.js?v=1"
+  "/static/oauth-paste.js?v=2"
  ],
  "theviec": [
   "/static/mine-cards.js?v=1"
@@ -1175,11 +1194,11 @@
   "/static/improvement-experiments.js?v=1",
   "/static/improvement-candidates.js?v=3",
   "/static/studio.js?v=49",
-  "/static/workspace.js?v=36"
+  "/static/workspace.js?v=37"
  ],
  "teams": [
   "/static/team-github.js?v=1",
-  "/static/teams.js?v=37"
+  "/static/teams.js?v=38"
  ],
  "packs": [
   "/static/mcp-form-parse.js?v=1",
@@ -1187,22 +1206,24 @@
   "/static/messenger-connect.js?v=6",
   "/static/api-map-menu.js?v=1",
   "/static/gate-brain.js?v=2",
-  "/static/packs.js?v=7"
+  "/static/packs.js?v=8"
  ],
  "hoithoai": [
-  "/static/inbox-v5.css?v=20",
-  "/static/inbox-compact.css?v=13",
+  "/static/inbox-v5.css?v=22",
+  "/static/inbox-compact.css?v=14",
   "/static/date-range.css?v=1",
-  "/static/chatbots-reply-policy.js?v=1",
+  "/static/chatbots-reply-policy.js?v=2",
   "/static/chatbots-try.js?v=1",
-  "/static/chatbots.js?v=22",
+  "/static/chatbots.js?v=24",
   "/static/conversations-filters.js?v=9",
   "/static/date-range.js?v=1",
   "/static/inbox-v5.js?v=4",
-  "/static/inbox-channels.js?v=5",
+  "/static/page-slots.js?v=1",
+  "/static/inbox-channels.js?v=6",
   "/static/inbox-stats.js?v=4",
-  "/static/inbox-agent-chat.js?v=6",
-  "/static/conversations.js?v=41"
+  "/static/inbox-agent-chat.js?v=8",
+  "/static/ht-media.js?v=6",
+  "/static/conversations.js?v=47"
  ],
  "usage": [
   "/static/usage.js?v=3"
@@ -1218,10 +1239,34 @@
   "/static/resources.css?v=3",
   "/static/resources.js?v=3"
  ],
+ "setpw": [
+  "/static/set-password.css?v=1",
+  "/static/set-password.js?v=1"
+ ],
+ "memberinbox": [
+  "/static/inbox-v5.css?v=22",
+  "/static/inbox-compact.css?v=14",
+  "/static/member-inbox.css?v=1",
+  "/static/member-inbox.js?v=3"
+ ],
+ "account": [
+  "/static/member-account.css?v=6",
+  "/static/profile-picture.css?v=1",
+  "/static/set-password.css?v=1",
+  "/static/profile-picture.js?v=1",
+  "/static/set-password.js?v=1",
+  "/static/member-background.js?v=2",
+  "/static/ai-share-slot.css?v=1",
+  "/static/ai-share-slot.js?v=1",
+  "/static/member-agents.js?v=5",
+  "/static/member-account.js?v=6"
+ ],
  "models": [
   "/static/provider-presets.js?v=1",
   "/static/cli-updates.js?v=1",
-  "/static/console-models.js?v=1"
+  "/static/ai-share-slot.css?v=1",
+  "/static/ai-share-slot.js?v=1",
+  "/static/console-models.js?v=3"
  ],
  "browser": [
   "/static/browser-panel.css?v=1",
@@ -1235,7 +1280,7 @@
   "/static/tasks.css?v=10",
   "/static/date-range.js?v=1",
   "/static/tasks-stats.js?v=1",
-  "/static/tasks.js?v=13"
+  "/static/tasks.js?v=14"
  ],
  "logins": [
   "/static/login-vault.js?v=3"
@@ -1256,19 +1301,24 @@
  "folderdl": [
   "/static/folder-download.js?v=1"
  ],
+ "remote": [
+  "/static/remote-access.js?v=2"
+ ],
  "settings": [
-  "/static/console-settings.js?v=2"
+  "/static/console-settings.js?v=3"
  ],
  "apps": [
-  "/static/console-apps.js?v=1"
+  "/static/console-apps.js?v=2"
  ]
 }</script>
   <script src="/static/nap-cham.js?v=1"></script>
   <script src="/static/auto-domain.js?v=1"></script>
-  <script src="/static/i18n/index.js?v=2"></script>
+  <script src="/static/i18n/index.js?v=3"></script>
+  <!-- E2 (2026-12-17): the plugins' items in the side menu. -->
+  <script src="/static/rail-layout.js?v=5"></script>
   <!-- Start-up screen logic (2026-11-09): right after the dictionary, before the page modules. -->
   <script src="/static/boot-splash.js?v=1"></script>
-  <script src="/static/vendor/lucide-icons.js?v=20"></script>
+  <script src="/static/vendor/lucide-icons.js?v=21"></script>
   <script src="/static/icons.js?v=3"></script>
   <script src="/static/info-tip.js?v=2"></script>
   <!-- Timezone picker shared by the first-run setup and Settings (tz-picker.js, 0.443.0). -->
@@ -1292,7 +1342,7 @@
   <script src="/static/voice.js?v=30"></script>
   <script src="/static/graph.js?v=17"></script>
   <script src="/static/pan-zoom.js?v=1"></script>
-  <script src="/static/chat-render.js?v=26"></script>
+  <script src="/static/chat-render.js?v=27"></script>
   <script src="/static/code-hl.js?v=1"></script>
   <script src="/static/dataview.js?v=2"></script>
   <!-- window.UnetiCopy: chép một chuỗi vào bảng nhớ tạm, có đường lui cho http trần. Đứng
@@ -1305,7 +1355,7 @@
   <!-- Đếm từ + ký tự cho trình sửa file (0.65.32). Thuần, console.js dùng qua window.UnetiWordCount. -->
   <script src="/static/word-count.js?v=1"></script>
   <!-- .html opens on its preview with a Code tab (0.430.2): before file-editor.js and console.js. -->
-  <script src="/static/html-preview.js?v=1"></script>
+  <script src="/static/html-preview.js?v=2"></script>
   <!-- Autosave and the dictation mic of the file editors (2026-11-09): before file-editor.js and console.js, which
        attach them when a text file opens. editor-dictate.js uses window.UnetiDictate at press time only. -->
   <script src="/static/editor-autosave.js?v=1"></script>
@@ -1323,7 +1373,7 @@
        diện. Phải nạp TRƯỚC app.js (sendMessage gọi window.UnetiLenh) và SAU chat-slash.js (đọc menu). -->
   <script src="/static/chat-goal.js?v=1"></script>
   <script src="/static/chat-lenh.js?v=3"></script>
-  <script src="/static/chat-acts.js?v=7"></script>
+  <script src="/static/chat-acts.js?v=8"></script>
   <script src="/static/chat-suggest.js?v=4"></script>
   <!-- One POST /upload with progress and stall watch, shared by the main chat and the Team chat (app.js, teams.js). -->
   <script src="/static/chat-upload.js?v=1"></script>
@@ -1353,7 +1403,7 @@
   <script src="/static/chat-viec.js?v=8"></script>
   <script src="/static/chat-nho.js?v=1"></script>
   <script src="/static/chat-doi.js?v=1"></script>
-  <script src="/static/chat-card.js?v=2"></script>
+  <script src="/static/chat-card-loader.js?v=2"></script>
   <script src="/static/chat-resonance.js?v=4"></script>
   <script src="/static/resonance-agent.js?v=5"></script>
   <!-- Voice V1: khối ngữ cảnh giao diện + bộ nhận lệnh ui_action, nạp TRƯỚC app.js. -->
@@ -1366,7 +1416,7 @@
   <script src="/static/screen-awake.js?v=1"></script>
   <script src="/static/incoming-call.js?v=1"></script>
   <script src="/static/call-bar.js?v=1"></script>
-  <script src="/static/app.js?v=168"></script>
+  <script src="/static/app.js?v=175"></script>
   <!-- Pinned answers bar above the main chat, Partners and Chat (chat-pins.js, 2026-11-24). After app.js: it reads
        window.UnetiChatPinHost. -->
   <script src="/static/chat-pins.js?v=1"></script>
@@ -1374,31 +1424,30 @@
   <script src="/static/background-strip.js?v=5"></script>
   <!-- Thân bảng chọn model dùng chung: phải đứng TRƯỚC model-picker.js (thanh chat) và
        studio.js (ô Model của trợ lý) vì cả hai gọi window.UnetiModelList lúc vẽ. -->
-  <script src="/static/model-list.js?v=3"></script>
+  <script src="/static/model-list.js?v=4"></script>
   <script src="/static/effort-slider.js?v=3"></script>
   <!-- Models page usage order (0.351.0): drag, swap, popover placement. console.js calls window.UnetiModelsOrder. -->
   <script src="/static/models-order.js?v=1"></script>
   <script src="/static/provider-logos.js?v=1"></script>
-  <script src="/static/plan-limit.js?v=3"></script>
-  <script src="/static/model-picker.js?v=21"></script>
+  <script src="/static/plan-limit.js?v=4"></script>
+  <script src="/static/model-picker.js?v=24"></script>
   <script src="/static/composer-plus.js?v=4"></script>
   <script src="/static/composer-folder.js?v=4"></script>
-  <script src="/static/github-connect.js?v=7"></script>
+  <script src="/static/github-connect.js?v=17"></script>
   <!-- backup-link.js (the top of the sync box on the Self-learning page) loads with the lazy group "learn"
        (2026-12-13): only that page draws it. -->
   <script src="/static/branding.js?v=11"></script>
   <script src="/static/quick-settings.js?v=11"></script>
-  <script src="/static/remote-access.js?v=2"></script>
   <script src="/static/chat-zoom.js?v=6"></script>
-  <script src="/static/brains-ui.js?v=11"></script>
+  <script src="/static/brains-ui.js?v=12"></script>
   <!-- Brain picker drawn by UNETI AI over #graphSource (0.431.0): after brains-ui.js and app.js. -->
-  <script src="/static/brain-picker.js?v=3"></script>
+  <script src="/static/brain-picker.js?v=4"></script>
   <!-- One Reorder box (drag or arrows) for projects, pinned chats and tags (0.454.0). Before sessions-ui.js. -->
   <script src="/static/reorder-dialog.js?v=2"></script>
   <!-- One roomy box to write or fix a short text (notes, lessons, document descriptions). Before sessions-ui.js and
        teams.js, which open it instead of prompt(). -->
   <script src="/static/text-edit-dialog.js?v=2"></script>
-  <script src="/static/sessions-ui.js?v=31"></script>
+  <script src="/static/sessions-ui.js?v=34"></script>
   <script src="/static/agent-picker.js?v=1"></script>
   <!-- studio.js (with the skill review it opens) and workspace.js load with the lazy group "congviec" since
        2026-11-23: only the Skills, partners and Teams pages run them. window.openStudio and the Studio button,
@@ -1414,8 +1463,6 @@
   <!-- Nút mic nhập chữ của khung soạn Nhóm (0.176.0): nạp TRƯỚC teams.js. -->
   <script src="/static/dictate.js?v=7"></script>
   <script src="/static/composer-dictate.js?v=8"></script>
-  <!-- Trang Hội thoại (hộp thư khách): nạp TRƯỚC console.js để renderConversations uỷ quyền được. -->
-  <script src="/static/ht-media.js?v=4"></script>
   <!-- Pinned messages bar (pin-bar.js, 2026-11-24): Chatbot customer chats and the main chat (Partners, Chat). -->
   <script src="/static/pin-bar.js?v=1"></script>
   <!-- Dashboard Token (trang Mức dùng nâng cấp): nạp TRƯỚC console.js để renderUsage ủy quyền được. -->
@@ -1437,7 +1484,7 @@
   <!-- login-vault.js (the Cookies page) loads with the lazy group "logins" (2026-12-13). -->
   <!-- messenger-connect.js loads with the lazy group "packs" (2026-11-23): only the Apps page draws it. -->
   <script src="/static/voice-catalog.js?v=1"></script>
-  <script src="/static/console.js?v=222"></script>
+  <script src="/static/console.js?v=229"></script>
   <script src="/static/mobile-chat.js?v=17"></script>
   <script src="/static/brain-view.js?v=1"></script>
   <script src="/static/push.js?v=5"></script>
@@ -1445,7 +1492,7 @@
   <!-- Mời tặng sao GitHub (0.324.0): thẻ hiện ở khoảnh khắc vui, xem server/star_nudge.py. -->
   <link rel="stylesheet" href="/static/star-nudge.css?v=3">
   <script src="/static/star-nudge.js?v=2"></script>
-  <script src="/static/notifications.js?v=20"></script>
+  <script src="/static/notifications.js?v=24"></script>
   <script src="/static/rail-unread.js?v=1"></script>
   <!-- Linh vật ở mép màn hình. Nạp SAU app.js vì nó chỉ được app.js gọi vào
        (setOrbState -> UnetiPet.setState), và sau console.js để trang Cài đặt vẽ được thẻ chọn. -->

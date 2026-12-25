@@ -38,6 +38,8 @@ EVENTS: Dict[str, str] = {
     "login_2fa_fail": "warn",
     "login_recovery_code": "alert",
     "login_locked": "warn",
+    # 2026-12-23 (login_guard.py): many visitors typing wrong passwords together. Once per rush.
+    "login_rush": "alert",
     "logout": "info",
     "setup": "alert",
     "username_changed": "alert",
@@ -63,6 +65,38 @@ EVENTS: Dict[str, str] = {
     "github_connected": "alert",
     "github_changed": "alert",
     "github_disconnected": "alert",
+    # 2026-12-17 (D8, engine_grants.py): an account given, or no longer given, Grok Build's or Antigravity's own tools.
+    "engine_granted": "alert",
+    "engine_revoked": "info",
+    # 2026-12-18 (E3a, pack_signing.py): a store pack refused because its signature is missing or wrong, and a pack
+    # swapped back to its kept previous version.
+    "pack_signature_refused": "alert",
+    "pack_rolled_back": "info",
+    # 2026-12-20 (UNETI AI Business v4, invites.py): invite links made, used, refused, run out or taken back, a temporary
+    # password given to an account, and an account setting its own password (POST /me/password, POST /invite/redeem).
+    "invite_created": "info",
+    "invite_redeemed": "info",
+    "invite_refused": "warn",
+    "invite_expired": "info",
+    "invite_revoked": "info",
+    # Many failed invite links from every network together within 15 minutes: someone may be guessing (once per window).
+    "invite_failures": "alert",
+    "temporary_password_set": "info",
+    "account_password_set": "info",
+    # 2026-12-20 (T9, view_as.py): the owner read an account's chat list or one of its chats. Every read is a line; the
+    # account is told in its own bell (at most once an hour).
+    "viewed_as": "info",
+    # 2026-12-22 (account_agents.py, main.py): an account wrote or deleted an agent or workflow file, or changed a
+    # chatbot of a channel handed to it.
+    "agent_written_by_account": "info",
+    "agent_deleted_by_account": "info",
+    "agent_approved": "info",
+    "agent_restored": "info",
+    "bot_edited_by_account": "info",
+    # 2026-12-22 (handover.py, own_sub_brain.transfer): what an account owned was handed to someone else, and an own
+    # Sub Brain handed to another account.
+    "handover": "info",
+    "sub_brain_transfer": "alert",
 }
 
 _LOCK = threading.Lock()
@@ -280,6 +314,19 @@ def note_login_network(ip: str) -> bool:
         except OSError:
             pass
     return is_new
+
+
+def known_network(ip: str) -> bool:
+    """True when the owner has signed in from this address's network before, for the machine itself, and while no
+    network is on record at all (nothing to compare with)."""
+    try:
+        if ipaddress.ip_address(str(ip or "").strip()).is_loopback:
+            return True
+    except ValueError:
+        return False
+    with _LOCK:
+        known = _load_networks()
+    return not known or network_of(ip) in known
 
 
 def forget_networks() -> None:

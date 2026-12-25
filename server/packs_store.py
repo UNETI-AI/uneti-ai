@@ -34,7 +34,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urljoin, urlparse
 
 from config import STATE_DIR
 import localefmt
@@ -121,6 +121,46 @@ def _listed_channels(v) -> list:
     return [str(x) for x in v[:20] if isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", x)]
 
 
+# Paid packs (2026-12-22). `paid: {"product": "uneti.business", "buy_url": "https://my.uneti-ai.github.io/buy?..."}` marks a
+# pack sold through the UNETI AI cloud: its card offers Buy and Enter code instead of Install until a code is saved. The
+# Buy link must be https on my.uneti-ai.github.io exactly (the shop), anything else is dropped and the card keeps only Enter
+# code. Other keys are dropped. The download itself stays an ordinary `download.url` (api.uneti-ai.github.io), sent the saved
+# code as its Bearer token by packs_fetch.
+PAID_BUY_HOST = "my.uneti-ai.github.io"
+_PRODUCT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_URL_BAD = re.compile(r"[\s\"'<>\\`\x00-\x1f\x7f]")
+
+
+def _buy_url(v) -> str:
+    url = v.strip() if isinstance(v, str) else ""
+    if not url.startswith("https://") or len(url) > 300 or _URL_BAD.search(url) or "#" in url:
+        return ""
+    try:
+        p = urlparse(url)
+        port = p.port
+    except ValueError:
+        return ""
+    if p.username or p.password or port not in (None, 443) or (p.hostname or "").lower() != PAID_BUY_HOST:
+        return ""
+    # The page adds `install` and `return` itself. A link that already carries one of them, or any key twice, could
+    # make the shop read another install id or send the code to another page: dropped.
+    pairs = parse_qsl(p.query, keep_blank_values=True)
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)) or {"install", "return"} & set(keys):
+        return ""
+    return url
+
+
+def _paid(v) -> dict:
+    """`paid` of an index entry: {} for a free pack, else {product, buy_url} with buy_url "" when it was not safe."""
+    if not isinstance(v, dict):
+        return {}
+    product = v.get("product") if isinstance(v.get("product"), str) else ""
+    if not _PRODUCT_RE.match(product):
+        return {}
+    return {"product": product, "buy_url": _buy_url(v.get("buy_url"))}
+
+
 def _this_copy_name(v):
     if isinstance(v, dict):
         return {k: _this_copy_name(x) for k, x in v.items()}
@@ -162,6 +202,7 @@ def _lam_sach(m: dict) -> dict:
         "updated": _chuoi(m.get("updated"), 32),
         "homepage": _chuoi(m.get("homepage"), 300),
         "upstream": _upstream(m.get("upstream")),
+        "paid": _paid(m.get("paid")),
         # Logo trên thẻ. Đường dẫn TƯƠNG ĐỐI so với file index (như `download.url`), ghép ở
         # `lay()`. Không nhận URL tuyệt đối: logo phải nằm CÙNG nơi với index, để một mục trong
         # kho không thành beacon gõ về máy chủ của bên thứ ba mỗi lần vẽ lưới. `veAvatar`
@@ -169,7 +210,11 @@ def _lam_sach(m: dict) -> dict:
         "icon": _chuoi(m.get("icon"), 300),
         "download": {"url": _chuoi(tai.get("url"), 500),
                      "sha256": _chuoi(tai.get("sha256"), 64),
-                     "size": int(tai.get("size") or 0) if str(tai.get("size") or "0").isdigit() else 0},
+                     "size": int(tai.get("size") or 0) if str(tai.get("size") or "0").isdigit() else 0,
+                     # E3a: the publisher's Ed25519 signature over this zip (`pack_signing.signed_message`) and the
+                     # name of the key that made it. Checked only once UNETI AI trusts a key (`pack_signing.enforced`).
+                     "sig": _chuoi(tai.get("sig"), 200),
+                     "key_id": _chuoi(tai.get("key_id"), 64)},
         # Để dành cho gói bán tiền sau này: có mặt từ v1 để lúc đó chỉ là một nút, không phải
         # một lần phá định dạng.
         "listing": {"price": (m.get("listing") or {}).get("price") or {},

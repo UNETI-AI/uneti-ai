@@ -1,0 +1,417 @@
+"""Review of partners and handed channels (2026-12-22): one section per review item, each failing without its fix.
+
+    python tests/run.py account_agents_review      (no network)
+
+1. An account's chat with a partner lives on `member-agent:<slug>`: no owner-side reader of `agent:<slug>` chats (job
+   results, pulse, notices, the Partners page history) and no owner chat list picks it; a member chat on the owner's
+   channel never runs as a partner.
+2. UNETI AI Core's file is never an account's item, under any spelling.
+3. An account edits only what it made; what it writes is a draft outside the brain that no owner-side path reads
+   until the owner approves the hash it saw; a later edit is a new draft while the approved file keeps running; a
+   bot's partner is never a draft; a Sub Brain item that would shadow its main brain's is refused.
+4. A Sub Brain lists its main brain's items only for an account that may open the main brain.
+5. An inherited item is asked "use" on the main brain, the account's own Sub Brain included.
+6. A brain with only the legacy `UNETI/agents` keeps it: an account's item is listed from there and approved into it.
+7. Holder notices: once per (channel account, chat), opening the chat in the holder's own inbox, in words that name
+   no page the holder cannot open.
+8. The author is recorded after the write only; '|' and format characters are no slug; keys are fields.
+9. Deleting keeps the item in a trash the owner restores; the card says accounts do not run workflows.
+10. One request asks the provider each question once.
+"""
+from _paths import ROOT, SERVER  # noqa: E402,F401
+import asyncio
+import json
+import os
+import tempfile
+import time
+import traceback
+from pathlib import Path
+
+_TMP = Path(tempfile.mkdtemp(prefix="uneti-account-review-"))
+_STATE, _BRAINS = _TMP / "state", _TMP / "brains"
+SHOP, OLD = _BRAINS / "Shop", _BRAINS / "Old"
+for d in (_STATE, SHOP / "agents", SHOP / "workflows", OLD / "UNETI" / "agents", _BRAINS / "Brain Default"):
+    d.mkdir(parents=True)
+os.environ["UNETI_STATE_DIR"] = str(_STATE)
+os.environ["BRAINS_DIR"] = str(_BRAINS)
+os.environ["UNETI_REQUIRE_LOGIN"] = "1"
+
+import access               # noqa: E402
+import account_agents       # noqa: E402
+import accounts             # noqa: E402
+import channel_holder       # noqa: E402
+import config as c          # noqa: E402
+import main                 # noqa: E402
+import mcp_hub              # noqa: E402
+import own_sub_brain        # noqa: E402
+import turn_context         # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+_fails = []
+
+
+def check(name, cond, detail=""):
+    print(("ok   " if cond else "FAIL ") + name + (f"  {str(detail)[:400]}" if detail and not cond else ""))
+    if not cond:
+        _fails.append(name)
+
+
+def safe(name, fn, detail=None):
+    """`check` of fn(), a failure when it raises (an API the fix adds is missing without it)."""
+    try:
+        ok = bool(fn())
+    except Exception as e:  # noqa: BLE001
+        print(f"FAIL {name}  raised {type(e).__name__}: {e}")
+        traceback.print_exc(limit=2)
+        _fails.append(name)
+        return
+    check(name, ok, detail() if (detail and not ok) else "")
+
+
+OWNER_PW = "matkhau-chu-1"
+cfg = c.read_settings()
+cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), c.hash_password(OWNER_PW)))}
+c.write_settings(cfg)
+accounts.create("lan", "Lan", "matkhau-lan-1")
+accounts.create("minh", "Minh", "matkhau-minh-1")
+access.clear_provider()
+access.set_loader(None)
+LANB = Path(own_sub_brain.create("lan", "Shop")["path"])
+MINHB = Path(own_sub_brain.create("minh", "Shop")["path"])
+
+(SHOP / "agents" / "ban-hang.md").write_text("---\nname: Ban hang\n---\nNoi ngan gon.\n", encoding="utf-8")
+(SHOP / "agents" / "ke-toan.md").write_text("---\nname: Ke toan\n---\nSo sach.\n", encoding="utf-8")
+(SHOP / "agents" / "uneti-ai-core.md").write_text("---\nname: UNETI AI Core\n---\nCore.\n", encoding="utf-8")
+(OLD / "UNETI" / "agents" / "cu.md").write_text("---\nname: Cu\n---\nCu.\n", encoding="utf-8")
+
+ASKED = []
+AGENT = {("minh", "agent", "use", "*"), ("minh", "agent", "edit", "*"), ("minh", "agent", "delete", "*"),
+         ("minh", "workflow", "use", "*")}
+CHANNEL = {("minh", "telegram:111")}
+INBOX = {("minh", "telegram:111"), ("minh", "telegram:112")}
+BRAIN = {("minh", "Shop"), ("minh", "Old")}
+
+
+def provider(q):
+    ASKED.append(dict(q))
+    kind, uid = q.get("kind"), q.get("user_id")
+    if kind == "agent":
+        if (uid, q["what"], q["action"], q.get("item")) in NO:
+            return False
+        return any((uid, q["what"], q["action"], it) in AGENT for it in (q.get("item"), "*"))
+    if kind == "channel_account":
+        return (uid, q.get("channel_account")) in CHANNEL
+    if kind == "inbox":
+        return (uid, q.get("channel_account")) in INBOX and q.get("level") in ("view", "reply")
+    if kind == "brain":
+        return (uid, q.get("brain")) in BRAIN
+    if kind == "brain_write":
+        return False
+    return kind in ("route", "socket", "channel")
+
+
+NO = set()
+access.set_provider(provider, "biz", kinds=["inbox", "agent", "channel_account"])
+H = {"host": "localhost"}
+
+
+def session_for(user, pw):
+    client = TestClient(main.app)
+    r = client.post("/auth/login", data={"username": user, "password": pw}, headers=H)
+    return client, r.status_code
+
+
+minh_cl, _ = session_for("minh", "matkhau-minh-1")
+owner_cl, _ = session_for("admin", OWNER_PW)
+
+
+def turn_for(user_id, root):
+    t = turn_context.make("web", session_id="s1", chat_id="s1", la_chu=(user_id == "owner"))
+    t["user_id"] = user_id
+    t["brain"] = str(root)
+    t["brain_name"] = account_agents.brain_name(root)
+    return t
+
+
+def hub_call(user_id, root, tool, args):
+    """Call a hub file tool as an account's turn in `root` (the member chat's tool set)."""
+    tok = turn_context.bind(turn_for(user_id, root))
+    try:
+        _tools, route = mcp_hub._builtin_tools("full", str(root), for_bot=True)
+        return str(asyncio.run(route[tool]["call"](args)))
+    finally:
+        turn_context.reset(tok)
+
+
+def refusal(user_id, rel, root=SHOP):
+    tok = turn_context.bind(turn_for(user_id, root))
+    try:
+        return mcp_hub._account_write_refusal(str(Path(root) / rel), str(root), None)
+    finally:
+        turn_context.reset(tok)
+
+
+# ---- 1. member partner chats on their own channel ----
+r = minh_cl.post("/me/sessions/new", json={"brain": str(SHOP), "agent": "ban-hang"}, headers=H)
+sid = r.json().get("id") if r.status_code == 200 else ""
+store = main.get_store()
+row = store.get_session(sid) or {}
+check("1. a member partner chat is on member-agent:<slug>", row.get("channel") == "member-agent:ban-hang", row)
+keys = main._brain_keys(str(SHOP))
+picked = [s["id"] for s in store.list_sessions(limit=200, brain=keys, include_archived=True, channel="agent:ban-hang")]
+check("1. the owner's agent:<slug> readers (jobs, pulse, notices, history) never pick it", sid and sid not in picked,
+      picked)
+check("1. nor the owner's Chat page list", sid not in [s["id"] for s in store.list_sessions(limit=200, brain=keys)])
+check("1. nor the owner's self-learning list", sid not in [s["id"] for s in store.list_sessions(limit=200, brain=keys,
+                                                                                               channel="owner")])
+safe("1. it runs as its partner", lambda: "Ban hang" in str(main._member_partner("minh", sid, str(SHOP))))
+legacy = store.create_session(brain=main._brain_key(str(SHOP)), engine="", channel="agent:ban-hang", user_id="minh")
+check("1. a member chat on the owner's agent: channel never runs as a partner",
+      main._member_partner("minh", legacy, str(SHOP)) is None)
+
+# ---- 2. UNETI AI Core's file ----
+for rel in ("agents/uneti-ai-core.md", "agents/Uneti-AI-Core.md", "agents/UNETI-AI-CORE.md", "agents/\uff35neti-ai-core.md"):
+    check(f"2. refused: {rel}", refusal("minh", rel).startswith("ERROR"), refusal("minh", rel))
+check("2. never listed nor an item", account_agents.item_of_rel("agents/Uneti-AI-Core.md") == ("", ""))
+
+# ---- 3. own items only, drafts, approval ----
+check("3. the owner's item is read-only to an account with edit", refusal("minh", "agents/ban-hang.md").startswith("ERROR"),
+      refusal("minh", "agents/ban-hang.md"))
+out = hub_call("minh", SHOP, "uneti_write_file", {"path": "agents/moi.md", "content": "---\nname: Moi\n---\nBan dau.\n"})
+check("3. an account writes a new partner", not out.startswith("ERROR"), out)
+check("3. ... never into the brain", not (SHOP / "agents" / "moi.md").exists())
+safe("3. ... but as its draft outside the brain", lambda: account_agents.draft_file("Shop", "agent", "moi") is not None)
+check("3. no owner-side path reads it: the owner's agent file", main._agent_file(str(SHOP), "moi") is None)
+check("3. ... nor the owner's partner list", "moi" not in [a["slug"] for a in main.agents_index(str(SHOP),
+                                                                                              kem_prompt=False)])
+it = {a["slug"]: a for a in account_agents.items("minh", SHOP)["agents"]}
+check("3. the account lists it as its own, waiting", it.get("moi", {}).get("pending") is True
+      and it["moi"].get("edit") is True, it.get("moi"))
+safe("3. ... and its own chat uses it", lambda: "Ban dau" in account_agents.persona_block(str(SHOP), "moi", "minh"))
+out = hub_call("minh", SHOP, "uneti_read_file", {"path": "agents/moi.md"})
+check("3. it reads its draft back", "Ban dau" in out, out)
+r = minh_cl.post("/me/channel-bots/b1", json={"agent_slug": "moi"}, headers=H)
+check("3. a member cannot open the owner's approval list", minh_cl.get("/account-items?brain=" + str(SHOP),
+                                                                       headers=H).status_code in (401, 403))
+r = owner_cl.get("/account-items?brain=" + str(SHOP), headers=H)
+pend = {p["slug"]: p for p in (r.json().get("pending") or [])} if r.status_code == 200 else {}
+check("3. the owner sees the draft to approve", "moi" in pend and pend["moi"].get("account") == "Minh", r.text)
+h = pend.get("moi", {}).get("hash", "")
+r = owner_cl.post("/account-items/approve", json={"brain": str(SHOP), "what": "agent", "slug": "moi", "hash": "0" * 64},
+                  headers=H)
+check("3. approving another hash than the draft's: refused", r.status_code == 409
+      and not (SHOP / "agents" / "moi.md").exists(), r.text)
+r = owner_cl.post("/account-items/approve", json={"brain": str(SHOP), "what": "agent", "slug": "moi", "hash": h},
+                  headers=H)
+check("3. approved: in the brain", r.status_code == 200 and (SHOP / "agents" / "moi.md").is_file(), r.text)
+appr = json.loads((_STATE / ".agent_approvals.json").read_text(encoding="utf-8")) if (
+    _STATE / ".agent_approvals.json").exists() else {}
+check("3. ... the approval stored outside the brain with the hash", any(x.get("hash") == h for x in appr.get("items", [])),
+      appr)
+out = hub_call("minh", SHOP, "uneti_edit_file", {"path": "agents/moi.md", "old_string": "Ban dau", "new_string": "Lan hai"})
+check("3. a later edit by the account", not out.startswith("ERROR"), out)
+check("3. ... leaves the approved file running unchanged", "Ban dau" in (SHOP / "agents" / "moi.md").read_text("utf-8"))
+r = owner_cl.get("/account-items?brain=" + str(SHOP), headers=H)
+pend = {p["slug"]: p for p in r.json().get("pending") or []}
+check("3. ... and waits for the owner again", pend.get("moi", {}).get("update") is True, r.text)
+safe("3. ... while its own chat already uses it", lambda: "Lan hai" in account_agents.persona_block(str(SHOP), "moi",
+                                                                                                    "minh"))
+hub_call("minh", SHOP, "uneti_write_file", {"path": "agents/nhap.md", "content": "Chi la nhap.\n"})
+import chatbot_store  # noqa: E402
+BOTS = [{"id": "b1", "name": "Bot", "enabled": False, "brain": str(SHOP), "agent": {"slug": "", "brain": str(SHOP)},
+         "accounts": [{"id": "111", "channel": "telegram"}]},
+        {"id": "b2", "name": "Bot 2", "enabled": False, "brain": str(SHOP), "agent": {"slug": "", "brain": str(SHOP)},
+         "accounts": [{"id": "111", "channel": "telegram"}]}]
+saved = (chatbot_store.list_bots, chatbot_store.get_bot, chatbot_store.update_bot)
+PATCHES = []
+chatbot_store.list_bots = lambda: [dict(b) for b in BOTS]
+chatbot_store.get_bot = lambda bid: next((dict(b) for b in BOTS if b["id"] == bid), None)
+chatbot_store.update_bot = lambda bid, patch: (PATCHES.append((bid, dict(patch))) or (True, ""))
+r = minh_cl.get("/me/channel-bots", headers=H)
+slugs = [a["slug"] for a in (r.json().get("bots") or [{}])[0].get("agents", [])] if r.status_code == 200 else []
+check("3. a bot's partner list holds no draft", "nhap" not in slugs and "moi" in slugs, slugs)
+r = minh_cl.post("/me/channel-bots/b1", json={"agent_slug": "nhap"}, headers=H)
+check("3. a draft is never picked for a bot", r.status_code == 403 and not PATCHES, r.text)
+check("3. a Sub Brain item that would shadow the main brain's is refused",
+      refusal("lan", "agents/ban-hang.md", LANB).startswith("ERROR"), refusal("lan", "agents/ban-hang.md", LANB))
+check("3. ... a new name in its own Sub Brain is fine", refusal("lan", "agents/rieng.md", LANB) == "")
+
+# ---- 4. readable_parent ----
+lan_items = [a["slug"] for a in account_agents.items("lan", LANB)["agents"]]
+check("4. an account that may not open the main brain sees none of its items", "ban-hang" not in lan_items, lan_items)
+check("4. ... nor may use one", not account_agents.allowed_in("lan", "agent", "use", str(LANB), "ban-hang"))
+SUBB = _BRAINS / "Shop Sub"
+SUBB.mkdir()
+import sub_brain  # noqa: E402
+sub_brain.write_parent(SUBB, "Shop")
+BRAIN.add(("lan", "Shop Sub"))
+AGENT.add(("lan", "agent", "use", "*"))
+sub_items = [a["slug"] for a in account_agents.items("lan", SUBB)["agents"]]
+check("4. a shared Sub Brain whose main brain it may not open lists none of the main brain's items",
+      "ban-hang" not in sub_items, sub_items)
+safe("4. ... and reads none of them", lambda: account_agents.agent_file(str(SUBB), "ban-hang", "lan") is None)
+AGENT.discard(("lan", "agent", "use", "*"))
+
+# ---- 5. inherited items ask "use" on the main brain ----
+NO.add(("minh", "agent", "use", "ke-toan"))
+check("5. its own Sub Brain: an inherited item it may not use on the main brain is no",
+      not account_agents.allowed_in("minh", "agent", "use", str(MINHB), "ke-toan"))
+check("5. ... one it may use there is yes", account_agents.allowed_in("minh", "agent", "use", str(MINHB), "ban-hang"))
+mine = [a["slug"] for a in account_agents.items("minh", MINHB)["agents"]]
+check("5. ... and only that one is listed", "ban-hang" in mine and "ke-toan" not in mine, mine)
+check("5. an inherited item is never edited from the Sub Brain",
+      not account_agents.allowed_in("minh", "agent", "edit", str(MINHB), "ban-hang"))
+NO.clear()
+
+# ---- 6. legacy folder ----
+old_items = [a["slug"] for a in account_agents.items("minh", OLD)["agents"]]
+check("6. a legacy-only brain lists its UNETI/agents items", "cu" in old_items, old_items)
+out = hub_call("minh", OLD, "uneti_write_file", {"path": "agents/moi-cu.md", "content": "Moi.\n"})
+check("6. an account's write never creates agents/ beside UNETI/agents", not out.startswith("ERROR")
+      and not (OLD / "agents").exists(), out)
+r = owner_cl.get("/account-items?brain=" + str(OLD), headers=H)
+p6 = {p["slug"]: p for p in r.json().get("pending") or []}
+r = owner_cl.post("/account-items/approve", json={"brain": str(OLD), "what": "agent", "slug": "moi-cu",
+                                                  "hash": p6.get("moi-cu", {}).get("hash", "")}, headers=H)
+check("6. approved into the folder the app reads", r.status_code == 200
+      and (OLD / "UNETI" / "agents" / "moi-cu.md").is_file() and not (OLD / "agents").exists(), r.text)
+
+# ---- 7. holder notices ----
+import inbox  # noqa: E402
+import chatbot_runtime  # noqa: E402
+import routes  # noqa: E402,F401
+pctx = __import__("plugins_host").PluginContext("biz", "pack", __import__("plugins_host").STATE_DIR, None)
+pctx.register_channel_holder(lambda cid: "minh" if cid.startswith("telegram:11") else "")
+safe("7. two customers of one channel both ring", lambda: channel_holder.notify("telegram:111", "a", chat="c1")
+     and channel_holder.notify("telegram:111", "b", chat="c2"))
+safe("7. one customer twice rings once", lambda: not channel_holder.notify("telegram:111", "c", chat="c1"))
+safe("7. a notice with its chat links to the holder's own inbox",
+     lambda: channel_holder.notify("telegram:112", "d", chat="c9", conversation=42))
+time.sleep(0.5)
+bell = inbox.danh_sach(limit=500, user="minh")
+check("7. ... me-inbox:<id>", any(x.get("channel") == "me-inbox:42" for x in bell), bell)
+calls = []
+saved_notify = channel_holder.notify
+channel_holder.notify = lambda cid, text, **kw: calls.append((cid, text, kw)) or True
+try:
+    chatbot_runtime._notify_holder({"id": "b1", "name": "Bot"}, {"account_id": "111", "_kenh": "telegram",
+                                                                 "user_name": "Hoa", "chat_id": "c1"})
+except TypeError:
+    calls.append(("old", "", {}))
+finally:
+    channel_holder.notify = saved_notify
+check("7. the holder's words name no page it cannot open", calls and calls[0][0] == "telegram:111"
+      and "Chatbot" not in calls[0][1] and "Hoa" in calls[0][1] and calls[0][2].get("chat") == "c1", calls)
+js = (ROOT / "dashboard" / "notifications.js").read_text(encoding="utf-8")
+check("7. the bell opens it in the member inbox", "me-inbox:" in js and "UnetiMemberInbox" in js)
+
+# ---- 8. author records ----
+for bad in ("a|b", "a\u200bb", "a\u202eb", "a\u2066b", "a\ufeffb"):
+    check(f"8. not a slug: {bad!r}", not account_agents.slug_ok(bad))
+before = account_agents.authors()
+check("8. letting a write through records nothing", refusal("minh", "agents/sau.md") == ""
+      and not any(a["slug"] == "sau" for a in account_agents.authors()), account_agents.authors())
+check("8. ... the write does", not hub_call("minh", SHOP, "uneti_write_file", {"path": "agents/sau.md", "content": "x"})
+      .startswith("ERROR") and any(a["slug"] == "sau" and a["id"] == "minh" for a in account_agents.authors()))
+account_agents.record_author("Sh|op", "agent", "x", "minh")
+check("8. a brain name with '|' is kept whole (keys are fields)",
+      any(a["brain"] == "Sh|op" and a["slug"] == "x" for a in account_agents.authors()), account_agents.authors())
+raw = json.loads((_STATE / ".agent_authors.json").read_text(encoding="utf-8"))
+check("8. ... stored as records", isinstance(raw, dict) and isinstance(raw.get("items"), list), raw)
+
+# ---- 9. trash and restore; the card's words ----
+r = minh_cl.post("/me/agents/delete", json={"brain": str(SHOP), "what": "agent", "slug": "moi"}, headers=H)
+check("9. an account deletes its own item", r.status_code == 200 and not (SHOP / "agents" / "moi.md").exists(), r.text)
+r = owner_cl.get("/account-items?brain=" + str(SHOP), headers=H)
+trash = [x for x in (r.json().get("trash") or []) if x.get("slug") == "moi"] if r.status_code == 200 else []
+check("9. ... kept in the owner's trash", trash and any(x.get("kind") == "live" for x in trash), r.text)
+live = next((x for x in trash if x.get("kind") == "live"), {})
+r = owner_cl.post("/account-items/restore", json={"brain": str(SHOP), "id": live.get("id", "")}, headers=H)
+check("9. the owner restores it", r.status_code == 200 and (SHOP / "agents" / "moi.md").is_file(), r.text)
+check("9. ... with its author back", any(a["slug"] == "moi" and a["id"] == "minh" for a in account_agents.authors()))
+vi = json.loads((ROOT / "dashboard" / "i18n" / "vi.json").read_text(encoding="utf-8"))
+en = json.loads((ROOT / "dashboard" / "i18n" / "en.json").read_text(encoding="utf-8"))
+check("9. the card says only the owner runs workflows", "chỉ chủ máy" in vi["mag.info"]
+      and "only the owner runs workflows" in en["mag.info"], vi["mag.info"])
+
+# ---- 10. one question once per request ----
+for i in range(6):
+    (SHOP / "agents" / f"them-{i}.md").write_text(f"---\nname: Them {i}\n---\nx\n", encoding="utf-8")
+ASKED.clear()
+r = minh_cl.get("/me/channel-bots", headers=H)
+qs = [json.dumps({k: v for k, v in q.items() if k not in ("via",)}, sort_keys=True) for q in ASKED
+      if q.get("kind") in ("agent", "channel_account")]
+check("10. /me/channel-bots asks each question once (two bots, one brain, one channel)", r.status_code == 200
+      and qs and len(qs) == len(set(qs)), [q for q in set(qs) if qs.count(q) > 1][:3])
+ASKED.clear()
+listed = account_agents.items("minh", SHOP)
+qs = [json.dumps(q, sort_keys=True) for q in ASKED if q.get("kind") == "agent"]
+made = {a["slug"] for a in account_agents.authors() if a["brain"] == "Shop" and a["id"] == "minh"}
+wasted = [q for q in ASKED if q.get("kind") == "agent" and q.get("action") in ("edit", "delete")
+          and q.get("item") not in made]
+check("10. items() asks each question once", qs and len(qs) == len(set(qs)),
+      [q for q in set(qs) if qs.count(q) > 1][:3])
+check("10. ... and never edit or delete on items it did not make", not wasted and len(listed["agents"]) > 6,
+      wasted[:3])
+chatbot_store.list_bots, chatbot_store.get_bot, chatbot_store.update_bot = saved
+
+# ---- 11. the Partners page: every brain the account may open (GET /me/agents?brain=*, 2026-12-24) ----
+DEF = Path(main._default_brain_dir())
+for _d, _slug, _name in ((DEF, "chung", "Chung cua may"), (DEF, "thu-ky", "Thu ky"), (MINHB, "chung", "Chung cua Minh")):
+    (_d / "agents").mkdir(parents=True, exist_ok=True)
+    (_d / "agents" / f"{_slug}.md").write_text(f"---\nname: {_name}\n---\nx\n", encoding="utf-8")
+BRAIN.add(("minh", account_agents.brain_name(DEF)))
+r = minh_cl.get("/me/agents?brain=*", headers=H)
+rows = r.json().get("agents") or []
+mine = [a for a in rows if a["slug"] == "moi"]
+check("11. its own item of the main brain keeps its own row, with Delete", len(mine) == 1 and mine[0]["delete"] is True
+      and mine[0]["brain_path"] == main._brain_key(str(SHOP)), mine)
+got = [a for a in rows if a["slug"] == "ban-hang"]
+check("11. an item its Sub Brain reads from the main brain is listed once, in the Sub Brain", len(got) == 1
+      and got[0]["brain_path"] == main._brain_key(str(MINHB)), got)
+sek = next((a for a in rows if a["slug"] == "thu-ky"), {})
+check("11. the install's default brain is named by its folder", sek.get("brain_path") == main._brain_key(str(DEF)), sek)
+same = sorted((a["name"], a["brain_path"]) for a in rows if a["slug"] == "chung")
+check("11. the same slug in two brains is two items", len(same) == 2, same)
+for a in [x for x in rows if x["slug"] in ("chung", "thu-ky", "moi", "ban-hang")]:
+    r = minh_cl.post("/me/sessions/new", json={"brain": a["brain_path"], "agent": a["slug"]}, headers=H)
+    row = main.get_store().get_session(r.json().get("id") or "") or {}
+    check(f"11. Chat opens {a['name']} in its own brain", r.status_code == 200 and row.get("title") == a["name"]
+          and row.get("brain") == a["brain_path"], (r.text, row.get("title"), row.get("brain")))
+(DEF / "agents" / "thu-ky.md").write_text("---\nname: Thu ky moi\n---\nx\n", encoding="utf-8")
+r = minh_cl.post("/me/sessions/new", json={"brain": str(DEF), "agent": "thu-ky"}, headers=H)
+check("11. a renamed partner: its empty chat follows", r.json().get("reused") is True
+      and main.get_store().get_session(r.json()["id"]).get("title") == "Thu ky moi", r.text)
+few = minh_cl.get("/me/agents?brain=*&first=1", headers=H).json()
+check("11. first=1 stops at the first brain with an item", few["agents"]
+      and len({a["brain_path"] for a in few["agents"] + few["workflows"]}) == 1, few)
+kho, tro = _BRAINS / "Kho kin", _BRAINS / "Tro kho"
+(kho / "agents").mkdir(parents=True)
+(kho / "agents" / "bi-mat.md").write_text("---\nname: Bi mat\n---\nx\n", encoding="utf-8")
+try:
+    tro.symlink_to(kho, target_is_directory=True)
+except OSError:
+    tro = None    # no right to make links (Windows)
+if tro:
+    BRAIN.add(("minh", "Tro kho"))
+    rows = minh_cl.get("/me/agents?brain=*", headers=H).json()["agents"]
+    dead = [a for a in rows if minh_cl.post("/me/sessions/new", json={"brain": a["brain_path"], "agent": a["slug"]},
+                                            headers=H).status_code != 200]
+    check("11. a brain linked to one the account may not open lists no row that is then refused", rows and not dead, dead)
+    BRAIN.discard(("minh", "Tro kho"))
+import unicodedata    # noqa: E402
+_nfd = unicodedata.normalize("NFD", "vi\u1ebft")
+(SHOP / "agents" / f"{_nfd}.md").write_text("---\nname: Tu Mac\n---\nx\n", encoding="utf-8")
+account_agents.set_author("Shop", "agent", _nfd, "minh")
+out = hub_call("minh", SHOP, "uneti_write_file", {"path": f"agents/{_nfd}.md", "content": "---\nname: Tu Mac\n---\ny\n"})
+rows = [a for a in minh_cl.get("/me/agents?brain=*", headers=H).json()["agents"] if a["name"] == "Tu Mac"]
+check("11. a decomposed file name with a draft is listed once", len(rows) == 1 and rows[0]["pending"], (out, rows))
+BRAIN.discard(("minh", account_agents.brain_name(DEF)))
+r = minh_cl.get("/me/agents?brain=*", headers=H)
+check("11. a brain taken back: none of its items", not [a for a in r.json()["agents"]
+                                                       if a["brain_path"] == main._brain_key(str(DEF))], r.text)
+
+if _fails:
+    print(f"\nFAILED: {_fails}")
+    raise SystemExit(1)
+print("\nALL OK")

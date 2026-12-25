@@ -181,6 +181,8 @@ Từ 0.55.56 Watchtower **đi kèm sẵn** trong cả compose VPS lẫn compose 
 
 **Cập nhật xong thì tên miền báo 404 và container UNETI AI biến mất khỏi Docker**: Watchtower dừng UNETI AI, xoá container cũ, rồi mới dựng bản mới. Trên VPS ổ đĩa chậm, bước xoá có thể chạy quá hạn giờ của Watchtower (log `uneti-watchtower` có dòng `Failed to remove container ... context deadline exceeded`): Watchtower bỏ dở, không dựng bản mới, còn Docker vẫn xoá xong container cũ. Từ bản có container `uneti-guard`, chuyện này tự lành: thấy UNETI AI biến mất hay bị dừng giữa chừng quá 2 phút là `uneti-guard` dựng lại (lên đúng bản mới) hoặc bật lại, xem nó làm gì bằng `docker logs uneti-guard`. Máy chưa có `uneti-guard` thì bấm **Redeploy** (VPS: lấy compose mới như trên rồi `docker compose up -d --pull always`) một lần là UNETI AI lên lại, kèm luôn `uneti-guard` cho các lần sau. Dữ liệu nằm trong volume nên không mất.
 
+**Container vẫn chạy nhưng Docker báo `unhealthy`, web không phản hồi**: server UNETI AI bị treo (tiến trình còn sống nhưng không trả lời, kể cả lệnh dừng). Docker không tự khởi động lại container unhealthy. Từ bản này `uneti-guard` lo việc đó: unhealthy liên tục 2 phút là nó khởi động lại UNETI AI (tối đa một lần mỗi 15 phút để không lặp vô hạn), xem bằng `docker logs uneti-guard`. Bản guard nằm trong file compose, nên máy cài từ trước cần **Redeploy** với compose mới một lần (VPS: `docker compose up -d --pull always` sau khi lấy file mới). Chưa có guard mới thì `docker restart uneti` là lên lại.
+
 **Gõ lệnh compose mà báo `not found`** - ba kiểu, ba nguyên nhân khác hẳn:
 
 | Báo lỗi | Nguyên nhân | Cách xử lý |
