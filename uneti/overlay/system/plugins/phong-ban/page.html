@@ -26,7 +26,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .d{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:10px;padding:10px 12px;cursor:pointer}
 .d:hover{background:var(--hover)}
 .d.on{background:var(--accent-wash);border-color:var(--accent-line);font-weight:600}
-.d span:last-child{color:var(--text3);font-weight:400;font-variant-numeric:tabular-nums}
+.d>span{flex:1}.d .lv{margin-top:3px}
 .btn{border:1px solid var(--border);background:var(--bg2);border-radius:10px;min-height:40px;padding:0 14px;cursor:pointer;white-space:nowrap}
 .btn:hover{background:var(--hover)}
 .btn.pri{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--on-solid);font-weight:600}
@@ -80,7 +80,30 @@ label.c small,.hint{color:var(--text3);font-size:13.5px;display:block}
 .log li{padding:5px 0;border-bottom:1px solid var(--border)}
 details summary{cursor:pointer;color:var(--text2);padding:8px 0}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);border-radius:10px;padding:10px 16px;max-width:90vw;z-index:9}
-@media(max-width:760px){table{min-width:0}td{padding:10px}th{padding:10px}th:nth-child(2),td:nth-child(2),th:nth-child(4),td:nth-child(4),th:nth-child(5),td:nth-child(5){display:none}.tag.head{margin-left:0}td .tag{white-space:normal}.wrap{padding:14px 12px 50px}.cols{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:1fr}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 0 20px;overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px;cursor:pointer;color:var(--text2);white-space:nowrap;min-height:44px}
+.tabs button[aria-selected=true]{color:var(--text);border-color:var(--accent-solid);font-weight:600}
+.cnt{display:inline-block;min-width:20px;text-align:center;border-radius:10px;padding:0 6px;font-size:12.5px;background:var(--accent-solid);color:var(--on-solid)}
+.d small{display:block;color:var(--text3);font-weight:400;font-size:13px}
+.lv{display:inline-flex;align-items:flex-end;gap:2px;font-size:13px;color:var(--text3);white-space:nowrap;flex:none;font-weight:400}
+.lv i{width:4px;border-radius:1px;background:var(--border);height:6px}.lv i:nth-child(2){height:9px}.lv i:nth-child(3){height:12px;margin-right:5px}
+.lv.low i:nth-child(1),.lv.mid i:nth-child(-n+2),.lv.high i{background:var(--ok-ink)}.lv.low,.lv.mid,.lv.high{color:var(--text2)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0 16px}
+.stat{border:1px solid var(--border);border-radius:12px;background:var(--bg2);padding:12px 14px}
+.stat span,.stat small{display:block;color:var(--text3);font-size:13px}.stat b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.box{border:1px solid var(--border);border-radius:12px;background:var(--bg2);padding:16px 18px;margin:0 0 16px}
+.box h3{margin:0 0 6px}.box .head{margin-bottom:6px}.box .head h3{margin:0}.box>form .btn{margin-top:8px}
+.items{list-style:none;margin:6px 0 0;padding:0}.items li{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border)}
+.items li>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.items small{display:block;color:var(--text3);font-size:13px}.items select{width:auto}
+label.f.inline{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:8px 0 14px}label.f.inline span{margin:0}label.f.inline select{width:auto;max-width:100%}
+.sec{border:1px solid var(--border);border-radius:10px;margin:0 0 8px}.sec>summary{display:flex;justify-content:space-between;gap:12px;padding:11px 14px;color:var(--text)}
+.sec>summary span{color:var(--text3);font-size:13.5px;text-align:right}.sec>summary b{font-weight:600}.sec>div{padding:4px 14px 12px}.sec[open]>summary{border-bottom:1px solid var(--border);margin-bottom:8px}
+.pick{border-left:2px solid var(--border);margin:2px 0 8px 8px;padding-left:14px;max-height:300px;overflow:auto}.pick summary{list-style:none;display:flex;align-items:center;gap:6px;padding:0}.pick summary::after{content:"Từng mô hình";color:var(--accent-ink);font-size:13px}.pick details[open]>summary::after{content:"Thu gọn"}.pick details>label.c{margin-left:26px;padding:3px 0}
+dialog.wide{width:min(760px,calc(100vw - 24px))}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--field);border:1px solid var(--border);border-radius:9px;padding:12px;font:13px/1.55 Consolas,Menlo,monospace;max-height:44vh;overflow:auto;margin:6px 0 12px}
+.guide{white-space:pre-wrap;color:var(--text2);font-size:14px}.code{font-size:20px;letter-spacing:.08em}a.btn{display:inline-flex;align-items:center;text-decoration:none;color:inherit}a.btn.pri{color:var(--on-solid)}
+[hidden]{display:none!important}
+@media(max-width:760px){.stats{grid-template-columns:1fr 1fr}.stat:last-child{grid-column:1/-1}.sec>summary{flex-direction:column;gap:2px}.sec>summary span{text-align:left}table{min-width:0}td{padding:10px}th{padding:10px}th:nth-child(2),td:nth-child(2),th:nth-child(4),td:nth-child(4),th:nth-child(5),td:nth-child(5){display:none}.tag.head{margin-left:0}td .tag{white-space:normal}.wrap{padding:14px 12px 50px}.cols{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:1fr}
  .dlist{display:flex;overflow-x:auto}.d{width:auto;flex:none;border-color:var(--border)}
  .links div{grid-template-columns:1fr auto}.links code{display:none}}
 </style>
@@ -92,134 +115,264 @@ details summary{cursor:pointer;color:var(--text2);padding:8px 0}
 <script>
 "use strict";
 const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num = n => Number(n || 0).toLocaleString("vi-VN");
-let S = null, cur = "", find = "", U = {};
+const API = "/ext/phong-ban/";
+let S = null, M = null, cur = "", find = "", U = {people: {}, brains: {}}, tab = location.hash === "#ky-nang" ? "skills" : "";
+const ONLY = {"#models": "models", "#mcp": "mcp"}[location.hash] || "";     // opened from the menu's Models or Apps: that part alone
 const dlg = $("#dlg");
 
 // The dashboard tells this page when its theme changes; the first look is taken from the frame around it.
 try { const t = parent.document.documentElement.getAttribute("data-theme"); if (t) document.documentElement.setAttribute("data-theme", t); } catch (e) {}
 
 function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toast.k); toast.k = setTimeout(() => { t.hidden = true; }, 4500); }
-async function call(body) {
+async function ask(url, body) {
   let r;
   try {
-    r = await (await fetch("/ext/phong-ban/do", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json();
+    r = await (await fetch(url, body === undefined ? {credentials: "same-origin"} : {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json();
   } catch (e) { throw new Error("Mất kết nối tới máy chủ. Thử lại."); }
   if (!r.ok) throw new Error(r.error === "forbidden" ? "Bạn không có quyền làm việc này." : r.error || "Chưa làm được, thử lại.");
   return r;
 }
+const call = body => ask(API + "do", body);
 async function load() {
   try {
-    const r = await (await fetch("/ext/phong-ban/data", {credentials: "same-origin"})).json();
-    if (!r.ok) throw new Error(r.error);
-    S = r;
-  } catch (e) { $("#app").innerHTML = '<p class="note bad">Không tải được danh sách phòng ban. Tải lại trang, nếu vẫn lỗi thì báo quản trị.</p>'; return; }
-  if (!S.departments.some(d => d.id === cur)) cur = (S.departments[0] || {}).id || "";
+    const r = await ask(API + "data");
+    if (r.view === "me") { M = r; S = null; } else { S = r; if (!S.owner) M = await ask(API + "me"); }
+  } catch (e) { $("#app").innerHTML = '<p class="note bad">Không tải được trang Phòng ban. Tải lại trang, nếu vẫn lỗi thì báo quản trị.</p>'; return; }
+  if (S && !S.departments.some(d => d.id === cur)) cur = (S.departments[0] || {}).id || "";
+  if (!tab || (!S && tab !== "me")) tab = S ? "dept" : "me";
   draw();
 }
 async function loadUsage() {
-  try { const r = await (await fetch("/ext/phong-ban/usage?days=7", {credentials: "same-origin"})).json(); if (r.ok) { U = r.people; draw(); } } catch (e) {}
+  if (!S) return;
+  try { U = await ask(API + "usage?days=7"); draw(); } catch (e) {}
 }
 const dept = () => S.departments.find(d => d.id === cur);
 const staff = id => S.people.filter(p => p.dept === id);
+
+// ---- how active ----
 const ST = {active: ["ok", "Đang dùng"], new: ["wait", "Chưa đặt mật khẩu"], locked: ["bad", "Đang khoá"], gone: ["bad", "Mất tài khoản"]};
+function level(turns, people) {            // questions of the last 7 days, for each person
+  const n = turns / Math.max(1, people);
+  return n === 0 ? ["off", "Chưa hoạt động"] : n < 5 ? ["low", "Thấp"] : n < 25 ? ["mid", "Vừa"] : ["high", "Cao"];
+}
+const chip = l => '<span class="lv ' + l[0] + '"><i></i><i></i><i></i>' + l[1] + "</span>";
+function ago(at) {
+  if (!at) return "";
+  const d = Math.floor((Date.now() / 1000 - at) / 86400);
+  return d <= 0 ? "hôm nay" : d === 1 ? "hôm qua" : d < 60 ? d + " ngày trước" : "lâu rồi";
+}
+const turns7 = ids => ids.reduce((n, p) => n + ((U.people[p.id] || {}).turns || 0), 0);
 
 function rows() {
   const f = find.trim().toLowerCase(), all = staff(cur);
   const list = f ? all.filter(p => (p.name + " " + p.id + " " + p.title + " " + p.email).toLowerCase().includes(f)) : all;
   if (!all.length) return '<div class="empty">Phòng chưa có ai.<br><button class="btn pri" data-a="add">Thêm người</button></div>';
   if (!list.length) return '<div class="empty">Không có ai khớp với từ đang tìm.</div>';
-  return '<table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Trạng thái</th><th class="n">Lượt hôm nay</th><th class="n">Lần gọi AI 7 ngày</th><th></th></tr></thead><tbody>' +
-    list.map(p => { const s = ST[p.status], u = U[p.id];
-      return '<tr><td>' + esc(p.name) + (p.role === "head" ? '<span class="tag head">Trưởng phòng</span>' : "") + (p.title ? "<small>" + esc(p.title) + "</small>" : "") +
-        "</td><td>" + esc(p.id) + '</td><td><span class="tag ' + s[0] + '">' + s[1] + '</span></td><td class="n">' + num(p.turns) + '</td><td class="n">' + (u ? num(u.turns) : "–") +
+  return '<table><thead><tr><th>Họ tên</th><th>Trạng thái</th><th>Hoạt động 7 ngày</th><th class="n">Lượt hôm nay</th><th class="n">Lượt 7 ngày</th><th></th></tr></thead><tbody>' +
+    list.map(p => { const s = ST[p.status], u = U.people[p.id] || {};
+      return "<tr><td>" + esc(p.name) + (p.role === "head" ? '<span class="tag head">Trưởng phòng</span>' : "") + "<small>" + esc([p.title, p.id].filter(Boolean).join(" · ")) + "</small>" +
+        '</td><td><span class="tag ' + s[0] + '">' + s[1] + "</span></td><td>" + chip(level(u.turns || 0, 1)) + (u.last_used ? "<small>dùng " + ago(u.last_used) + "</small>" : "") + '</td><td class="n">' + num(p.turns) + '</td><td class="n">' + num(u.turns) +
         '</td><td class="n">' + (S.owner || (p.role !== "head" && !p.me) ? '<button class="btn sm" data-a="person" data-id="' + esc(p.id) + '" aria-label="Quản lý ' + esc(p.name) + '">Quản lý</button>' : "") + "</td></tr>"; }).join("") + "</tbody></table>";
 }
+
+// ---- the page ----
 function draw() {
-  const d = dept(), app = $("#app");
-  document.body.classList.toggle("solo", !S.owner);
-  let h = "";
+  const app = $("#app"), n = S ? S.waiting.length + (S.drafts || []).length : 0;
+  document.body.classList.toggle("solo", !S || !S.owner);
+  if (ONLY && M) { app.innerHTML = ONLY === "models" ? meAi(M) + (S ? ours(dept(), "ai") : "") : meConns(M) + (S ? ours(dept(), "conns") : ""); return; }
+  const tabs = !S ? [] : S.owner ? [["dept", "Phòng và người"], ["skills", "Kỹ năng chờ duyệt"], ["school", "Toàn trường"]] : [["dept", "Phòng của tôi"], ["skills", "Kỹ năng của phòng"], ["me", "Của riêng tôi"]];
+  app.innerHTML = (tabs.length ? '<div class="tabs" role="tablist">' + tabs.map(t => '<button role="tab" aria-selected="' + (t[0] === tab) + '" data-a="tab" data-id="' + t[0] + '">' + t[1] + (t[0] === "skills" && n ? ' <b class="cnt">' + n + "</b>" : "") + "</button>").join("") + "</div>" : "") +
+    (tab === "me" ? drawMe() : tab === "skills" ? drawSkills() : tab === "school" ? drawSchool() : drawDept());
+  const f = $("#find"); if (f) f.oninput = () => { find = f.value; $("#rows").innerHTML = rows(); };
+}
+function drawDept() {
+  const d = dept(); let h = "";
   if (S.broken) h += '<p class="note bad">Tệp phòng ban bị hỏng nên mọi tài khoản nhân viên đang bị chặn. Khôi phục tệp .departments.json từ bản sao lưu.</p>';
-  if (S.owner && !S.ready) h += '<p class="note">Bạn cần đặt mật khẩu cho chủ máy ở trang Tài khoản trước, rồi mới thêm được nhân viên.</p>';
+  if (S.owner && !S.ready) h += '<p class="note">Bạn cần đặt mật khẩu cho quản trị ở trang Tài khoản trước, rồi mới thêm được nhân viên.</p>';
   if (S.owner && S.strays.length) h += '<p class="note">Có ' + S.strays.length + ' tài khoản chưa thuộc phòng nào nên chưa mở được gì. <button class="btn sm" data-a="strays">Xếp vào phòng</button></p>';
-  if (S.owner && !S.departments.length) {
-    app.innerHTML = h + '<p class="lead">Mỗi phòng có bộ não và mức quyền riêng. Trưởng phòng tự thêm người và chia quyền trong phòng mình. Không giới hạn số phòng, số người.</p><button class="btn pri" data-a="dept-new">Tạo phòng đầu tiên</button>';
-    return;
-  }
-  const all = staff(cur);
-  h += '<div class="cols"><aside><div class="dlist">' + S.departments.map(x => '<button class="d' + (x.id === cur ? " on" : "") + '" data-a="pick" data-id="' + x.id + '"' + (x.id === cur ? ' aria-current="true"' : "") + "><span>" + esc(x.name) + "</span><span>" + staff(x.id).length + "</span></button>").join("") +
-    '</div><button class="btn" data-a="dept-new">Tạo phòng</button> <button class="btn" data-a="common">Kho chung</button></aside><main>' +
-    '<div class="head"><h2>' + esc(d.name) + '</h2><div class="acts">' + (S.owner ? '<button class="btn" data-a="dept">Quyền của phòng</button>' : "") + '<button class="btn pri" data-a="add">Thêm người</button></div></div>' +
-    '<p class="sum">' + num(all.length) + " người, " + num(d.turns) + " lượt hỏi hôm nay" + (d.pool_day ? " trên mức " + num(d.pool_day) : "") + ". Bộ não của phòng: " + esc(d.brain) + ".</p>" +
+  if (S.owner && !S.departments.length)
+    return h + '<p class="lead">Mỗi phòng có bộ não và mức quyền riêng. Trưởng phòng tự thêm người và chia quyền trong phòng mình. Bạn theo dõi được mức hoạt động, không mở được nội dung của phòng.</p><button class="btn pri" data-a="dept-new">Tạo phòng đầu tiên</button>';
+  const all = staff(cur), b = U.brains[cur], on = all.filter(p => (U.people[p.id] || {}).turns).length;
+  const box = (t, v, s) => '<div class="stat"><span>' + t + "</span><b>" + v + "</b><small>" + (s || "&nbsp;") + "</small></div>";
+  return h + '<div class="cols"><aside><div class="dlist">' + S.departments.map(x => '<button class="d' + (x.id === cur ? " on" : "") + '" data-a="pick" data-id="' + x.id + '"' + (x.id === cur ? ' aria-current="true"' : "") + "><span>" + esc(x.name) + "<small>" + staff(x.id).length + " người</small>" + chip(level(turns7(staff(x.id)), staff(x.id).length)) + "</span></button>").join("") +
+    '</div><button class="btn" data-a="dept-new">Tạo phòng</button></aside><main>' +
+    '<div class="head"><h2>' + esc(d.name) + '</h2><div class="acts">' + (S.owner ? '<button class="btn dan" data-a="dept-del">Xoá phòng</button><button class="btn" data-a="dept">Quyền của phòng</button>' : "") + '<button class="btn pri" data-a="add">Thêm người</button></div></div>' +
+    '<div class="stats">' + box("Người hoạt động", num(on) + " / " + num(all.length), "7 ngày qua") + box("Lượt hỏi hôm nay", num(d.turns) + (d.pool_day ? " / " + num(d.pool_day) : ""), num(turns7(all)) + " lượt trong 7 ngày") +
+      box("Bộ não của phòng", b ? num(b.notes) + " ghi chú" : "…", b ? (b.changed ? num(b.changed) + " ghi chú mới hoặc vừa sửa" : b.last ? "sửa lần cuối " + ago(b.last) : "") : "") + "</div>" +
+    (S.owner ? "" : ours(d)) +
     (all.length > 8 ? '<div class="tools"><input type="search" id="find" placeholder="Tìm theo tên, chức vụ, email" aria-label="Tìm người" value="' + esc(find) + '"></div>' : "") +
     '<div class="tbl" id="rows">' + rows() + "</div>" +
     "<details><summary>Nhật ký thay đổi</summary><ul class='log'>" + logHtml() + "</ul></details></main></div>";
-  app.innerHTML = h;
-  const f = $("#find"); if (f) f.oninput = () => { find = f.value; $("#rows").innerHTML = rows(); };
+}
+function ours(d, only) {                   // what the department itself added, on the head's page
+  const ai = only === "conns" ? [] : (M.ai || []).filter(x => x.dept), c = only === "ai" ? [] : d.conns;
+  return '<section class="box"><div class="head"><h3>' + (only === "ai" ? "AI của phòng" : only === "conns" ? "Kết nối của phòng" : "AI và kết nối của phòng") + '</h3><div class="acts">' +
+    (only === "conns" ? "" : '<button class="btn sm" data-a="ai-add" data-id="dept">Thêm AI</button>') + (only === "ai" ? "" : '<button class="btn sm" data-a="conn-add" data-id="dept">Thêm kết nối</button>') + "</div></div>" +
+    (ai.length + c.length ? '<ul class="items">' + ai.map(aiRow).join("") + c.map(x => "<li><span>" + esc(x.name) + '<small>mức của nhân viên</small></span><select data-lv="' + esc(x.id) + '" aria-label="Mức của nhân viên với ' + esc(x.name) + '">' + opts(LV, x.level) + '</select><button class="btn sm dan" data-a="conn-del" data-id="' + esc(x.id) + '">Gỡ</button></li>').join("") + "</ul>"
+      : '<p class="hint">Chưa có. Thứ phòng tự thêm chỉ người trong phòng dùng được.</p>') + "</section>";
 }
 const WHAT = {department_new: "tạo phòng", department_edit: "đổi quyền của phòng", department_delete: "xoá phòng", common_brains: "đổi kho chung", person_new: "thêm", person_edit: "sửa thông tin hoặc quyền của",
-  role_head: "chỉ định trưởng phòng", role_member: "thôi trưởng phòng", locked: "khoá", unlocked: "mở khoá", moved: "chuyển phòng", person_removed: "xoá", invite: "tạo đường dẫn vào cho", own_brain: "tạo bộ não riêng cho"};
+  role_head: "chỉ định trưởng phòng", role_member: "thôi trưởng phòng", locked: "khoá", unlocked: "mở khoá", moved: "chuyển phòng", person_removed: "xoá", invite: "tạo đường dẫn vào cho", own_brain: "tạo bộ não riêng cho",
+  ai_new: "thêm AI", ai_removed: "gỡ AI", conn_new: "thêm kết nối", conn_removed: "gỡ kết nối", school: "đổi bộ não trường", skills_up: "đổi cách chuyển kỹ năng"};
 function logHtml() {
-  const nm = id => { const p = S.people.find(x => x.id === id); return p ? p.name : id === "owner" ? "Quản trị" : id; };
+  const nm = id => { const p = S.people.find(x => x.id === id); return p ? p.name : id === "owner" ? "Quản trị" : id || "Hệ thống"; };
   const l = S.log.filter(x => !x.dept || x.dept === cur);
-  return l.length ? l.map(x => "<li>" + new Date(x.at * 1000).toLocaleString("vi-VN", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) + " · " + esc(nm(x.by)) + " " + (WHAT[x.what] || esc(x.what)) + (x.who ? " " + esc(nm(x.who)) : "") + "</li>").join("") : "<li>Chưa có thay đổi nào.</li>";
+  return l.length ? l.map(x => "<li>" + new Date(x.at * 1000).toLocaleString("vi-VN", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) + " · " + esc(nm(x.by)) + " " + (WHAT[x.what] || esc(x.what)) + (x.who ? " " + esc(nm(x.who)) : "") + (x.detail && /^(ai|conn|department_)/.test(x.what) ? " " + esc(x.detail) : "") + "</li>").join("") : "<li>Chưa có thay đổi nào.</li>";
 }
 
+// ---- skills on their way up ----
+const UP = [["auto", "Tự đưa lên ngay"], ["review", "Chờ duyệt rồi mới đưa lên"], ["off", "Không đưa lên"]];
+const WAY = {sent: ["ok", "Đã lên"], waiting: ["wait", "Chờ duyệt"], refused: ["bad", "Không được nhận"], large: ["bad", "Quá lớn"], new: ["", "Chưa chuyển"]};
+const way = s => '<span class="tag ' + WAY[s][0] + '">' + WAY[s][1] + "</span>";
+function drawSkills() {
+  const head = !S.owner, d = head ? S.departments[0] : null;
+  return '<p class="lead">' + (head ? "Kỹ năng nhân viên tạo ra được đưa vào bộ não của phòng. Kỹ năng của phòng được đưa tiếp lên bộ não trường." : "Kỹ năng các phòng gửi lên nằm chờ ở đây. Đọc kỹ rồi mới nhận, vì AI của bạn sẽ làm theo kỹ năng đã nhận.") + "</p>" +
+    (head ? '<label class="f inline"><span>Kỹ năng của nhân viên</span><select id="up">' + opts(UP, d.up) + "</select></label>" : "") +
+    '<section class="box"><h3>Chờ bạn duyệt</h3>' + (S.waiting.length ? '<ul class="items">' + S.waiting.map(w => "<li><span>" + esc(w.name) + "<small>" + esc(w.from) + (w.clash ? " · trùng tên với kỹ năng đang có" : "") + (w.about ? " · " + esc(w.about) : "") + '</small></span><button class="btn sm" data-a="look" data-id="' + w.id + '">Xem và duyệt</button></li>').join("") + "</ul>" : '<p class="hint">Không có kỹ năng nào đang chờ.</p>') + "</section>" +
+    (head && S.drafts.length ? '<section class="box"><h3>Trợ lý và quy trình nhân viên soạn</h3><ul class="items">' + S.drafts.map((x, i) => "<li><span>" + esc(x.name) + "<small>" + (x.what === "agent" ? "Trợ lý" : "Quy trình") + " · " + esc(x.account) + '</small></span><button class="btn sm" data-a="draft" data-id="' + i + '">Xem và duyệt</button></li>').join("") + "</ul></section>" : "") +
+    (head ? '<section class="box"><h3>Kỹ năng trong bộ não của phòng</h3>' + (S.skills.length ? '<ul class="items">' + S.skills.map(x => "<li><span>" + esc(x.name) + (x.from ? "<small>" + esc(x.from) + "</small>" : "") + "</span><span class='hint'>Lên trường:</span> " + way(x.state) + "</li>").join("") + "</ul>" : '<p class="hint">Phòng chưa có kỹ năng riêng nào.</p>') + "</section>" : "");
+}
+async function look(id) {
+  const k = (await call({action: "skill_look", skill: id})).skill, clash = k.clash;
+  dlg.className = "wide";
+  dlg.innerHTML = '<div class="in"><h2>' + esc(k.name) + "</h2><p>Từ " + esc(k.from) + ". " + k.files.length + " tệp." + (clash ? " Nơi nhận đã có kỹ năng tên này." : "") + "</p>" +
+    k.files.map((f, i) => "<details" + (i ? "" : " open") + "><summary>" + esc(f.path) + "</summary><pre>" + (f.text ? esc(f.text) + (f.cut ? "\n… (tệp dài, chỉ hiện phần đầu)" : "") : "Tệp không phải văn bản, " + num(f.size) + " byte") + "</pre></details>").join("") + '<p class="err" role="alert" hidden></p>' +
+    '<div class="foot"><button class="btn dan l" data-a="decide" data-id="' + id + '" data-how="refuse">Không nhận</button><button class="btn" data-a="close">Để sau</button>' +
+    (clash ? '<button class="btn" data-a="decide" data-id="' + id + '" data-how="keep_both">Giữ cả hai</button><button class="btn pri" data-a="decide" data-id="' + id + '" data-how="accept">Thay bản cũ</button>' : '<button class="btn pri" data-a="decide" data-id="' + id + '" data-how="accept">Nhận kỹ năng</button>') + "</div></div>";
+  if (!dlg.open) dlg.showModal();
+}
+function draft(i) {
+  const x = S.drafts[i];
+  open("<h2>" + esc(x.name) + "</h2><p>" + (x.what === "agent" ? "Trợ lý" : "Quy trình") + " do " + esc(x.account) + " soạn" + (x.update ? ", thay bản đang dùng" : "") + ".</p><pre>" + esc(x.text) + "</pre>" + foot("Đưa vào bộ não của phòng"), async () => {
+    await call({action: "draft", what: x.what, slug: x.slug, hash: x.hash}); dlg.close(); await load(); toast("Đã duyệt.");
+  }, true);
+}
+
+// ---- the whole school ----
+function drawSchool() {
+  const list = S.brains.filter(b => !b.dept && !b.sealed), sealed = S.brains.filter(b => b.sealed);
+  return '<section class="box"><h3>Kho chung</h3><p class="hint">Mọi nhân viên của mọi phòng đọc được các bộ não được chọn, không ai ghi vào được. Hợp với quy chế, biểu mẫu, thông báo.</p><form id="common">' +
+      (list.length ? list.map((b, i) => chk("b" + i, b.common, esc(b.label))).join("") + '<button class="btn">Lưu kho chung</button>' : '<p class="hint">Chưa có bộ não nào rảnh. Tạo thêm ở trang Bộ não.</p>') + "</form></section>" +
+    '<section class="box"><h3>Bộ não trường</h3><p class="hint">Nơi nhận kỹ năng các phòng gửi lên.</p><form id="school"><div class="two">' + sel("brain", S.school.brain, [["", "Bộ não chính của quản trị"]].concat(list.map(b => [b.folder, b.label])), "Bộ não nhận kỹ năng") +
+      sel("up", S.school.up, UP.map(x => x[0] === "auto" ? ["auto", "Tự nhận ngay, không cần duyệt"] : x[0] === "review" ? ["review", "Chờ tôi duyệt"] : ["off", "Không nhận"]), "Cách nhận") + '</div><button class="btn">Lưu bộ não trường</button></form></section>' +
+    '<section class="box"><h3>Quyền riêng tư của phòng</h3><p>Bạn xem được số lượt hỏi, lần dùng gần nhất và số ghi chú. Bạn không mở được bộ não, cuộc trò chuyện của phòng và cá nhân, kể cả qua AI của bạn.</p><p class="hint">Đây là rào của phần mềm. Người giữ máy chủ hoặc bản sao lưu vẫn đọc được tệp trên ổ đĩa.</p>' +
+      (sealed.length ? '<p class="hint">Bộ não của phòng đã xoá, dùng lại được khi tạo phòng mới: ' + sealed.map(b => esc(b.label)).join(", ") + ".</p>" : "") + "</section>";
+}
+
+// ---- one person's own part ----
+const CARDS = {openrouter: "OpenRouter", "anthropic-api": "Claude (khoá API)", openai: "OpenAI (khoá API)", gemini: "Google Gemini (khoá API)", groq: "Groq", deepseek: "DeepSeek", ollama: "Ollama Cloud",
+  "anthropic-cli": "Claude (gói tháng)", "openai-oauth": "ChatGPT (gói tháng)", "grok-cli": "Grok (gói tháng)"};
+const KEYED = ["openrouter", "gemini", "openai", "anthropic-api", "deepseek", "groq", "ollama"];
+const aiRow = x => "<li><span>" + esc(CARDS[x.card] || x.card) + "<small>" + esc([x.name, x.dept ? "của phòng" : "của riêng bạn", x.on ? "" : "chưa đăng nhập"].filter(Boolean).join(" · ")) + "</small></span>" + (!x.dept || (S && !S.owner) ? '<button class="btn sm dan" data-a="ai-del" data-id="' + esc(x.id) + '">Gỡ</button>' : "") + "</li>";
+function drawMe() {
+  const m = M;
+  return '<div class="head"><h2>' + esc(m.dept) + "</h2></div>" +
+    '<p class="sum">Hôm nay bạn đã hỏi ' + num(m.turns) + (m.turns_day ? " trên " + num(m.turns_day) : "") + " lượt.</p>" + meAi(m) + meConns(m) +
+    '<section class="box"><h3>Kỹ năng của tôi</h3>' + (m.skills.length ? '<ul class="items">' + m.skills.map(k => "<li><span>" + esc(k.name) + "</span>" + way(k.state) + "</li>").join("") + "</ul>" : "") +
+      '<p class="hint">' + ({auto: "Kỹ năng bạn tạo được tự đưa vào bộ não của phòng.", review: "Kỹ năng bạn tạo được gửi trưởng phòng duyệt rồi mới vào bộ não của phòng.", off: "Phòng đang tắt việc chuyển kỹ năng."}[m.up]) + " Ghi chú và cuộc trò chuyện của bạn không đi theo, và không ai khác mở được.</p></section>";
+}
+const mineOnly = l => l.filter(x => !(S && x.dept));      // a head has the department's in a box of its own
+function meAi(m) {
+  const ai = mineOnly(m.ai);
+  const now = m.main_model.provider ? m.main_model.provider + "|" + (m.main_model.model || "") : "";
+  const pick = [["", "Mặc định của phòng"]].concat(m.models.flatMap(c => c.models.map(x => [c.id + "|" + x, c.name + ": " + x])));
+  if (now && !pick.some(x => x[0] === now)) pick.push([now, now.split("|")[1] || now]);
+  return '<section class="box"><h3>Mô hình AI</h3>' + (pick.length > 1 ? '<label class="f inline"><span>Đang dùng</span><select id="model">' + opts(pick, now) + "</select></label>" : '<p class="hint">Bạn dùng mô hình mặc định của phòng. Thêm AI của bạn để có thêm lựa chọn.</p>') + "</section>" +
+    '<section class="box"><div class="head"><h3>AI của tôi</h3>' + (m.add_ai ? '<button class="btn sm" data-a="ai-add" data-id="me">Thêm AI</button>' : "") + "</div>" +
+      (ai.length ? '<ul class="items">' + ai.map(aiRow).join("") + "</ul>" : '<p class="hint">' + (m.add_ai ? "Bạn có thể dùng tài khoản AI hoặc khoá API của riêng mình. Chỉ bạn dùng được, và chi phí tính vào tài khoản đó." : "Phòng chưa cho tự thêm AI.") + "</p>") + "</section>";
+}
+function meConns(m) {
+  const conns = mineOnly(m.conns);
+  return '<section class="box"><div class="head"><h3>Kết nối của tôi</h3>' + (m.add_conn ? '<button class="btn sm" data-a="conn-add" data-id="me">Thêm kết nối</button>' : "") + "</div>" +
+      (conns.length + m.given.length ? '<ul class="items">' + conns.map(c => "<li><span>" + esc(c.name) + "<small>" + (c.dept ? "của phòng, mức " + lv(c.level) : "của riêng bạn") + "</small></span>" + (c.dept ? "" : '<button class="btn sm dan" data-a="conn-del" data-id="' + esc(c.id) + '">Gỡ</button>') + "</li>").join("") +
+        m.given.map(c => "<li><span>" + esc(c.name) + "<small>của trường, mức " + lv(c.level) + "</small></span></li>").join("") + "</ul>" : '<p class="hint">' + (m.add_conn ? "Nối Gmail, lịch, Drive hoặc ứng dụng bạn đang dùng. Chỉ bạn dùng được." : "Phòng chưa cho tự thêm kết nối.") + "</p>") + "</section>" +
+    (m.pages.length ? '<section class="box"><h3>Trang và kênh được giao</h3><ul class="items">' + m.pages.map(p => "<li><span>" + esc(p.name) + "</span>" + PG.find(x => x[0] === p.level)[1] + "</li>").join("") + "</ul></section>" : "");
+}
+const lv = l => (LV.find(x => x[0] === l) || ["", l])[1].toLowerCase();
+
 // ---- dialogs ----
-function open(html, onSubmit) {
-  dlg.innerHTML = "<form>" + html + '<p class="err" role="alert" hidden></p></form>';
+function open(html, onSubmit, wide) {
+  dlg.className = wide ? "wide" : "";
+  dlg.innerHTML = "<form>" + html.replace('<div class="foot">', '<p class="err" role="alert" hidden></p><div class="foot">') + "</form>";
   const f = $("form", dlg);
   f.onsubmit = async e => {
     e.preventDefault();
-    const b = f.querySelectorAll("button"); b.forEach(x => x.disabled = true);
-    try { await onSubmit(f); } catch (x) { const p = $(".err", f); if (p) { p.textContent = x.message; p.hidden = false; } }
+    const b = $$("button", f); b.forEach(x => x.disabled = true); const er = $(".err", f); er.hidden = true;
+    try { await onSubmit(f); } catch (x) { er.textContent = x.message; er.hidden = false; }
     b.forEach(x => x.disabled = false);
   };
   if (!dlg.open) dlg.showModal();
 }
-const foot = (ok, left) => '<div class="foot">' + (left || "") + '<button type="button" class="btn" data-a="close">Thôi</button><button class="btn pri">' + ok + "</button></div>";
-const chk = (n, on, t, hint, dis) => '<label class="c"><input type="checkbox" name="' + n + '"' + (on ? " checked" : "") + (dis ? " disabled" : "") + "><span>" + t + (hint ? "<small>" + hint + "</small>" : "") + "</span></label>";
-const sel = (n, v, o, t) => '<label class="f"><span>' + t + '</span><select name="' + n + '">' + o.map(x => '<option value="' + esc(x[0]) + '"' + (x[0] === v ? " selected" : "") + ">" + esc(x[1]) + "</option>").join("") + "</select></label>";
-const inp = (n, v, t, more) => '<label class="f"><span>' + t + '</span><input type="text" name="' + n + '" value="' + esc(v) + '" ' + (more || "") + "></label>";
+const foot = (ok, left, dan) => '<div class="foot">' + (left || "") + '<button type="button" class="btn" data-a="close">Thôi</button><button class="btn ' + (dan ? "dan" : "pri") + '">' + ok + "</button></div>";
+const opts = (o, v) => o.map(x => '<option value="' + esc(x[0]) + '"' + (x[0] === v ? " selected" : "") + ">" + esc(x[1]) + "</option>").join("");
+const chk = (n, on, t, hint, dis) => '<label class="c"><input type="checkbox" name="' + esc(n) + '"' + (on ? " checked" : "") + (dis ? " disabled" : "") + "><span>" + t + (hint ? "<small>" + hint + "</small>" : "") + "</span></label>";
+const rad = (n, v, on, t, hint) => '<label class="c"><input type="radio" name="' + n + '" value="' + esc(v) + '"' + (on ? " checked" : "") + "><span>" + t + (hint ? "<small>" + hint + "</small>" : "") + "</span></label>";
+const sel = (n, v, o, t) => '<label class="f"><span>' + t + '</span><select name="' + esc(n) + '">' + opts(o, v) + "</select></label>";
+const inp = (n, v, t, more) => '<label class="f"><span>' + t + '</span><input type="text" name="' + esc(n) + '" value="' + esc(v) + '" ' + (more || "") + "></label>";
 const numb = (n, v, t, step) => '<label class="f"><span>' + t + '</span><input type="number" min="0" step="' + (step || 1) + '" name="' + n + '" value="' + esc(v) + '"></label>';
 const BG = [["", "Không"], ["reminder", "Lời nhắc"], ["loop", "Lời nhắc và việc lặp lại"]];
-const AG = [["", "Không"], ["use", "Dùng"], ["edit", "Dùng và soạn nháp cho quản trị duyệt"]];
-const LV = [["", "Không"], ["readonly", "Chỉ đọc"], ["safe", "Ghi nháp"], ["full", "Toàn quyền"]];
+const AG = [["", "Không"], ["use", "Dùng"], ["edit", "Dùng và soạn nháp cho trưởng phòng duyệt"]];
+const LV = [["", "Không"], ["readonly", "Chỉ đọc"], ["safe", "Ghi thường"], ["full", "Toàn quyền"]];
+const PG = [["", "Không"], ["view", "Xem tin nhắn"], ["reply", "Trả lời khách"], ["manage", "Trả lời và sửa bot"]];
+const sect = (t, sum, body, op) => '<details class="sec"' + (op ? " open" : "") + "><summary><b>" + t + "</b><span>" + sum + "</span></summary><div>" + body + "</div></details>";
+const covers = (rows, x) => rows.includes("*") || rows.includes(x) || rows.includes(x.split("|")[0]);
 
-function rightsForm(r, max) {          // max: the department's rights, when this is one person's form
-  const lim = (o, m) => max ? o.slice(0, o.findIndex(x => x[0] === m) + 1) : o;
-  const have = k => !max || max[k];
-  const conns = S.connections.filter(c => !max || max.connections[c.id]);
-  return '<div class="two">' + numb("turns_day", r.turns_day, "Lượt hỏi mỗi người mỗi ngày (0 là không giới hạn)") +
-    numb("usd_day", r.usd_day, "Tiền API mỗi người mỗi ngày, USD (0 là không giới hạn)", "0.01") +
-    sel("background", r.background, lim(BG, max && max.background), "Việc chạy nền") + sel("agents", r.agents, lim(AG, max && max.agents), "Trợ lý và quy trình của phòng") + "</div>" +
-    chk("write", r.write, "Ghi vào bộ não của phòng", "Không bật thì chỉ đọc. Trưởng phòng luôn ghi được.", !have("write")) +
-    (max ? "" : chk("own_brain", r.own_brain, "Mỗi người có một bộ não riêng", "Tạo khi người đó vào lần đầu. Chỉ người đó và quản trị mở được.")) +
-    chk("pick_model", r.pick_model, "Tự chọn mô hình AI", "Không bật thì dùng mô hình quản trị đã chọn.", !have("pick_model")) +
-    chk("share", r.share, "Chia sẻ cuộc chat bằng đường dẫn, xuất tệp", "", !have("share")) +
-    chk("ch_telegram", r.channels.includes("telegram"), "Hỏi qua bot Telegram của trường", "", max && !max.channels.includes("telegram")) +
-    chk("ch_zalo", r.channels.includes("zalo"), "Hỏi qua bot Zalo của trường", "", max && !max.channels.includes("zalo")) +
-    (conns.length ? "<h3>Kết nối được dùng</h3><p class='hint'>Gmail, Drive, Facebook… quản trị đã nối. Người được cấp sẽ làm việc bằng chính tài khoản đó.</p>" + conns.map(c => sel("cn_" + c.id, r.connections[c.id] || "", lim(LV, max && max.connections[c.id]), esc(c.name))).join("") : "");
+// One sheet for a department (max absent) and for a person (max: the department's rights, nothing above them is offered).
+function rightsForm(r, max) {
+  const lim = (o, m) => max ? o.slice(0, o.findIndex(x => x[0] === (m || "")) + 1) : o;
+  const has = k => !max || max[k];
+  const conns = S.connections.filter(c => !max || max.connections[c.id]).concat(max ? dept().conns : []);
+  const pages = S.pages.filter(p => !max || max.pages[p.id]);
+  const items = S.agent_items.filter(a => !max || !max.agent_items || max.agent_items.includes(a.id) || a.id.startsWith(dept().brain + "|"));
+  const all = r.models.includes("*"), some = !all && r.models.length > 0;
+  const cards = S.models.map(m => ({...m, models: m.models.filter(x => !max || covers(max.models, m.id + "|" + x))})).filter(m => !max || covers(max.models, m.id) || m.models.length);
+  const extra = S.connectors.filter(c => !c.open);
+  const cnt = o => Object.values(o).filter(Boolean).length;
+  return sect("Hạn mức", (r.turns_day ? num(r.turns_day) + " lượt mỗi ngày" : "không giới hạn lượt") + (r.usd_day ? ", " + r.usd_day + " USD" : ""), '<div class="two">' + numb("turns_day", r.turns_day, "Lượt hỏi mỗi người mỗi ngày (0 là không giới hạn)") + numb("usd_day", r.usd_day, "Tiền API mỗi người mỗi ngày, USD (0 là không giới hạn)", "0.01") + "</div>", !max) +
+    sect("Bộ não", r.write ? "đọc và ghi" : "chỉ đọc", chk("write", r.write, "Ghi vào bộ não của phòng", "Không bật thì chỉ đọc. Trưởng phòng luôn ghi được.", !has("write")) + (max ? "" : chk("own_brain", r.own_brain, "Mỗi người có một bộ não riêng", "Tạo khi người đó vào lần đầu. Chỉ người đó mở được."))) +
+    sect("Trợ lý và quy trình", (AG.find(x => x[0] === r.agents) || AG[0])[1].toLowerCase() + (r.agent_items ? ", " + r.agent_items.length + " mục được chọn" : ""), sel("agents", r.agents, lim(AG, max && max.agents), "Mức dùng") +
+      (items.length ? rad("ai_all", "1", !r.agent_items, max ? "Tất cả trợ lý và quy trình phòng được dùng" : "Tất cả trong kho chung") + rad("ai_all", "0", !!r.agent_items, "Chỉ những mục được chọn") + '<div class="pick" data-for="ai_all" data-on="0">' + items.map(a => chk("it_" + a.id, !r.agent_items || r.agent_items.includes(a.id) || r.agent_items.includes(a.id.split("|")[0] + "|*"), esc(a.name), (a.what === "agent" ? "Trợ lý" : "Quy trình") + " · " + esc(a.brain))).join("") + "</div>" : '<p class="hint">' + (max ? "Phòng chưa có trợ lý hay quy trình nào để chọn từng cái." : "Kho chung chưa có trợ lý hay quy trình nào để chọn từng cái. Trợ lý trong bộ não của phòng do trưởng phòng chia.") + "</p>")) +
+    sect("Việc chạy nền và chia sẻ", (BG.find(x => x[0] === r.background) || BG[0])[1].toLowerCase(), sel("background", r.background, lim(BG, max && max.background), "Việc chạy nền") + chk("sh_link", r.share.includes("link"), "Chia sẻ cuộc chat bằng đường dẫn", "", max && !max.share.includes("link")) + chk("sh_export", r.share.includes("export"), "Xuất tệp ra ngoài", "", max && !max.share.includes("export")) +
+      chk("ch_telegram", r.channels.includes("telegram"), "Hỏi qua bot Telegram của trường", "", max && !max.channels.includes("telegram")) + chk("ch_zalo", r.channels.includes("zalo"), "Hỏi qua bot Zalo của trường", "", max && !max.channels.includes("zalo"))) +
+    sect("Mô hình AI", !r.school_ai ? "không dùng AI của trường" : all ? "mọi mô hình" : some ? r.models.length + " mục được chọn" : "mô hình mặc định", chk("school_ai", r.school_ai, "Dùng AI của trường", "Tắt thì chỉ chạy bằng AI phòng hoặc cá nhân tự thêm.", !has("school_ai")) +
+      rad("mo", "", !all && !some, max && max.models.length && !max.models.includes("*") ? "Không được chọn mô hình" : "Mô hình mặc định quản trị đã chọn") + (!max || max.models.includes("*") ? rad("mo", "*", all, "Tự chọn trong mọi mô hình của trường") : "") + rad("mo", "1", some, "Chỉ những mô hình được chọn", "Mục đầu tiên là mặc định của phòng.") +
+      '<div class="pick" data-for="mo" data-on="1">' + (cards.length ? cards.map(m => "<details><summary>" + chk("mc_" + m.id, r.models.includes(m.id), esc(m.name), "", max && !covers(max.models, m.id)) + "</summary>" + (m.models.map(x => chk("mm_" + m.id + "|" + x, covers(r.models, m.id + "|" + x) && !all, esc(x))).join("") || '<p class="hint">Chọn cả thẻ. Chưa có danh sách từng mô hình.</p>') + "</details>").join("") : '<p class="hint">Trường chưa nối AI nào.</p>') + "</div>") +
+    sect("Kết nối", cnt(r.connections) + " kết nối", conns.length ? '<p class="hint">Người được cấp làm việc bằng chính tài khoản đã nối.</p><div class="two">' + conns.map(c => sel("cn_" + c.id, r.connections[c.id] || "", lim(LV, max && max.connections[c.id]), esc(c.name))).join("") + "</div>" : '<p class="hint">' + (max ? "Phòng chưa được cấp kết nối nào." : "Trường chưa nối ứng dụng nào. Nối ở trang Ứng dụng.") + "</p>") +
+    sect("Trang và kênh khách hàng", cnt(r.pages) + " trang", pages.length ? '<p class="hint">Fanpage, Zalo OA, bot Telegram… đã nối ở trang Chatbot.</p><div class="two">' + pages.map(p => sel("pg_" + p.id, r.pages[p.id] || "", lim(PG, max && max.pages[p.id]), esc(p.name) + " (" + esc(p.channel) + ")")).join("") + "</div>" : '<p class="hint">' + (max ? "Phòng chưa được giao trang nào." : "Chưa có trang nào được nối.") + "</p>") +
+    sect("Tự thêm AI và kết nối", [r.add_ai ? "AI" : "", r.add_conn.length ? "kết nối" : ""].filter(Boolean).join(", ") || "không", chk("add_ai", r.add_ai, "Tự thêm tài khoản AI hoặc khoá API", "Chi phí tính vào tài khoản người thêm. Không ai ngoài người đó hoặc phòng đó dùng được.", !has("add_ai")) +
+      chk("add_conn", r.add_conn.includes("*"), "Tự thêm kết nối phổ biến", S.connectors.filter(c => c.open).map(c => esc(c.name)).join(", "), max && !max.add_conn.includes("*")) +
+      (extra.length && !max ? '<details><summary>Kết nối chạy trên máy chủ hoặc trỏ tới địa chỉ tự nhập</summary><p class="hint">Chỉ mở cho phòng thật cần. Mỗi kết nối loại này chạy thêm một chương trình trên máy chủ.</p>' + extra.map(c => chk("ac_" + c.id, r.add_conn.includes(c.id), esc(c.name))).join("") + "</details>" : ""));
 }
 function readRights(f, max) {
-  const v = n => f.elements[n], out = {turns_day: +v("turns_day").value || 0, usd_day: +v("usd_day").value || 0, background: v("background").value, agents: v("agents").value,
-    write: v("write").checked, pick_model: v("pick_model").checked, share: v("share").checked, channels: ["telegram", "zalo"].filter(c => v("ch_" + c).checked), connections: {}};
-  if (v("own_brain")) out.own_brain = v("own_brain").checked;
-  S.connections.forEach(c => { const e = v("cn_" + c.id); if (e) out.connections[c.id] = e.value; });
+  const v = n => f.elements[n], on = n => { const e = v(n); return !!(e && e.checked); };
+  const out = {turns_day: +v("turns_day").value || 0, usd_day: +v("usd_day").value || 0, background: v("background").value, agents: v("agents").value, write: on("write"), school_ai: on("school_ai"), add_ai: on("add_ai"),
+    share: ["link", "export"].filter(x => on("sh_" + x)), channels: ["telegram", "zalo"].filter(x => on("ch_" + x)), connections: {}, pages: {}, models: [], agent_items: null, add_conn: on("add_conn") ? ["*"] : []};
+  if (v("own_brain")) out.own_brain = on("own_brain");
+  $$("select", f).forEach(e => { if (e.name.startsWith("cn_")) out.connections[e.name.slice(3)] = e.value; if (e.name.startsWith("pg_")) out.pages[e.name.slice(3)] = e.value; });
+  const mo = f.elements.mo.value;
+  if (mo === "*") out.models = ["*"];
+  else if (mo === "1") S.models.forEach(m => { if (on("mc_" + m.id)) out.models.push(m.id); else $$('input[name^="mm_' + CSS.escape(m.id) + '|"]', f).forEach(e => { if (e.checked) out.models.push(e.name.slice(3)); }); });
+  if (f.elements.ai_all && f.elements.ai_all.value === "0") out.agent_items = $$('input[name^="it_"]', f).filter(e => e.checked).map(e => e.name.slice(3));
+  $$('input[name^="ac_"]', f).forEach(e => { if (e.checked) out.add_conn.push(e.name.slice(3)); });
   if (max) {                            // keep only what is less than the department's, so raising the department later raises the person too
-    Object.keys(out).forEach(k => { if (JSON.stringify(out[k]) === JSON.stringify(max[k])) delete out[k]; });
-    if (out.connections) { Object.keys(out.connections).forEach(c => { if (out.connections[c] === max.connections[c]) delete out.connections[c]; }); if (!Object.keys(out.connections).length) delete out.connections; }
+    if (out.add_conn.length && max.add_conn.includes("*")) out.add_conn = max.add_conn;
+    if (out.agent_items === null) delete out.agent_items;
+    Object.keys(out).forEach(k => { if (!["connections", "pages"].includes(k) && JSON.stringify(out[k]) === JSON.stringify(max[k])) delete out[k]; });
+    ["connections", "pages"].forEach(k => { const top = k === "connections" ? topConns(max) : max[k]; Object.keys(out[k]).forEach(c => { if (out[k][c] === (top[c] || "")) delete out[k][c]; }); if (!Object.keys(out[k]).length) delete out[k]; });
   }
   return out;
 }
-const BASE = {write: false, own_brain: true, turns_day: 50, usd_day: 0, pick_model: false, background: "", share: false, agents: "use", channels: [], connections: {}};
+const topConns = max => Object.assign({}, max.connections, Object.fromEntries(dept().conns.map(c => [c.id, c.level])));
+const BASE = {write: false, own_brain: true, turns_day: 50, usd_day: 0, school_ai: true, models: [], background: "", share: [], agents: "use", agent_items: null, channels: [], connections: {}, pages: {}, add_ai: true, add_conn: ["*"]};
 
 function newDept() {
-  const free = S.brains.filter(b => !b.dept && !b.common);
+  const free = S.brains.filter(b => !b.dept && !b.common && b.folder !== S.school.brain);
   open("<h2>Tạo phòng</h2>" + inp("name", "", "Tên phòng", 'required maxlength="60" placeholder="Phòng Đào tạo"') +
-    sel("brain", "", [["", "Tạo bộ não mới cho phòng"]].concat(free.map(b => [b.folder, "Dùng bộ não có sẵn: " + b.label])), "Bộ não của phòng") +
-    '<p class="hint">Mọi người trong phòng đọc được toàn bộ bộ não này. Đừng chọn bộ não có dữ liệu riêng.</p>' +
+    sel("brain", "", [["", "Tạo bộ não mới cho phòng"]].concat(free.map(b => [b.folder, "Dùng bộ não có sẵn: " + b.label + (b.sealed ? " (của phòng đã xoá)" : "")])), "Bộ não của phòng") +
+    '<p class="hint">Mọi người trong phòng đọc được toàn bộ bộ não này. Từ lúc giao cho phòng, quản trị không mở được nó nữa.</p>' +
     numb("pool_day", 0, "Tổng lượt hỏi của cả phòng mỗi ngày (0 là không giới hạn)") + "<h3>Mức quyền tối đa của phòng</h3>" + rightsForm(BASE) + foot("Tạo phòng"), async f => {
     let brain = f.elements.brain.value; const name = f.elements.name.value.trim();
     if (!brain) {
@@ -230,16 +383,33 @@ function newDept() {
     }
     const r = await call({action: "department_new", name, brain, pool_day: +f.elements.pool_day.value || 0, rights: readRights(f)});
     dlg.close(); cur = r.id; await load(); toast("Đã tạo " + name + ".");
-  });
+  }, true);
+  picks();
 }
 function editDept() {
   const d = dept();
-  open("<h2>Quyền của " + esc(d.name) + "</h2>" + inp("name", d.name, "Tên phòng", 'required maxlength="60"') + numb("pool_day", d.pool_day, "Tổng lượt hỏi của cả phòng mỗi ngày (0 là không giới hạn)") +
-    '<h3>Mức quyền tối đa</h3><p class="hint">Mọi người trong phòng bắt đầu với đúng mức này. Hạ ở đây thì cả phòng hạ theo ngay.</p>' + rightsForm(d.rights) +
-    foot("Lưu", '<button type="button" class="btn dan l" data-a="dept-del">Xoá phòng</button>'), async f => {
+  open("<h2>Quyền của " + esc(d.name) + "</h2>" + '<div class="two">' + inp("name", d.name, "Tên phòng", 'required maxlength="60"') + numb("pool_day", d.pool_day, "Tổng lượt hỏi của phòng mỗi ngày (0 là không giới hạn)") + "</div>" +
+    '<p class="hint">Đây là mức tối đa của phòng. Trưởng phòng chia lại cho từng người trong mức này. Hạ ở đây thì cả phòng hạ theo ngay.</p>' + rightsForm(d.rights) + foot("Lưu"), async f => {
     await call({action: "department", dept: d.id, name: f.elements.name.value, pool_day: +f.elements.pool_day.value || 0, rights: readRights(f)});
     dlg.close(); await load(); toast("Đã lưu quyền của phòng.");
+  }, true);
+  picks();
+}
+function picks() {                       // the lists under a choice show only while that choice is on
+  const go = () => $$(".pick", dlg).forEach(p => { const e = $("form", dlg).elements[p.dataset.for]; p.hidden = !e || e.value !== p.dataset.on; });
+  $("form", dlg).addEventListener("change", go); go();
+  $$(".pick summary label", dlg).forEach(l => l.addEventListener("click", e => e.stopPropagation()));
+}
+function delDept() {
+  const d = dept(), n = staff(d.id).length, others = S.departments.filter(x => x.id !== d.id);
+  open("<h2>Xoá " + esc(d.name) + "?</h2>" + (n ? "<p>Phòng đang có " + n + " người. Bạn muốn làm gì với họ?</p>" + (others.length ? rad("people", "move", true, "Chuyển sang phòng khác", "Họ giữ tài khoản và bộ não riêng, nhận mức quyền của phòng mới.") + '<div class="pick" data-for="people" data-on="move">' + sel("to", others[0].id, others.map(x => [x.id, x.name]), "Phòng nhận") + "</div>" : "") +
+      rad("people", "remove", !others.length, "Xoá hẳn tài khoản", "Không lấy lại được.") : "<p>Phòng không còn ai.</p>") +
+    '<p class="hint">AI và kết nối của phòng bị đăng xuất. Bộ não của phòng được giữ kín, dùng lại được khi bạn tạo phòng mới.</p>' + inp("sure", "", "Gõ lại tên phòng để xác nhận", 'required autocomplete="off"') + foot("Xoá phòng", "", true), async f => {
+    if (f.elements.sure.value.trim().toLowerCase() !== d.name.toLowerCase()) throw new Error("Tên phòng chưa khớp.");
+    await call({action: "department_delete", dept: d.id, people: n ? f.elements.people.value : "", to: f.elements.to ? f.elements.to.value : ""});
+    dlg.close(); await load(); toast("Đã xoá " + d.name + ".");
   });
+  if (n) picks();
 }
 function addPeople() {
   const d = dept();
@@ -257,6 +427,7 @@ function addPeople() {
 function showLinks(links, title) {
   const nm = id => (S.people.find(p => p.id === id) || {}).name || id;
   const url = l => location.origin + l.path, good = links.filter(l => l.path), bad = links.length - good.length;
+  dlg.className = "";
   dlg.innerHTML = '<div class="in"><h2>' + esc(title) + '</h2><p>Gửi mỗi đường dẫn cho đúng một người. Người đó mở ra, tự đặt mật khẩu rồi vào dùng. Đường dẫn dùng được một lần, trong 7 ngày, và <b>chỉ hiện ở đây</b>.</p>' +
     (bad ? '<p class="note bad">' + bad + " người chưa có đường dẫn. Bấm Quản lý ở từng người để tạo lại.</p>" : "") +
     '<div class="links">' + good.map((l, i) => "<div><span>" + esc(nm(l.id)) + "</span><code>" + esc(url(l)) + '</code><button class="btn sm" data-copy="' + i + '">Chép</button></div>').join("") + "</div>" +
@@ -266,31 +437,86 @@ function showLinks(links, title) {
     try { await navigator.clipboard.writeText(txt); b.textContent = "Đã chép"; } catch (x) { prompt("Chép đường dẫn này:", txt); } };
   if (!dlg.open) dlg.showModal();
 }
+const READ = {write: false, background: "", agents: "", share: [], channels: [], models: [], add_ai: false, add_conn: []};
 function person(id) {
-  const p = S.people.find(x => x.id === id), d = S.departments.find(x => x.id === p.dept), r = Object.assign({}, d.rights, p.rights, {connections: Object.assign({}, d.rights.connections, p.rights.connections || {})});
-  const others = S.departments.filter(x => x.id !== p.dept);
+  const p = S.people.find(x => x.id === id), d = S.departments.find(x => x.id === p.dept), top = {...d.rights, connections: topConns(d.rights)};
+  const r = Object.assign({}, top, p.rights, {connections: Object.assign({}, top.connections, p.rights.connections || {}), pages: Object.assign({}, top.pages, p.rights.pages || {})});
+  if (!("agent_items" in p.rights)) r.agent_items = null;
+  const others = S.departments.filter(x => x.id !== p.dept), n = Object.keys(p.rights).length, same = JSON.stringify(p.rights) === JSON.stringify(readOnly(top));
   open("<h2>" + esc(p.name) + '</h2><div class="two">' + inp("name", p.name, "Họ tên", 'required maxlength="60"') + inp("title", p.title, "Chức vụ", 'maxlength="80"') + "</div>" + inp("email", p.email, "Email", 'maxlength="120"') +
     '<div class="acts"><button type="button" class="btn sm" data-a="invite" data-id="' + esc(id) + '">' + (p.status === "new" ? "Tạo lại đường dẫn vào" : "Đặt lại mật khẩu") + "</button>" +
     '<button type="button" class="btn sm" data-a="lock" data-id="' + esc(id) + '">' + (p.status === "locked" ? "Mở khoá" : "Khoá tài khoản") + "</button>" +
     (p.own_brain ? "" : '<button type="button" class="btn sm" data-a="own" data-id="' + esc(id) + '">Tạo bộ não riêng</button>') +
     (S.owner ? '<button type="button" class="btn sm" data-a="role" data-id="' + esc(id) + '">' + (p.role === "head" ? "Thôi trưởng phòng" : "Chỉ định trưởng phòng") + "</button>" : "") + "</div>" +
     (S.owner && others.length ? '<div style="margin-top:12px">' + sel("move", "", [["", "Ở lại " + d.name]].concat(others.map(x => [x.id, x.name])), "Chuyển sang phòng khác") + "</div>" : "") +
-    (p.role === "head" ? '<p class="hint" style="margin-top:12px">Trưởng phòng có đủ mức quyền của phòng.</p>' : "<h3>Quyền riêng</h3><p class='hint'>Chỉ chia được trong mức quyền tối đa của phòng.</p>" + rightsForm(r, d.rights)) +
+    (p.role === "head" ? '<p class="hint" style="margin-top:12px">Trưởng phòng có đủ mức quyền của phòng.</p>' : "<h3>Quyền</h3>" + rad("how", "dept", !n, "Theo mức của phòng") + rad("how", "read", n && same, "Chỉ hỏi và đọc", "Không ghi vào bộ não phòng, không chạy nền, không chia sẻ, không tự thêm gì.") + rad("how", "own", n && !same, "Chọn từng quyền") + '<div class="pick" data-for="how" data-on="own">' + rightsForm(r, top) + "</div>") +
     foot("Lưu", '<button type="button" class="btn dan l" data-a="del" data-id="' + esc(id) + '">Xoá người này</button>'), async f => {
     const b = {action: "person", id, name: f.elements.name.value, title: f.elements.title.value, email: f.elements.email.value};
-    if (p.role !== "head") b.rights = readRights(f, d.rights);
+    if (p.role !== "head") b.rights = f.elements.how.value === "dept" ? {} : f.elements.how.value === "read" ? readOnly(top) : readRights(f, d.rights);
     await call(b);
     if (f.elements.move && f.elements.move.value) await call({action: "move", id, dept: f.elements.move.value});
     dlg.close(); await load(); toast("Đã lưu.");
+  }, true);
+  if (p.role !== "head") picks();
+}
+function readOnly(top) {
+  const out = {};
+  Object.keys(READ).forEach(k => { if (JSON.stringify(READ[k]) !== JSON.stringify(top[k])) out[k] = READ[k]; });
+  const c = {}; Object.keys(top.connections).forEach(i => { if (top.connections[i] !== "readonly") c[i] = "readonly"; });
+  const g = {}; Object.keys(top.pages).forEach(i => { if (top.pages[i] !== "view") g[i] = "view"; });
+  if (Object.keys(c).length) out.connections = c;
+  if (Object.keys(g).length) out.pages = g;
+  return out;
+}
+
+// ---- own AI, own connections ----
+async function addAi(forDept) {
+  let cards = [];
+  if (!forDept) try { cards = (await ask("/me/ai-accounts")).cards.filter(c => c.signin && CARDS[c.id]).map(c => c.id); } catch (e) {}
+  const all = KEYED.concat(cards);
+  open("<h2>Thêm AI " + (forDept ? "cho phòng" : "của tôi") + "</h2>" + sel("card", all[0], all.map(x => [x, CARDS[x]]), "Loại AI") + inp("label", "", "Tên gợi nhớ", 'maxlength="60" placeholder="Ví dụ: khoá của phòng"') +
+    '<div id="keyed">' + inp("key", "", "Khoá API", 'autocomplete="off" spellcheck="false"') + '<p class="hint">Lấy khoá ở trang của nhà cung cấp. Khoá được mã hoá trên máy chủ, không ai xem lại được.</p></div><div id="signin" hidden><p class="hint">Đăng nhập bằng gói tháng của chính bạn. Mỗi gói chỉ cho một người dùng, đừng đăng nhập gói của người khác.</p></div>' +
+    (forDept ? '<p class="hint">Mọi người trong phòng dùng được, chi phí tính vào khoá này. Dùng khoá API, không dùng gói tháng cá nhân cho cả phòng.</p>' : "") + foot("Thêm"), async f => {
+    const card = f.elements.card.value, label = f.elements.label.value;
+    if (KEYED.includes(card)) {
+      if (!f.elements.key.value.trim()) throw new Error("Dán khoá API vào ô bên trên.");
+      await call({action: "ai_key", card, key: f.elements.key.value.trim(), label, dept_wide: forDept});
+      dlg.close(); await load(); return toast("Đã thêm " + CARDS[card] + ".");
+    }
+    signIn(card, label);
+  });
+  const c = $("form", dlg).elements.card, go = () => { const k = KEYED.includes(c.value); $("#keyed", dlg).hidden = !k; $("#signin", dlg).hidden = k; };
+  c.onchange = go; go();
+}
+async function signIn(card, label) {
+  const d = await ask("/plan-accounts/login-start", {provider: card, label, choice: {name: label}});
+  const done = async () => { dlg.close(); await load(); toast("Đã thêm " + CARDS[card] + "."); };
+  if (d.connected) return done();
+  open("<h2>Đăng nhập " + esc(CARDS[card]) + "</h2><p>1. Mở trang đăng nhập và đồng ý.</p><p><a class='btn' target='_blank' rel='noopener noreferrer' href='" + esc(/^https:/.test(d.url) ? d.url : "#") + "'>Mở trang đăng nhập</a></p>" +
+    (d.code ? "<p>2. Nhập mã này trên trang đó: <b class='code'>" + esc(d.code) + "</b></p><p>3. Quay lại đây, bấm Đã đăng nhập.</p>" : "<p>2. Trang đó hiện một mã. Chép rồi dán vào đây.</p>" + inp("code", "", "Mã đăng nhập", 'required autocomplete="off"')) + foot(d.code ? "Đã đăng nhập" : "Xong"), async f => {
+    if (d.needs_code) { await ask("/plan-accounts/login-code", {provider: card, account_id: d.account_id, code: f.elements.code.value.trim()}); return done(); }
+    for (let i = 0; i < 10; i++) {
+      const r = await ask("/plan-accounts/login-poll?provider=" + encodeURIComponent(card) + "&account_id=" + encodeURIComponent(d.account_id));
+      if (r.connected) return done();
+      await new Promise(x => setTimeout(x, 3000));
+    }
+    throw new Error("Chưa thấy đăng nhập xong. Kiểm tra trang kia rồi bấm lại.");
   });
 }
-function common() {
-  const list = S.brains.filter(b => !b.dept);
-  open("<h2>Kho chung toàn trường</h2><p>Mọi nhân viên của mọi phòng đọc được các bộ não được chọn, không ai ghi vào được. Hợp với quy chế, biểu mẫu, thông báo.</p>" +
-    (list.length ? list.map((b, i) => chk("b" + i, b.common, esc(b.label))).join("") : '<p class="hint">Chưa có bộ não nào rảnh. Tạo thêm ở trang Bộ não.</p>') + foot("Lưu"), async f => {
-    await call({action: "common", brains: list.filter((b, i) => f.elements["b" + i].checked).map(b => b.folder)});
-    dlg.close(); await load(); toast("Đã lưu kho chung.");
+async function addConn(forDept) {
+  const list = (await call({action: "connectors"})).connectors;
+  if (!list.length) return toast("Chưa có kết nối nào được mở để tự thêm.");
+  open("<h2>Thêm kết nối " + (forDept ? "cho phòng" : "của tôi") + "</h2>" + sel("con", list[0].id, list.map(c => [c.id, c.name]), "Ứng dụng") + '<div id="con"></div>' + inp("label", "", "Tên gợi nhớ", 'maxlength="60"') +
+    (forDept ? sel("level", "readonly", LV.slice(1), "Nhân viên trong phòng được") : "") + foot("Kết nối"), async f => {
+    const c = list.find(x => x.id === f.elements.con.value), fields = {};
+    c.fields.forEach(x => { fields[x.key] = f.elements["fd_" + x.key].value.trim(); if (!fields[x.key] && !x.optional) throw new Error("Nhập " + x.label + "."); });
+    const r = await call({action: "connect", connector: c.id, fields, label: f.elements.label.value, level: forDept ? f.elements.level.value : "full", dept_wide: forDept});
+    if (!r.url) { dlg.close(); await load(); return toast("Đã nối " + c.name + "."); }
+    dlg.innerHTML = '<div class="in"><h2>Đăng nhập ' + esc(c.name) + "</h2><p>Mở trang đăng nhập, chọn tài khoản và đồng ý. Xong thì quay lại đây.</p><p><a class='btn pri' target='_blank' rel='noopener noreferrer' href='" + esc(/^https:/.test(r.url) ? r.url : "#") + "'>Mở trang đăng nhập</a></p><div class='foot'><button class='btn dan l' data-a='conn-del' data-id='" + esc(r.id) + "'>Huỷ kết nối này</button><button class='btn' data-a='reload'>Tôi đã đăng nhập</button></div></div>";
   });
+  const s = $("form", dlg).elements.con, go = () => { const c = list.find(x => x.id === s.value);
+    $("#con", dlg).innerHTML = '<p class="hint">' + esc(c.about) + "</p>" + c.fields.map(x => x.multiline ? '<label class="f"><span>' + esc(x.label) + '</span><textarea name="fd_' + esc(x.key) + '" placeholder="' + esc(x.placeholder) + '"></textarea></label>' : inp("fd_" + x.key, "", esc(x.label) + (x.optional ? " (không bắt buộc)" : ""), 'autocomplete="off" placeholder="' + esc(x.placeholder) + '"')).join("") + (c.guide ? '<details><summary>Cách lấy</summary><p class="guide">' + esc(c.guide) + "</p></details>" : "") + (c.risk ? '<p class="hint">' + esc(c.risk) + "</p>" : ""); };
+  s.onchange = go; go();
 }
 function strays() {
   open("<h2>Tài khoản chưa thuộc phòng nào</h2>" + S.strays.map((u, i) => sel("s" + i, "", [["", "Để sau"]].concat(S.departments.map(d => [d.id, d.name])), esc(u))).join("") + foot("Xếp vào phòng"), async f => {
@@ -298,21 +524,29 @@ function strays() {
     dlg.close(); await load();
   });
 }
-function ask(title, text, ok, go) { open("<h2>" + esc(title) + "</h2><p>" + text + "</p>" + foot(ok), async () => { const m = await go(); dlg.close(); await load(); toast(m); }); }
+function sure(title, text, ok, go) { open("<h2>" + esc(title) + "</h2><p>" + text + "</p>" + foot(ok, "", true), async () => { const m = await go(); dlg.close(); await load(); toast(m); }); }
 
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-a]"); if (!b) return;
   const a = b.dataset.a, id = b.dataset.id, p = S && S.people.find(x => x.id === id);
   try {
     if (a === "close") { dlg.onclick = null; dlg.close(); }
+    else if (a === "tab") { tab = id; draw(); }
     else if (a === "pick") { cur = id; find = ""; draw(); }
+    else if (a === "reload") { dlg.close(); await load(); }
     else if (a === "dept-new") newDept();
     else if (a === "dept") editDept();
-    else if (a === "dept-del") { const d = dept(); ask("Xoá " + d.name + "?", "Phòng phải không còn ai. Bộ não của phòng vẫn giữ lại, chỉ quản trị mở được.", "Xoá phòng", async () => { await call({action: "department_delete", dept: d.id}); return "Đã xoá phòng."; }); }
+    else if (a === "dept-del") delDept();
     else if (a === "add") addPeople();
     else if (a === "person") person(id);
-    else if (a === "common") common();
     else if (a === "strays") strays();
+    else if (a === "look") await look(id);
+    else if (a === "draft") draft(+id);
+    else if (a === "decide") { b.disabled = true; await call({action: "skill", skill: id, how: b.dataset.how}); dlg.close(); await load(); toast(b.dataset.how === "refuse" ? "Đã từ chối." : "Đã nhận kỹ năng."); }
+    else if (a === "ai-add") await addAi(id === "dept");
+    else if (a === "ai-del") sure("Gỡ AI này?", "Khoá hoặc phiên đăng nhập bị xoá khỏi máy chủ.", "Gỡ", async () => { await call({action: "ai_drop", id}); return "Đã gỡ."; });
+    else if (a === "conn-add") await addConn(id === "dept");
+    else if (a === "conn-del") sure("Gỡ kết nối này?", "Phiên đăng nhập bị xoá khỏi máy chủ. Dữ liệu ở ứng dụng kia không đổi.", "Gỡ", async () => { await call({action: "conn_drop", id}); return "Đã gỡ kết nối."; });
     else if (a === "invite") {
       if (p.status === "new") { const r = await call({action: "invite", id}); showLinks(r.links, "Đường dẫn vào của " + p.name); }
       else open("<h2>Đặt lại mật khẩu cho " + esc(p.name) + "?</h2><p>Mật khẩu cũ hết hiệu lực và mọi thiết bị đang đăng nhập bị thoát ra ngay. Bạn sẽ có một đường dẫn để gửi cho đúng người này.</p>" + foot("Đặt lại"), async () => { const r = await call({action: "invite", id}); await load(); showLinks(r.links, "Đường dẫn vào của " + p.name); });
@@ -320,8 +554,25 @@ document.addEventListener("click", async e => {
     else if (a === "lock") { const on = p.status !== "locked"; await call({action: "lock", id, locked: on}); dlg.close(); await load(); toast(on ? "Đã khoá. Người này bị thoát ra ngay." : "Đã mở khoá."); }
     else if (a === "own") { await call({action: "own_brain", id}); dlg.close(); await load(); toast("Đã tạo bộ não riêng cho " + p.name + "."); }
     else if (a === "role") { await call({action: "role", id, role: p.role === "head" ? "member" : "head"}); dlg.close(); await load(); toast("Đã đổi vai trò của " + p.name + "."); }
-    else if (a === "del") ask("Xoá " + p.name + "?", "Tài khoản bị xoá hẳn, không lấy lại được. Lời nhắc, việc và trợ lý của người này chuyển cho trưởng phòng, không có trưởng phòng thì chuyển cho quản trị. Bộ não riêng được giữ lại, chỉ quản trị mở được. Nếu chỉ muốn tạm dừng, hãy khoá tài khoản.", "Xoá hẳn", async () => { await call({action: "remove", id}); return "Đã xoá " + p.name + "."; });
-  } catch (x) { const q = $(".err", dlg); if (dlg.open && q) { q.textContent = x.message; q.hidden = false; } else toast(x.message); }
+    else if (a === "del") sure("Xoá " + p.name + "?", "Tài khoản bị xoá hẳn, không lấy lại được. Lời nhắc, việc và trợ lý của người này chuyển cho trưởng phòng, không có trưởng phòng thì chuyển cho quản trị. AI và kết nối riêng bị đăng xuất. Bộ não riêng được giữ kín, không ai mở được. Nếu chỉ muốn tạm dừng, hãy khoá tài khoản.", "Xoá hẳn", async () => { await call({action: "remove", id}); return "Đã xoá " + p.name + "."; });
+  } catch (x) { b.disabled = false; const q = $(".err", dlg); if (dlg.open && q) { q.textContent = x.message; q.hidden = false; } else toast(x.message); }
+});
+document.addEventListener("change", async e => {
+  const t = e.target;
+  try {
+    if (t.id === "model") { const [provider, ...m] = t.value.split("|"); await ask("/me/prefs", {main_model: t.value ? {provider, model: m.join("|")} : null}); await load(); toast("Đã đổi mô hình AI."); }
+    else if (t.id === "up") { await call({action: "up", dept: cur, up: t.value}); await load(); toast("Đã lưu."); }
+    else if (t.dataset.lv) { await call({action: "conn_level", id: t.dataset.lv, level: t.value}); await load(); toast("Đã lưu mức của nhân viên."); }
+  } catch (x) { toast(x.message); await load(); }
+});
+document.addEventListener("submit", async e => {
+  const f = e.target; if (f.id !== "common" && f.id !== "school") return;
+  e.preventDefault();
+  try {
+    if (f.id === "common") await call({action: "common", brains: S.brains.filter(b => !b.dept && !b.sealed).filter((b, i) => f.elements["b" + i].checked).map(b => b.folder)});
+    else await call({action: "school", brain: f.elements.brain.value, up: f.elements.up.value});
+    await load(); toast("Đã lưu.");
+  } catch (x) { toast(x.message); }
 });
 dlg.addEventListener("close", () => { dlg.onclick = null; });
 load().then(loadUsage);

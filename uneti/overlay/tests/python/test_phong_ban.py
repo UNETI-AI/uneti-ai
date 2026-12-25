@@ -24,6 +24,7 @@ os.environ["UNETI_STATE_DIR"] = str(_TMP / "state")
 os.environ["BRAINS_DIR"] = str(_TMP / "brains")
 os.environ["UNETI_REQUIRE_LOGIN"] = "1"
 os.environ["UNETI_DEPARTMENTS"] = "on"
+os.environ["UNETI_SKILL_SWEEP"] = "0"
 os.environ["UNETI_FRESH"] = "1"      # as people run it: a change must show at once all the same
 
 from fastapi.testclient import TestClient      # noqa: E402
@@ -124,12 +125,14 @@ check("a head sees its own department only", [x["id"] for x in d["departments"]]
       and {p["id"] for p in d["people"]} == {AN, BINH, BINH2} and "brains" not in d and "strays" not in d, d)
 check("nothing about the other department leaks to the head", "Tài chính" not in json.dumps(d, ensure_ascii=False)
       and DUC not in json.dumps(d), "")
-check("staff do not get the page, its data or its commands",
-      [binh.get("/ext/phong-ban/").status_code, binh.get("/ext/phong-ban/data").status_code,
-       do(binh, action="lock", id=BINH2, locked=True).status_code] == [403, 403, 403])
+d = binh.get("/ext/phong-ban/data").json()
+check("staff get their own part of the page only", d.get("view") == "me" and "people" not in d and "departments" not in d
+      and AN not in json.dumps(d), d)
+check("and none of the commands over others", [do(binh, action="lock", id=BINH2, locked=True).status_code,
+      do(binh, action="add", dept=A, people=[{"name": "X"}]).status_code, binh.get("/ext/phong-ban/usage").status_code] == [403] * 3)
 check("nobody signed out gets them", client().get("/ext/phong-ban/data").status_code == 401)
-check("the menu shows the item to a head and not to staff",
-      [bool(x.get("/ui/plugin-menu").json()["items"]) for x in (an, binh)] == [True, False])
+check("the menu shows the item to everyone in a department",
+      [bool(x.get("/ui/plugin-menu").json()["items"]) for x in (an, binh)] == [True, True])
 check("a head adds staff to its department", do(an, action="add", dept=A, people=[{"name": "Vũ Mới"}]).json()["ok"])
 check("a head cannot reach another department", all(x.status_code == 403 for x in (
     do(an, action="add", dept=B, people=[{"name": "Chui Vào"}]), do(an, action="invite", id=HA), do(an, action="lock", id=HA, locked=True),
@@ -172,11 +175,11 @@ check("and the owner is told", dep.snapshot(OWNER)["strays"] == ["lac"])
 do(own, action="department", dept=A, rights={"background": "reminder", "share": True, "agents": "use", "turns_day": 10,
                                              "connections": {"gmail1": "safe"}, "channels": ["telegram"]})
 do(an, action="person", id=BINH, rights={"write": True, "background": "loop", "agents": "edit", "turns_day": 999,
-                                        "connections": {"gmail1": "full", "bank": "full"}, "pick_model": True, "channels": ["telegram", "zalo"]})
+                                        "connections": {"gmail1": "full", "bank": "full"}, "models": ["*"], "channels": ["telegram", "zalo"]})
 R = dep.rights_of(BINH)
 check("a head cannot give more than the department has",
-      (R["write"], R["background"], R["agents"], R["turns_day"], R["connections"], R["pick_model"], R["channels"])
-      == (False, "reminder", "use", 10, {"gmail1": "safe"}, False, ["telegram"]), R)
+      (R["write"], R["background"], R["agents"], R["turns_day"], R["connections"], R["models"], R["channels"])
+      == (False, "reminder", "use", 10, {"gmail1": "safe"}, [], ["telegram"]), R)
 check("the core gets the same answers", (access.background_level(who(BINH)), access.connection_level(BINH, "gmail1"),
       access.connection_level(BINH, "bank"), access.channel_allowed(BINH, "zalo"), access.model_allowed(BINH, "openai", ""),
       access.share_allowed(who(BINH), "link")) == ("reminder", "safe", "", False, False, True))
@@ -225,11 +228,11 @@ check("the private brain now reads the new department's brain, not the old", sub
 check("the old head lost the person, the new head has it", do(an, action="lock", id=BINH, locked=True).status_code == 403
       and do(duc, action="person", id=BINH, title="Kế toán").json()["ok"])
 do(own, action="role", id=DUC, role="member")
-check("a head who steps down loses the page at once", duc.get("/ext/phong-ban/data").status_code == 403)
+check("a head who steps down loses the department's page at once", duc.get("/ext/phong-ban/data").json().get("view") == "me")
 do(own, action="role", id=DUC, role="head")
 r = do(duc, action="remove", id=BINH)
 check("removed, with its work handed to the head", r.json().get("ok") and r.json()["to"] == DUC and accounts.get(BINH) is None, r.text)
-check("the private brain stays, for the owner only", root.is_dir() and not access.brain_allowed(DUC, own_binh))
+check("the private brain stays, closed to everyone", root.is_dir() and not access.brain_allowed(DUC, own_binh))
 r = do(own, action="add", dept=A, people=[{"name": "Trần Thị Bình"}]).json()["links"][0]["id"]
 check("a later person of the same sign-in name gets none of it", r == BINH and not access.brain_allowed(BINH, own_binh))
 check("a department with people is not deleted", do(own, action="department_delete", dept=A).json().get("code") == "not_empty")

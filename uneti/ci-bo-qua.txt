@@ -41,3 +41,6 @@ tests/js/test_paid_pack_card.js
 
 # Công tắc "đếm máy" gửi về tác giả bản gốc đã bỏ khỏi trang Cài đặt vì UNETI AI không gửi gì đi.
 tests/js/test_install_count_switch.js
+
+# Dọn ảnh Docker cũ trên kho của tác giả bản gốc, chạy từ publish-image.yml mà UNETI AI không dùng (ảnh của ta ở ghcr.io).
+tests/python/test_image_cleanup.py
