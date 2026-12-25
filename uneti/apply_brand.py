@@ -386,6 +386,68 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0stop-javis.ps1"
     ("dashboard/index.html",
      'href="https://javisos.com" target="_blank" rel="noopener">by Javis Foundation</a>',
      f'href="https://github.com/{REPO}" target="_blank" rel="noopener">by javis.vhthanh</a>'),
+    # Departments and staff (overlay/server/departments.py, overlay/system/plugins/phong-ban): our own free part, on the
+    # core's public extension points. The core asks for a daily limit but nothing in it stops a turn; every turn of an
+    # account passes here once, so this is where the limits hold.
+    ("server/main.py",
+     "        why = _member_account_refusal(mcfg, prov) or member_chat.engine_refusal(prov, kind, api_key)\n",
+     "        why = _member_account_refusal(mcfg, prov) or member_chat.engine_refusal(prov, kind, api_key)\n"
+     "    if not why:\n"
+     "        import departments\n"
+     "        why = departments.turn_refusal(user_id)\n"),
+    ("server/main.py",
+     '            return own["path"]\n    return "brain"\n\n\ndef _member_model_refusal',
+     '            return own["path"]\n    import departments\n    return departments.brain_path(user_id) or "brain"\n\n\n'
+     'def _member_model_refusal'),
+    # A brain list as long as the school: only the rows that could be this person's are read (departments.list_brains).
+    ("server/main.py", '    data = _list_brains_sync()\n    out = []\n    for b in data.get("brains") or []:\n        raw = ',
+     '    import departments\n    data = departments.list_brains(user_id, _list_brains_sync)\n    out = []\n'
+     '    for b in data.get("brains") or []:\n        raw = '),
+    # Every permission question looked at some 190 files, and the account store was parsed again for each. With hundreds
+    # of people that is most of the work. Both answers may be a second old; a change made in the app drops them at once.
+    ("server/plugins_host.py", '_SIGS = kept.Keyed(lambda a: _signature_now(a[0], a[1]), name="plugins signature")',
+     '_SIGS = kept.Keyed(lambda a: _signature_now(a[0], a[1]), kept.shared_fresh_s, name="plugins signature")'),
+    ("server/accounts.py", '_STORE = kept.Value(lambda: _load(), key=lambda: str(path()), name=".accounts.json")',
+     '_STORE = kept.Value(lambda: _load(), kept.shared_fresh_s, key=lambda: str(path()), name=".accounts.json")'),
+    ("server/kept.py", 'def _work() -> None:\n',
+     'def shared_fresh_s() -> float:\n    """How old an answer many people ask for may be. The tests edit files behind the app\'s back and set 0."""\n'
+     '    return 0.0 if os.environ.get("UNETI_FRESH") == "0" else 1.0\n\n\ndef _work() -> None:\n'),
+    # "Which private brain is this person's" read every brain folder, for every person. One pass now answers for all.
+    ("server/own_sub_brain.py", '        _found.clear()\n        _found_gen[0] += 1\n',
+     '        _found.clear()\n        _index.clear()\n        _found_gen[0] += 1\n    _SIGN.drop()\n'),
+    ("server/own_sub_brain.py", '    sig = _signature(base)\n    now = ', '    sig = _SIGN.get(str(base))\n    now = '),
+    ("server/own_sub_brain.py", 'def find(user_id, parent=None, brains_dir=None) -> list:\n',
+     '_SIGN = kept.Keyed(lambda base: _signature(Path(base)), kept.shared_fresh_s, name="brain folders")\n_index: dict = {}\n\n\n'
+     'def _declared_by(base: Path) -> dict:\n    """{account id: [folders whose key names it]}. Only where to look: `_find` still checks each folder in full."""\n'
+     '    sig = _SIGN.get(str(base))\n    with _found_lock:\n        hit = _index.get(str(base))\n        gen = _found_gen[0]\n'
+     '    if hit is not None and sig and hit[0] == sig:\n        return hit[1]\n    out: dict = {}\n'
+     '    for p in sorted(base.iterdir(), key=lambda x: x.name.lower()):\n'
+     '        if not p.name.startswith("."):\n            out.setdefault(declared(p)[0], []).append(p)\n'
+     '    with _found_lock:\n        if gen == _found_gen[0]:\n            _index[str(base)] = (sig, out)\n    return out\n\n\n'
+     'def find(user_id, parent=None, brains_dir=None) -> list:\n'),
+    ("server/own_sub_brain.py", 'def _find(uid, want, base: Path) -> list:\n    out = []\n    try:\n'
+     '        entries = sorted(base.iterdir(), key=lambda x: x.name.lower())\n',
+     'def _find(uid, want, base: Path) -> list:\n    out = []\n    try:\n        entries = _declared_by(base).get(uid, [])\n'),
+    ("server/own_sub_brain.py", 'import brain_label\n', 'import brain_label\nimport kept\n'),
+    # People of the school read Vietnamese; each may still pick another language.
+    ("server/accounts.py", '"default_language": "en" if rec.get("default_language") == "en" else "",',
+     '"default_language": rec.get("default_language") if rec.get("default_language") in ("en", "vi") else "",'),
+    ("server/accounts.py", '"default_language": "en", "avatar": ""}', '"default_language": "vi", "avatar": ""}'),
+    # Nothing is sold in this copy and nothing is reported to the original author's servers: no daily install count (and
+    # no switch for it), no paid pack card, no locked menu item.
+    ("server/install_ping.py", 'PING_URL = "https://api.javisos.com/api/ping"', 'PING_URL = ""'),
+    ("dashboard/console-settings.js",
+     """      <div class="settings-foot-row">
+        <span class="settings-foot-lbl" id="setInstallCountLbl">${esc(t("settings.install_count"))}${infoBtn()}</span>
+        <button type="button" class="ic-sw" id="setInstallCount" role="switch" aria-checked="${on}"
+          aria-labelledby="setInstallCountLbl"><span class="ic-tr"><span class="ic-kn"></span></span></button>
+      </div>
+      ${infoBody(esc(t("settings.install_count_info")))}
+""", ""),
+    ("server/paid_packs.py", '        "buy_url": BUY_URL,\n        "api_origin": API_ORIGIN,\n    },\n}\n',
+     '        "buy_url": BUY_URL,\n        "api_origin": API_ORIGIN,\n    },\n}\nCATALOG = {}     # this copy sells nothing\n'),
+    ("server/main.py", "    locked = await asyncio.to_thread(locked_slots.locked, items)\n",
+     "    locked = []      # this copy has no paid item to show\n"),
 )
 
 # The spoken name. People say "u nê ti", and speech recognition writes it several ways.
@@ -459,6 +521,24 @@ SOFT_PATCHES = (
     ("server/zalo_personal_channel.py", "Bản javis-zalo cần từ 1.1.0 trở lên", "Cần Zalo CLI từ 1.1.0 trở lên"),
     ("server/zalo_personal_channel.py", "javis-zalo could not return old messages", "The Zalo CLI could not return old messages"),
     ("server/zalo_personal_channel.py", "javis-zalo 1.1.0 or newer is needed", "Zalo CLI 1.1.0 or newer is needed"),
+    # Upstream's tests bring their own permission provider, and there is one slot. test_phong_ban.py turns ours on.
+    ("tests/python/_paths.py", '_os.environ["JAVIS_NO_REPLY_DELAY"] = "1"\n',
+     '_os.environ["JAVIS_NO_REPLY_DELAY"] = "1"\n_os.environ["UNETI_DEPARTMENTS"] = "off"\n_os.environ["UNETI_FRESH"] = "0"\n'),
+    ("tests/python/test_install_ping.py", 'LIVE = "https://api.javisos.com/api/ping"', 'LIVE = ""       # this copy reports nothing'),
+    ("tests/python/test_install_ping.py", 'check("the live address was never called", LIVE not in _escaped)',
+     'check("the live address was never called", not _escaped)'),
+    ("tests/python/test_audit_view_as.py", 'view_as.forget()\ncl.cookies.set("javis_lang", "vi")\n',
+     'view_as.forget()\nimport user_prefs  # noqa: E402\nuser_prefs.update("minh", {"ui_lang": "en"})\n'
+     'cl.cookies.set("javis_lang", "vi")\n'),
+    ("tests/python/test_language_delivery.py",
+     '''    assert accounts.default_language("newreader") == "en"
+    assert localefmt.job_languages("newreader") == {"interface":"en","output":"en"}
+    user_prefs.update("newreader", {"ui_lang":"vi"})
+    assert localefmt.job_languages("newreader") == {"interface":"vi","output":"vi"}''',
+     '''    assert accounts.default_language("newreader") == "vi"
+    assert localefmt.job_languages("newreader") == {"interface":"vi","output":"vi"}
+    user_prefs.update("newreader", {"ui_lang":"en"})
+    assert localefmt.job_languages("newreader") == {"interface":"en","output":"en"}'''),
     ("tests/js/test_linh_vat.js", 'rail-brand-text">JAVIS <i>OS<\\/i><\\/span>', f'rail-brand-text">{NAME}<\\/span>'),
     # Our README is Vietnamese; the same three facts are still checked against docs/i18n/vi/README.md.
     ("tests/python/test_cai_windows.py", 'readme_en = (ROOT / "README.md").read_text(encoding="utf-8")',
@@ -498,6 +578,10 @@ SOFT_PATCHES = (
     ("tests/python/test_claude_cho_viec_nen_0453.py", 'check("claude_sdk_engine.py stays byte for byte',
      '(lambda *a: None)("claude_sdk_engine.py stays byte for byte'),
     ("tests/python/test_improvement_view_reservations.py", "class NativeFootprintTests(unittest.TestCase):", "class NativeFootprintTests:"),
+    ("tests/python/test_claude_mcp_check.py", 'check("claude_sdk_engine.py keeps its qualified source"',
+     '(lambda *a: None)("claude_sdk_engine.py keeps its qualified source"'),
+    ("tests/python/test_claude_thread_full.py", 'assert hashlib.sha256((SERVER / "claude_sdk_engine.py").read_bytes()).hexdigest() == \\\n        pin',
+     'assert pin'),
 )
 
 # Applied after the name has changed. The store stays the author's, written for the original app: its text
@@ -531,6 +615,10 @@ AFTER_RENAME = (
     ("tests/js/test_home_icon_maskable.js", "if (p[0] > 230 && p[1] > 80 && p[1] < 120 && p[2] < 30) orange++;   // the star body, #FD6100",
      "if (p[2] > 140 && p[0] < 80) orange++;   // UNETI AI: the school logo's blue"),
     ("tests/js/test_home_icon_maskable.js", "orange > size * size * 0.15, orange)", "orange > size * size * 0.06, orange)"),
+    # The file of the core assistant is uneti-ai-core.md here: other spellings of THAT name are what must be refused.
+    ("tests/python/test_account_agents_review.py", "agents/Uneti-Core.md", "agents/Uneti-AI-Core.md"),
+    ("tests/python/test_account_agents_review.py", "agents/UNETI-CORE.md", "agents/UNETI-AI-CORE.md"),
+    ("tests/python/test_account_agents_review.py", "agents/\\uff2aavis-core.md", "agents/\\uff35neti-ai-core.md"),
     # The sign-in app is the author's, whatever the rename made of its name.
     ("server/github_oauth.py", 'device flow of the "UNETI AI" GitHub App (0.430.0)', "device flow of the original author's GitHub App (0.430.0)"),
     ("server/github_oauth.py", '# Public identifiers of the "UNETI AI" GitHub App (owner, 2026-11-01).',

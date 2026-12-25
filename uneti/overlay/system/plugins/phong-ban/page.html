@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phòng ban</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css?v=1">
+<style>
+:root{--bg:#0e0e16;--bg2:#181822;--border:#36364c;--text:#f3f3fb;--text2:#c0c0da;--text3:#9a9ab6;--accent-solid:#ff7a3c;--on-solid:#1a1400;
+ --accent-ink:#ffab81;--accent-wash:rgba(255,101,45,.12);--accent-line:rgba(255,130,67,.4);--field:#14141e;--hover:rgba(255,255,255,.07);
+ --danger-ink:#ff8a8a;--danger-line:rgba(210,70,70,.5);--danger-wash:rgba(210,70,70,.14);--warn-ink:#e0a04a;--warn-wash:rgba(210,160,60,.14);
+ --ok-ink:#5fdc8b;--ok-wash:rgba(44,122,75,.22);--scrim:rgba(3,3,8,.75);color-scheme:dark}
+[data-theme=light]{--bg:#fbf9f7;--bg2:#fff;--border:#e2dbd3;--text:#1c1a24;--text2:#55505f;--text3:#6e6878;--accent-solid:#c2410c;--on-solid:#fff;
+ --accent-ink:#b4430d;--accent-wash:rgba(232,93,31,.08);--accent-line:rgba(232,93,31,.4);--field:#fff;--hover:rgba(60,42,24,.06);
+ --danger-ink:#b42318;--danger-line:rgba(220,38,38,.4);--danger-wash:rgba(220,38,38,.07);--warn-ink:#96590a;--warn-wash:rgba(180,120,20,.12);
+ --ok-ink:#15703a;--ok-wash:rgba(21,128,61,.1);--scrim:rgba(46,34,22,.4);color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Be Vietnam Pro","Segoe UI",Arial,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 20px 60px}
+.cols{display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;align-items:start}
+.solo .cols{grid-template-columns:minmax(0,1fr)}
+.solo aside{display:none}
+.lead{color:var(--text2);margin:0 0 18px;max-width:70ch}
+.dlist{display:grid;gap:6px;margin-bottom:12px}
+.d{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:10px;padding:10px 12px;cursor:pointer}
+.d:hover{background:var(--hover)}
+.d.on{background:var(--accent-wash);border-color:var(--accent-line);font-weight:600}
+.d span:last-child{color:var(--text3);font-weight:400;font-variant-numeric:tabular-nums}
+.btn{border:1px solid var(--border);background:var(--bg2);border-radius:10px;min-height:40px;padding:0 14px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn.pri{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--on-solid);font-weight:600}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.dan{color:var(--danger-ink);border-color:var(--danger-line)}
+.btn.sm{min-height:34px;padding:0 11px;font-size:14px}
+.btn:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+h2{font-size:21px;margin:0;line-height:1.3}
+h3{font-size:16px;margin:22px 0 8px}
+.head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.sum{color:var(--text2);margin:4px 0 16px}
+.tools{display:flex;gap:10px;margin:0 0 10px}
+.tools input{flex:1;max-width:340px}
+input[type=text],input[type=number],input[type=search],select,textarea{width:100%;background:var(--field);border:1px solid var(--border);border-radius:9px;min-height:40px;padding:8px 11px}
+textarea{min-height:150px;resize:vertical}
+.tbl{border:1px solid var(--border);border-radius:12px;background:var(--bg2);overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th{font-size:13px;color:var(--text3);font-weight:500;text-align:left;padding:10px 14px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+th.n{white-space:normal;min-width:74px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td small{display:block;color:var(--text3);font-size:13px}
+.tag{display:inline-block;border-radius:6px;padding:2px 8px;font-size:13px;white-space:nowrap}
+.tag.ok{color:var(--ok-ink);background:var(--ok-wash)}.tag.wait{color:var(--warn-ink);background:var(--warn-wash)}.tag.bad{color:var(--danger-ink);background:var(--danger-wash)}
+.tag.head{color:var(--accent-ink);background:var(--accent-wash);margin-left:6px}
+.empty{padding:34px 20px;text-align:center;color:var(--text2)}
+.empty .btn{margin-top:12px}
+.note{border:1px solid var(--accent-line);background:var(--accent-wash);border-radius:10px;padding:10px 14px;margin:0 0 14px}
+.note.bad{border-color:var(--danger-line);background:var(--danger-wash)}
+dialog{border:1px solid var(--border);border-radius:14px;background:var(--bg2);color:var(--text);padding:0;width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+dialog::backdrop{background:var(--scrim)}
+dialog form,dialog .in{padding:20px 22px}
+dialog h2{font-size:19px;margin-bottom:12px}
+label.f{display:block;margin:0 0 12px}
+label.f>span,.lb{display:block;font-size:14px;color:var(--text2);margin-bottom:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+label.c{display:flex;gap:10px;align-items:flex-start;padding:7px 0;cursor:pointer}
+label.c input{width:18px;height:18px;margin:3px 0 0;flex:none;accent-color:var(--accent-solid)}
+label.c small,.hint{color:var(--text3);font-size:13.5px;display:block}
+.foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;position:sticky;bottom:0;background:var(--bg2);border-top:1px solid var(--border);margin:18px -22px -20px;padding:12px 22px}
+.foot .l{margin-right:auto}
+.err{color:var(--danger-ink);margin:10px 0 0}
+.links{border:1px solid var(--border);border-radius:10px;max-height:46vh;overflow:auto;margin:10px 0}
+.links div{display:grid;grid-template-columns:minmax(120px,190px) 1fr auto;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border)}
+.links div:last-child{border:0}
+.links code{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)}
+.log{list-style:none;margin:0;padding:0;font-size:14px;color:var(--text2)}
+.log li{padding:5px 0;border-bottom:1px solid var(--border)}
+details summary{cursor:pointer;color:var(--text2);padding:8px 0}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--text);color:var(--bg);border-radius:10px;padding:10px 16px;max-width:90vw;z-index:9}
+@media(max-width:760px){table{min-width:0}td{padding:10px}th{padding:10px}th:nth-child(2),td:nth-child(2),th:nth-child(4),td:nth-child(4),th:nth-child(5),td:nth-child(5){display:none}.tag.head{margin-left:0}td .tag{white-space:normal}.wrap{padding:14px 12px 50px}.cols{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:1fr}
+ .dlist{display:flex;overflow-x:auto}.d{width:auto;flex:none;border-color:var(--border)}
+ .links div{grid-template-columns:1fr auto}.links code{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><p class="lead">Đang tải…</p></div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+"use strict";
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = n => Number(n || 0).toLocaleString("vi-VN");
+let S = null, cur = "", find = "", U = {};
+const dlg = $("#dlg");
+
+// The dashboard tells this page when its theme changes; the first look is taken from the frame around it.
+try { const t = parent.document.documentElement.getAttribute("data-theme"); if (t) document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+
+function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toast.k); toast.k = setTimeout(() => { t.hidden = true; }, 4500); }
+async function call(body) {
+  let r;
+  try {
+    r = await (await fetch("/ext/phong-ban/do", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json();
+  } catch (e) { throw new Error("Mất kết nối tới máy chủ. Thử lại."); }
+  if (!r.ok) throw new Error(r.error === "forbidden" ? "Bạn không có quyền làm việc này." : r.error || "Chưa làm được, thử lại.");
+  return r;
+}
+async function load() {
+  try {
+    const r = await (await fetch("/ext/phong-ban/data", {credentials: "same-origin"})).json();
+    if (!r.ok) throw new Error(r.error);
+    S = r;
+  } catch (e) { $("#app").innerHTML = '<p class="note bad">Không tải được danh sách phòng ban. Tải lại trang, nếu vẫn lỗi thì báo quản trị.</p>'; return; }
+  if (!S.departments.some(d => d.id === cur)) cur = (S.departments[0] || {}).id || "";
+  draw();
+}
+async function loadUsage() {
+  try { const r = await (await fetch("/ext/phong-ban/usage?days=7", {credentials: "same-origin"})).json(); if (r.ok) { U = r.people; draw(); } } catch (e) {}
+}
+const dept = () => S.departments.find(d => d.id === cur);
+const staff = id => S.people.filter(p => p.dept === id);
+const ST = {active: ["ok", "Đang dùng"], new: ["wait", "Chưa đặt mật khẩu"], locked: ["bad", "Đang khoá"], gone: ["bad", "Mất tài khoản"]};
+
+function rows() {
+  const f = find.trim().toLowerCase(), all = staff(cur);
+  const list = f ? all.filter(p => (p.name + " " + p.id + " " + p.title + " " + p.email).toLowerCase().includes(f)) : all;
+  if (!all.length) return '<div class="empty">Phòng chưa có ai.<br><button class="btn pri" data-a="add">Thêm người</button></div>';
+  if (!list.length) return '<div class="empty">Không có ai khớp với từ đang tìm.</div>';
+  return '<table><thead><tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Trạng thái</th><th class="n">Lượt hôm nay</th><th class="n">Lần gọi AI 7 ngày</th><th></th></tr></thead><tbody>' +
+    list.map(p => { const s = ST[p.status], u = U[p.id];
+      return '<tr><td>' + esc(p.name) + (p.role === "head" ? '<span class="tag head">Trưởng phòng</span>' : "") + (p.title ? "<small>" + esc(p.title) + "</small>" : "") +
+        "</td><td>" + esc(p.id) + '</td><td><span class="tag ' + s[0] + '">' + s[1] + '</span></td><td class="n">' + num(p.turns) + '</td><td class="n">' + (u ? num(u.turns) : "–") +
+        '</td><td class="n">' + (S.owner || (p.role !== "head" && !p.me) ? '<button class="btn sm" data-a="person" data-id="' + esc(p.id) + '" aria-label="Quản lý ' + esc(p.name) + '">Quản lý</button>' : "") + "</td></tr>"; }).join("") + "</tbody></table>";
+}
+function draw() {
+  const d = dept(), app = $("#app");
+  document.body.classList.toggle("solo", !S.owner);
+  let h = "";
+  if (S.broken) h += '<p class="note bad">Tệp phòng ban bị hỏng nên mọi tài khoản nhân viên đang bị chặn. Khôi phục tệp .departments.json từ bản sao lưu.</p>';
+  if (S.owner && !S.ready) h += '<p class="note">Bạn cần đặt mật khẩu cho chủ máy ở trang Tài khoản trước, rồi mới thêm được nhân viên.</p>';
+  if (S.owner && S.strays.length) h += '<p class="note">Có ' + S.strays.length + ' tài khoản chưa thuộc phòng nào nên chưa mở được gì. <button class="btn sm" data-a="strays">Xếp vào phòng</button></p>';
+  if (S.owner && !S.departments.length) {
+    app.innerHTML = h + '<p class="lead">Mỗi phòng có bộ não và mức quyền riêng. Trưởng phòng tự thêm người và chia quyền trong phòng mình. Không giới hạn số phòng, số người.</p><button class="btn pri" data-a="dept-new">Tạo phòng đầu tiên</button>';
+    return;
+  }
+  const all = staff(cur);
+  h += '<div class="cols"><aside><div class="dlist">' + S.departments.map(x => '<button class="d' + (x.id === cur ? " on" : "") + '" data-a="pick" data-id="' + x.id + '"' + (x.id === cur ? ' aria-current="true"' : "") + "><span>" + esc(x.name) + "</span><span>" + staff(x.id).length + "</span></button>").join("") +
+    '</div><button class="btn" data-a="dept-new">Tạo phòng</button> <button class="btn" data-a="common">Kho chung</button></aside><main>' +
+    '<div class="head"><h2>' + esc(d.name) + '</h2><div class="acts">' + (S.owner ? '<button class="btn" data-a="dept">Quyền của phòng</button>' : "") + '<button class="btn pri" data-a="add">Thêm người</button></div></div>' +
+    '<p class="sum">' + num(all.length) + " người, " + num(d.turns) + " lượt hỏi hôm nay" + (d.pool_day ? " trên mức " + num(d.pool_day) : "") + ". Bộ não của phòng: " + esc(d.brain) + ".</p>" +
+    (all.length > 8 ? '<div class="tools"><input type="search" id="find" placeholder="Tìm theo tên, chức vụ, email" aria-label="Tìm người" value="' + esc(find) + '"></div>' : "") +
+    '<div class="tbl" id="rows">' + rows() + "</div>" +
+    "<details><summary>Nhật ký thay đổi</summary><ul class='log'>" + logHtml() + "</ul></details></main></div>";
+  app.innerHTML = h;
+  const f = $("#find"); if (f) f.oninput = () => { find = f.value; $("#rows").innerHTML = rows(); };
+}
+const WHAT = {department_new: "tạo phòng", department_edit: "đổi quyền của phòng", department_delete: "xoá phòng", common_brains: "đổi kho chung", person_new: "thêm", person_edit: "sửa thông tin hoặc quyền của",
+  role_head: "chỉ định trưởng phòng", role_member: "thôi trưởng phòng", locked: "khoá", unlocked: "mở khoá", moved: "chuyển phòng", person_removed: "xoá", invite: "tạo đường dẫn vào cho", own_brain: "tạo bộ não riêng cho"};
+function logHtml() {
+  const nm = id => { const p = S.people.find(x => x.id === id); return p ? p.name : id === "owner" ? "Quản trị" : id; };
+  const l = S.log.filter(x => !x.dept || x.dept === cur);
+  return l.length ? l.map(x => "<li>" + new Date(x.at * 1000).toLocaleString("vi-VN", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) + " · " + esc(nm(x.by)) + " " + (WHAT[x.what] || esc(x.what)) + (x.who ? " " + esc(nm(x.who)) : "") + "</li>").join("") : "<li>Chưa có thay đổi nào.</li>";
+}
+
+// ---- dialogs ----
+function open(html, onSubmit) {
+  dlg.innerHTML = "<form>" + html + '<p class="err" role="alert" hidden></p></form>';
+  const f = $("form", dlg);
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const b = f.querySelectorAll("button"); b.forEach(x => x.disabled = true);
+    try { await onSubmit(f); } catch (x) { const p = $(".err", f); if (p) { p.textContent = x.message; p.hidden = false; } }
+    b.forEach(x => x.disabled = false);
+  };
+  if (!dlg.open) dlg.showModal();
+}
+const foot = (ok, left) => '<div class="foot">' + (left || "") + '<button type="button" class="btn" data-a="close">Thôi</button><button class="btn pri">' + ok + "</button></div>";
+const chk = (n, on, t, hint, dis) => '<label class="c"><input type="checkbox" name="' + n + '"' + (on ? " checked" : "") + (dis ? " disabled" : "") + "><span>" + t + (hint ? "<small>" + hint + "</small>" : "") + "</span></label>";
+const sel = (n, v, o, t) => '<label class="f"><span>' + t + '</span><select name="' + n + '">' + o.map(x => '<option value="' + esc(x[0]) + '"' + (x[0] === v ? " selected" : "") + ">" + esc(x[1]) + "</option>").join("") + "</select></label>";
+const inp = (n, v, t, more) => '<label class="f"><span>' + t + '</span><input type="text" name="' + n + '" value="' + esc(v) + '" ' + (more || "") + "></label>";
+const numb = (n, v, t, step) => '<label class="f"><span>' + t + '</span><input type="number" min="0" step="' + (step || 1) + '" name="' + n + '" value="' + esc(v) + '"></label>';
+const BG = [["", "Không"], ["reminder", "Lời nhắc"], ["loop", "Lời nhắc và việc lặp lại"]];
+const AG = [["", "Không"], ["use", "Dùng"], ["edit", "Dùng và soạn nháp cho quản trị duyệt"]];
+const LV = [["", "Không"], ["readonly", "Chỉ đọc"], ["safe", "Ghi nháp"], ["full", "Toàn quyền"]];
+
+function rightsForm(r, max) {          // max: the department's rights, when this is one person's form
+  const lim = (o, m) => max ? o.slice(0, o.findIndex(x => x[0] === m) + 1) : o;
+  const have = k => !max || max[k];
+  const conns = S.connections.filter(c => !max || max.connections[c.id]);
+  return '<div class="two">' + numb("turns_day", r.turns_day, "Lượt hỏi mỗi người mỗi ngày (0 là không giới hạn)") +
+    numb("usd_day", r.usd_day, "Tiền API mỗi người mỗi ngày, USD (0 là không giới hạn)", "0.01") +
+    sel("background", r.background, lim(BG, max && max.background), "Việc chạy nền") + sel("agents", r.agents, lim(AG, max && max.agents), "Trợ lý và quy trình của phòng") + "</div>" +
+    chk("write", r.write, "Ghi vào bộ não của phòng", "Không bật thì chỉ đọc. Trưởng phòng luôn ghi được.", !have("write")) +
+    (max ? "" : chk("own_brain", r.own_brain, "Mỗi người có một bộ não riêng", "Tạo khi người đó vào lần đầu. Chỉ người đó và quản trị mở được.")) +
+    chk("pick_model", r.pick_model, "Tự chọn mô hình AI", "Không bật thì dùng mô hình quản trị đã chọn.", !have("pick_model")) +
+    chk("share", r.share, "Chia sẻ cuộc chat bằng đường dẫn, xuất tệp", "", !have("share")) +
+    chk("ch_telegram", r.channels.includes("telegram"), "Hỏi qua bot Telegram của trường", "", max && !max.channels.includes("telegram")) +
+    chk("ch_zalo", r.channels.includes("zalo"), "Hỏi qua bot Zalo của trường", "", max && !max.channels.includes("zalo")) +
+    (conns.length ? "<h3>Kết nối được dùng</h3><p class='hint'>Gmail, Drive, Facebook… quản trị đã nối. Người được cấp sẽ làm việc bằng chính tài khoản đó.</p>" + conns.map(c => sel("cn_" + c.id, r.connections[c.id] || "", lim(LV, max && max.connections[c.id]), esc(c.name))).join("") : "");
+}
+function readRights(f, max) {
+  const v = n => f.elements[n], out = {turns_day: +v("turns_day").value || 0, usd_day: +v("usd_day").value || 0, background: v("background").value, agents: v("agents").value,
+    write: v("write").checked, pick_model: v("pick_model").checked, share: v("share").checked, channels: ["telegram", "zalo"].filter(c => v("ch_" + c).checked), connections: {}};
+  if (v("own_brain")) out.own_brain = v("own_brain").checked;
+  S.connections.forEach(c => { const e = v("cn_" + c.id); if (e) out.connections[c.id] = e.value; });
+  if (max) {                            // keep only what is less than the department's, so raising the department later raises the person too
+    Object.keys(out).forEach(k => { if (JSON.stringify(out[k]) === JSON.stringify(max[k])) delete out[k]; });
+    if (out.connections) { Object.keys(out.connections).forEach(c => { if (out.connections[c] === max.connections[c]) delete out.connections[c]; }); if (!Object.keys(out.connections).length) delete out.connections; }
+  }
+  return out;
+}
+const BASE = {write: false, own_brain: true, turns_day: 50, usd_day: 0, pick_model: false, background: "", share: false, agents: "use", channels: [], connections: {}};
+
+function newDept() {
+  const free = S.brains.filter(b => !b.dept && !b.common);
+  open("<h2>Tạo phòng</h2>" + inp("name", "", "Tên phòng", 'required maxlength="60" placeholder="Phòng Đào tạo"') +
+    sel("brain", "", [["", "Tạo bộ não mới cho phòng"]].concat(free.map(b => [b.folder, "Dùng bộ não có sẵn: " + b.label])), "Bộ não của phòng") +
+    '<p class="hint">Mọi người trong phòng đọc được toàn bộ bộ não này. Đừng chọn bộ não có dữ liệu riêng.</p>' +
+    numb("pool_day", 0, "Tổng lượt hỏi của cả phòng mỗi ngày (0 là không giới hạn)") + "<h3>Mức quyền tối đa của phòng</h3>" + rightsForm(BASE) + foot("Tạo phòng"), async f => {
+    let brain = f.elements.brain.value; const name = f.elements.name.value.trim();
+    if (!brain) {
+      const fd = new FormData(); fd.append("name", name);
+      const r = await (await fetch("/brains/new", {method: "POST", credentials: "same-origin", body: fd})).json();
+      if (!r.ok) throw new Error((r.error || "Chưa tạo được bộ não") + ". Chọn bộ não có sẵn hoặc đổi tên phòng.");
+      brain = r.name;
+    }
+    const r = await call({action: "department_new", name, brain, pool_day: +f.elements.pool_day.value || 0, rights: readRights(f)});
+    dlg.close(); cur = r.id; await load(); toast("Đã tạo " + name + ".");
+  });
+}
+function editDept() {
+  const d = dept();
+  open("<h2>Quyền của " + esc(d.name) + "</h2>" + inp("name", d.name, "Tên phòng", 'required maxlength="60"') + numb("pool_day", d.pool_day, "Tổng lượt hỏi của cả phòng mỗi ngày (0 là không giới hạn)") +
+    '<h3>Mức quyền tối đa</h3><p class="hint">Mọi người trong phòng bắt đầu với đúng mức này. Hạ ở đây thì cả phòng hạ theo ngay.</p>' + rightsForm(d.rights) +
+    foot("Lưu", '<button type="button" class="btn dan l" data-a="dept-del">Xoá phòng</button>'), async f => {
+    await call({action: "department", dept: d.id, name: f.elements.name.value, pool_day: +f.elements.pool_day.value || 0, rights: readRights(f)});
+    dlg.close(); await load(); toast("Đã lưu quyền của phòng.");
+  });
+}
+function addPeople() {
+  const d = dept();
+  open("<h2>Thêm người vào " + esc(d.name) + '</h2><label class="f"><span>Mỗi người một dòng: họ tên, chức vụ, email</span><textarea name="list" required placeholder="Nguyễn Văn An, Chuyên viên, an@truong.edu.vn&#10;Trần Thị Bình"></textarea></label>' +
+    '<p class="hint">Dán thẳng từ Excel cũng được. Tên đăng nhập được đặt tự động theo họ tên.</p>' + foot("Thêm người"), async f => {
+    const people = f.elements.list.value.split(/\r?\n/).map(l => l.split(l.includes("\t") ? "\t" : /[,;]/).map(x => x.trim())).filter(x => x[0]).map(x => ({name: x[0], title: x[1] || "", email: x[2] || ""}));
+    const links = [];
+    for (let i = 0; i < people.length; i += 100) {
+      try { links.push(...(await call({action: "add", dept: d.id, people: people.slice(i, i + 100)})).links); }
+      catch (e) { if (!links.length) throw e; toast("Đã thêm " + links.length + " trên " + people.length + " người. " + e.message); break; }
+    }
+    await load(); showLinks(links, "Đã thêm " + links.length + " người");
+  });
+}
+function showLinks(links, title) {
+  const nm = id => (S.people.find(p => p.id === id) || {}).name || id;
+  const url = l => location.origin + l.path, good = links.filter(l => l.path), bad = links.length - good.length;
+  dlg.innerHTML = '<div class="in"><h2>' + esc(title) + '</h2><p>Gửi mỗi đường dẫn cho đúng một người. Người đó mở ra, tự đặt mật khẩu rồi vào dùng. Đường dẫn dùng được một lần, trong 7 ngày, và <b>chỉ hiện ở đây</b>.</p>' +
+    (bad ? '<p class="note bad">' + bad + " người chưa có đường dẫn. Bấm Quản lý ở từng người để tạo lại.</p>" : "") +
+    '<div class="links">' + good.map((l, i) => "<div><span>" + esc(nm(l.id)) + "</span><code>" + esc(url(l)) + '</code><button class="btn sm" data-copy="' + i + '">Chép</button></div>').join("") + "</div>" +
+    '<div class="foot">' + (good.length > 1 ? '<button class="btn l" data-copy="all">Chép cả danh sách</button>' : "") + '<button class="btn pri" data-a="close">Xong</button></div></div>';
+  dlg.onclick = async e => { const b = e.target.closest("[data-copy]"); if (!b) return;
+    const txt = b.dataset.copy === "all" ? good.map(l => nm(l.id) + "\t" + l.id + "\t" + url(l)).join("\n") : url(good[+b.dataset.copy]);
+    try { await navigator.clipboard.writeText(txt); b.textContent = "Đã chép"; } catch (x) { prompt("Chép đường dẫn này:", txt); } };
+  if (!dlg.open) dlg.showModal();
+}
+function person(id) {
+  const p = S.people.find(x => x.id === id), d = S.departments.find(x => x.id === p.dept), r = Object.assign({}, d.rights, p.rights, {connections: Object.assign({}, d.rights.connections, p.rights.connections || {})});
+  const others = S.departments.filter(x => x.id !== p.dept);
+  open("<h2>" + esc(p.name) + '</h2><div class="two">' + inp("name", p.name, "Họ tên", 'required maxlength="60"') + inp("title", p.title, "Chức vụ", 'maxlength="80"') + "</div>" + inp("email", p.email, "Email", 'maxlength="120"') +
+    '<div class="acts"><button type="button" class="btn sm" data-a="invite" data-id="' + esc(id) + '">' + (p.status === "new" ? "Tạo lại đường dẫn vào" : "Đặt lại mật khẩu") + "</button>" +
+    '<button type="button" class="btn sm" data-a="lock" data-id="' + esc(id) + '">' + (p.status === "locked" ? "Mở khoá" : "Khoá tài khoản") + "</button>" +
+    (p.own_brain ? "" : '<button type="button" class="btn sm" data-a="own" data-id="' + esc(id) + '">Tạo bộ não riêng</button>') +
+    (S.owner ? '<button type="button" class="btn sm" data-a="role" data-id="' + esc(id) + '">' + (p.role === "head" ? "Thôi trưởng phòng" : "Chỉ định trưởng phòng") + "</button>" : "") + "</div>" +
+    (S.owner && others.length ? '<div style="margin-top:12px">' + sel("move", "", [["", "Ở lại " + d.name]].concat(others.map(x => [x.id, x.name])), "Chuyển sang phòng khác") + "</div>" : "") +
+    (p.role === "head" ? '<p class="hint" style="margin-top:12px">Trưởng phòng có đủ mức quyền của phòng.</p>' : "<h3>Quyền riêng</h3><p class='hint'>Chỉ chia được trong mức quyền tối đa của phòng.</p>" + rightsForm(r, d.rights)) +
+    foot("Lưu", '<button type="button" class="btn dan l" data-a="del" data-id="' + esc(id) + '">Xoá người này</button>'), async f => {
+    const b = {action: "person", id, name: f.elements.name.value, title: f.elements.title.value, email: f.elements.email.value};
+    if (p.role !== "head") b.rights = readRights(f, d.rights);
+    await call(b);
+    if (f.elements.move && f.elements.move.value) await call({action: "move", id, dept: f.elements.move.value});
+    dlg.close(); await load(); toast("Đã lưu.");
+  });
+}
+function common() {
+  const list = S.brains.filter(b => !b.dept);
+  open("<h2>Kho chung toàn trường</h2><p>Mọi nhân viên của mọi phòng đọc được các bộ não được chọn, không ai ghi vào được. Hợp với quy chế, biểu mẫu, thông báo.</p>" +
+    (list.length ? list.map((b, i) => chk("b" + i, b.common, esc(b.label))).join("") : '<p class="hint">Chưa có bộ não nào rảnh. Tạo thêm ở trang Bộ não.</p>') + foot("Lưu"), async f => {
+    await call({action: "common", brains: list.filter((b, i) => f.elements["b" + i].checked).map(b => b.folder)});
+    dlg.close(); await load(); toast("Đã lưu kho chung.");
+  });
+}
+function strays() {
+  open("<h2>Tài khoản chưa thuộc phòng nào</h2>" + S.strays.map((u, i) => sel("s" + i, "", [["", "Để sau"]].concat(S.departments.map(d => [d.id, d.name])), esc(u))).join("") + foot("Xếp vào phòng"), async f => {
+    for (let i = 0; i < S.strays.length; i++) { const v = f.elements["s" + i].value; if (v) await call({action: "adopt", id: S.strays[i], dept: v}); }
+    dlg.close(); await load();
+  });
+}
+function ask(title, text, ok, go) { open("<h2>" + esc(title) + "</h2><p>" + text + "</p>" + foot(ok), async () => { const m = await go(); dlg.close(); await load(); toast(m); }); }
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  const a = b.dataset.a, id = b.dataset.id, p = S && S.people.find(x => x.id === id);
+  try {
+    if (a === "close") { dlg.onclick = null; dlg.close(); }
+    else if (a === "pick") { cur = id; find = ""; draw(); }
+    else if (a === "dept-new") newDept();
+    else if (a === "dept") editDept();
+    else if (a === "dept-del") { const d = dept(); ask("Xoá " + d.name + "?", "Phòng phải không còn ai. Bộ não của phòng vẫn giữ lại, chỉ quản trị mở được.", "Xoá phòng", async () => { await call({action: "department_delete", dept: d.id}); return "Đã xoá phòng."; }); }
+    else if (a === "add") addPeople();
+    else if (a === "person") person(id);
+    else if (a === "common") common();
+    else if (a === "strays") strays();
+    else if (a === "invite") {
+      if (p.status === "new") { const r = await call({action: "invite", id}); showLinks(r.links, "Đường dẫn vào của " + p.name); }
+      else open("<h2>Đặt lại mật khẩu cho " + esc(p.name) + "?</h2><p>Mật khẩu cũ hết hiệu lực và mọi thiết bị đang đăng nhập bị thoát ra ngay. Bạn sẽ có một đường dẫn để gửi cho đúng người này.</p>" + foot("Đặt lại"), async () => { const r = await call({action: "invite", id}); await load(); showLinks(r.links, "Đường dẫn vào của " + p.name); });
+    }
+    else if (a === "lock") { const on = p.status !== "locked"; await call({action: "lock", id, locked: on}); dlg.close(); await load(); toast(on ? "Đã khoá. Người này bị thoát ra ngay." : "Đã mở khoá."); }
+    else if (a === "own") { await call({action: "own_brain", id}); dlg.close(); await load(); toast("Đã tạo bộ não riêng cho " + p.name + "."); }
+    else if (a === "role") { await call({action: "role", id, role: p.role === "head" ? "member" : "head"}); dlg.close(); await load(); toast("Đã đổi vai trò của " + p.name + "."); }
+    else if (a === "del") ask("Xoá " + p.name + "?", "Tài khoản bị xoá hẳn, không lấy lại được. Lời nhắc, việc và trợ lý của người này chuyển cho trưởng phòng, không có trưởng phòng thì chuyển cho quản trị. Bộ não riêng được giữ lại, chỉ quản trị mở được. Nếu chỉ muốn tạm dừng, hãy khoá tài khoản.", "Xoá hẳn", async () => { await call({action: "remove", id}); return "Đã xoá " + p.name + "."; });
+  } catch (x) { const q = $(".err", dlg); if (dlg.open && q) { q.textContent = x.message; q.hidden = false; } else toast(x.message); }
+});
+dlg.addEventListener("close", () => { dlg.onclick = null; });
+load().then(loadUsage);
+</script>
+</body>
+</html>

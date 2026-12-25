@@ -180,6 +180,21 @@ class Branding(unittest.TestCase):
             for word in ("paypal", "momo", "mb bank", "đóng góp kinh phí"):
                 self.assertNotIn(word, page, path)
 
+    def test_nothing_is_sold_or_reported_to_the_original_author(self):
+        self.assertIn('\nPING_URL = ""\n', text("server/install_ping.py"))
+        self.assertNotIn('id="setInstallCount"', text("dashboard/console-settings.js"))
+        self.assertIn("\nCATALOG = {}", text("server/paid_packs.py"))
+        self.assertNotIn("to_thread(locked_slots.locked, items)", text("server/main.py"))
+        for path in [*(ROOT / "server").rglob("*.py"), *(ROOT / "dashboard").glob("*.js"), ROOT / "dashboard" / "index.html"]:
+            self.assertNotIn("api.javisos.com", path.read_text(encoding="utf-8"), path)
+
+    def test_departments_are_wired_into_every_turn(self):
+        main = text("server/main.py")
+        gate = main[main.index("def _member_engine("):main.index("def _member_note_account(")]
+        self.assertIn("departments.turn_refusal(user_id)", gate)
+        self.assertIn('departments.brain_path(user_id) or "brain"', main)
+        self.assertIn("unlocks: staff", text("system/plugins/phong-ban/plugin.yaml"))
+
     def test_bell_notices_kept_from_upstream(self):
         ids = [row["id"] for row in json.loads(text("ANNOUNCEMENTS.json"))["announcements"]]
         self.assertIn("community-notification-inbox-launch", ids)

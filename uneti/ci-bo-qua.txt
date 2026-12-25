@@ -30,3 +30,14 @@ tests/python/test_mirror_r2.py
 # Lời nhắc của bản gốc: đổi nguồn ảnh Docker từ ghcr.io sang kho riêng. UNETI AI lấy ảnh từ ghcr.io, nên lời nhắc
 # được tắt (test_brand.py kiểm việc này).
 tests/python/test_ghcr_move.py
+
+# Phần bán gói của bản gốc (gói trả phí, mục menu có ổ khoá). UNETI AI không bán gì: danh mục gói trả phí để trống và menu
+# không có mục khoá (apply_brand.py). Chỗ của mục khoá "Nhân viên" là phần Phòng ban miễn phí, kiểm bằng test_phong_ban.py.
+tests/python/test_paid_builtin.py
+tests/python/test_paid_packs.py
+tests/python/test_locked_slots.py
+tests/js/test_license_signin.js
+tests/js/test_paid_pack_card.js
+
+# Công tắc "đếm máy" gửi về tác giả bản gốc đã bỏ khỏi trang Cài đặt vì UNETI AI không gửi gì đi.
+tests/js/test_install_count_switch.js

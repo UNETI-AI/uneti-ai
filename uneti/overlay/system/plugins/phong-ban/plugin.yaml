@@ -1,0 +1,21 @@
+name: Phòng ban và nhân viên
+name_en: "Departments and staff"
+slug: phong-ban
+version: 1.0.0
+description: Cả trường dùng chung một máy UNETI AI. Quản trị chia thành các phòng, mỗi phòng có bộ não và mức quyền riêng; trưởng phòng tự thêm, mời và chia quyền cho nhân viên của phòng mình. Miễn phí, không giới hạn số phòng và số người.
+description_en: "The whole school shares one UNETI AI. The administrator makes departments, each with its own brain and rights; heads of department add, invite and set the rights of their own staff. Free, with no limit on departments or people."
+author: UNETI AI (bundled)
+enabled: true
+min_mode: readonly
+requires_api: 1
+tools: []
+hooks: []
+page: ""
+menu:
+  label: staff
+  icon: users
+  group: he_thong
+  unlocks: staff
+strings:
+  vi: {staff: "Phòng ban"}
+  en: {staff: "Departments"}
