@@ -207,7 +207,8 @@ def graph_with_etag(roots: List[str], max_files: int = SCAN_MAX, include_orphans
             continue
         files = _collect(root, left)
         left -= len(files)
-        per_root.append((root, files))
+        import departments
+        per_root.append((root, [f for f in files if not departments.route_hides(root, f[1])]))
     # `max_nodes` is part of the signature: the same notes under another draw limit are another answer, and a browser
     # holding the answer of the old single limit must not be told "unchanged".
     h = hashlib.sha1(f"{_CACHE_VER}|{max_files}|{int(include_orphans)}|{max_nodes}".encode())
@@ -240,7 +241,8 @@ def graph_counts(roots: List[str], max_files: int = SCAN_MAX) -> Dict:
     stopped at `max_files` notes, so the count is a floor. Since 2026-12-22 that is SCAN_MAX, not the number of notes
     the screen draws, so a brain of a few thousand notes shows its real count. Kept COUNTS_TTL_S seconds: the picker
     may open often, and a fresh count only needs to walk the folders again after that."""
-    key = (tuple(roots), int(max_files))
+    import departments
+    key = (tuple(roots), int(max_files), departments._ROUTE.get() is not None)
     hit = _COUNTS.get(key)
     if hit and time.monotonic() - hit[0] < COUNTS_TTL_S:
         return dict(hit[1])
@@ -250,7 +252,10 @@ def graph_counts(roots: List[str], max_files: int = SCAN_MAX) -> Dict:
             continue
         files = _collect(root, left)
         left -= len(files)
+        import departments
         for rel, _fp, _mt, _size, _born, targets in files:
+            if departments.route_hides(root, _fp):
+                continue
             node_id = rel.rsplit("/", 1)[-1][:-3].lower()
             if node_id in nodes:
                 continue

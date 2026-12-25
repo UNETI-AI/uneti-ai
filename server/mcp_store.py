@@ -168,7 +168,7 @@ def _public(c):
         "id": c.get("id"), "connector_id": c.get("connector_id", "custom"),
         "name": c.get("label"), "label": c.get("label"), "slug": c.get("slug", ""),
         "transport": c.get("transport"), "url": c.get("url"), "auth": c.get("auth"),
-        "enabled": bool(c.get("enabled")), "perm": c.get("perm") or "full",
+        "enabled": bool(c.get("enabled")), "perm": c.get("perm") or "full", "holder": c.get("holder") or "",
         "deny_tools": c.get("deny_tools") or [], "is_default": bool(c.get("is_default")),
         "command": c.get("command", ""), "args": c.get("args") or [],
         "header_keys": list(h.keys()), "env_keys": list(e.keys()), "secret_keys": list(s.keys()),
@@ -178,8 +178,17 @@ def _public(c):
 # ============================================================
 # API v2 - connections
 # ============================================================
-def list_connections():
-    return [_public(c) for c in _load()["connections"]]
+def _seen(rows):
+    """Of the connections `rows`, those that are there for the work running now (departments.sees_connection)."""
+    import departments
+    import identity
+    import turn_context
+    who = identity.turn_account(turn_context.current())
+    return [c for c in rows if departments.sees_connection(c, who)]
+
+
+def list_connections(everyone=False):
+    return [_public(c) for c in (_load()["connections"] if everyone else _seen(_load()["connections"]))]
 
 
 def get_connection(cid):
@@ -336,8 +345,11 @@ def add_connection(connector_id, data, *, enabled=True):
         "perm": data.get("perm") if data.get("perm") in mcp_catalog.PERM_RANK
                 else ((con or {}).get("default_perm") or "full"),
         "deny_tools": data.get("deny_tools") or [],
-        "is_default": not any(c.get("connector_id") == connector_id for c in d["connections"]),
+        "is_default": not data.get("holder") and not any(
+            c.get("connector_id") == connector_id and not c.get("holder") for c in d["connections"]),
     }
+    if data.get("holder"):
+        conn.update(holder=str(data["holder"]), dept=str(data.get("dept") or ""))
     d["connections"].append(conn)
     _save(d)
     return conn["id"], None
@@ -455,7 +467,7 @@ def delete_connection(cid):
     d["connections"] = [c for c in d["connections"] if c.get("id") != cid]
     if victim and victim.get("is_default"):   # chuyển default cho tài khoản còn lại cùng connector
         for c in d["connections"]:
-            if c.get("connector_id") == victim.get("connector_id"):
+            if c.get("connector_id") == victim.get("connector_id") and not c.get("holder"):
                 c["is_default"] = True
                 break
     _save(d)
@@ -539,6 +551,8 @@ def resolved(enabled_only=True):
     headers, env, perm, deny_tools, is_default, connector(dict catalog hoặc None)}."""
     d = _load()
     conns = [c for c in d["connections"] if c.get("enabled") or not enabled_only]
+    if enabled_only:                 # what a turn may use; a look-up by id (enabled_only=False) finds them all
+        conns = _seen(conns)
     counts = {}
     for c in conns:
         counts[c["connector_id"]] = counts.get(c["connector_id"], 0) + 1

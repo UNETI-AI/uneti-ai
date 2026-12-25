@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 
 import config as cfgmod
@@ -39,6 +39,12 @@ _DEPS: GraphDeps = None
 
 def _resolve_graph_roots(source: str, path: str = None):
     """Chuyển lựa chọn nguồn (all|brain|vault|path) → danh sách thư mục root để quét."""
+    import departments
+    own = departments.route_root(path)       # a person: one of its own brains, never the default one
+    if own is not None:
+        return [own]
+    if path and departments.hidden_path(path):
+        return []
     if path:
         return [path]
     if source == "brain":
@@ -284,9 +290,20 @@ def _make_router() -> APIRouter:
         if cfgmod.gate_active() and not cfgmod.valid_session(ws.cookies.get("uneti_session", "")):
             await ws.close(code=1008)
             return
-        await ws.accept()
+        import departments
+        import identity
+        who = cfgmod.session_user(ws.cookies.get("uneti_session", ""))
+        token = identity.bind_connection(identity.user(who, "session") if who else identity.owner("local"))
+        departments.enter_route(identity.connection(), "WS", "/ws/graph")
         qp = ws.query_params
-        roots = _resolve_graph_roots(qp.get("source", "all"), qp.get("path") or None)
+        try:
+            roots = _resolve_graph_roots(qp.get("source", "all"), qp.get("path") or None)
+        except HTTPException:
+            await ws.close(code=1008)
+            return
+        finally:
+            identity.reset_connection(token)
+        await ws.accept()
         known = await asyncio.to_thread(_scan_md_mtimes, roots)   # baseline lúc kết nối → chỉ báo cái sinh ra sau đó
         queue: asyncio.Queue = asyncio.Queue()
         loop = asyncio.get_running_loop()
@@ -340,6 +357,8 @@ def _make_router() -> APIRouter:
                             changed.append((fp, False))
                         known[fp] = mt
                 for fp, is_new in changed[:80]:               # chặn burst
+                    if any(departments.route_hides(r, fp) for r in roots if str(fp).startswith(str(r))):
+                        continue
                     node, targets = await asyncio.to_thread(_node_payload, fp, roots)
                     await ws.send_text(json.dumps({
                         "type": "graph_add", "node": node,

@@ -1066,6 +1066,12 @@
     _renderGen++;   // đổi trang → vô hiệu mọi render async đang dở (guard bổ sung cho renderer đã có)
     // 0.417.0: code của trang này có thể chưa nạp (nap-cham.js). Chờ ĐỦ nhóm rồi mới vẽ; trong lúc chờ mà người dùng đã
     // sang trang khác thì dừng hẳn, đừng vẽ (renderWorkspace mượn khung chat: vẽ vào trang đã tháo là mất khung chat).
+    // Staff add their own AI and connections on the Departments page: these two menu items open that part of it.
+    if ((id === "mcp" || id === "models") && isMember()) {
+      if (_pluginMenuP) { try { await _pluginMenuP; } catch (e) {} }
+      window.UnetiExtHash = { id: "ext:phong-ban", hash: "#" + id };
+      return renderPluginPage(el, "ext:phong-ban");
+    }
     const nhomCan = NHOM_TRANG[id];
     if (nhomCan && window.UnetiNapCham) {
       const gen = _renderGen;
@@ -6500,7 +6506,6 @@
       if (window.UnetiFetchGop && window.UnetiFetchGop.forget) window.UnetiFetchGop.forget();
       const active = Alpine.store("nav").active;
       if (active !== "home") renderPage(active);
-      if (isMember()) return;
       // Cây vault ở cột trái sống ngoài hệ cview → tự làm mới theo brain mới
       _vtCache.clear(); _vtIndex = null; _vtActivePath = null; renderVaultTree();
       // Ghim của brain cũ trỏ ra ngoài brain mới → bỏ, kẻo UNETI AI sửa nhầm file brain khác.
@@ -6510,7 +6515,7 @@
     });
 
     // Cột trái = Vault explorer (luôn có trong DOM ở màn home) → nạp cây ngay khi khởi động
-    if (!member) renderVaultTree();
+    renderVaultTree();
     initRailTooltip();   // tooltip nhanh cho rail thu gọn
     // Trang đầu của thiết bị là Trò chuyện; các lần sau quay lại đúng khung đang dùng.
     // Khôi phục ngay, trước các lời gọi mạng ở freshSettings, để tránh nháy màn UNETI AI.
@@ -6573,7 +6578,7 @@
         const nav = Alpine.store("nav"), mine = railGroupIds().filter(g => g.ids.length).map(g => g.id);
         if (nav.opened && mine.indexOf(nav.opened) < 0) nav.opened = mine[0] || "";
       } catch (e) {}
-      graphEnabled = false;
+      graphEnabled = true;
       recomputeGraph();
       runDeepLink();
       return;

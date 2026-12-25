@@ -12,6 +12,7 @@ port_guard.claim_port()
 import brain_seed_i18n   # file hạt giống của brain mới theo ngôn ngữ người dùng
 import brain_label   # tên hiển thị của brain, tách khỏi thư mục (0.219.0)
 import brain_export   # xuất/nhập cả bộ não thành một file .zip (2026-11-09)
+import brain_inbox   # the customer chats of one brain, for its scripts (2026-12-24)
 import brain_wall   # the brains are closed to each other for coworkers and background work (2026-12-23)
 import brain_order   # thứ tự brain trong bảng chọn: chủ tự sắp, còn lại theo tên hiển thị (0.431.0)
 import sub_brain     # bộ não con: một brain lồng dưới bộ não chính, đọc được bộ não chính (F1, 2026-12-16)
@@ -412,7 +413,8 @@ _AUTH_PUBLIC_EXACT = ("/", "/favicon.ico", "/health", "/auth/status", "/auth/log
                       "/domain/auto", "/domain/whoami",
                       # /hub/mcp: Claude CLI/Codex gọi bằng Bearer hub_token riêng (không có cookie).
                       # /connect/oauth/callback: browser redirect từ provider OAuth về.
-                      "/hub/mcp", "/connect/oauth/callback", "/callback",
+                      # /hub/inbox-copy: a script of a coworker, with the same token (brain_inbox.py).
+                      "/hub/mcp", "/hub/inbox-copy", "/connect/oauth/callback", "/callback",
                       # /whatsapp/webhook: Meta calls it with no cookie. GET is the setup
                       # handshake (verify token), POST must carry a valid X-Hub-Signature-256
                       # under a known app secret, checked in the route itself.
@@ -599,6 +601,14 @@ async def _auth_guard(request: Request, call_next):
                 pass
     # For the code this request runs, which has no `request` at hand: the stores record who made a row from it
     # (identity.acting_user). The endpoint runs in a task started here, so it sees the value.
+    if identity.of(request).is_owner and duong_dan_router(request).startswith("/sessions/"):
+        import departments
+        if await asyncio.to_thread(departments.private_chat, duong_dan_router(request)):
+            return JSONResponse({"error": "not found"}, status_code=404)
+    import departments
+    _why_not = departments.enter_route(identity.of(request), request.method, duong_dan_router(request), request.headers.get("content-length"))
+    if _why_not:
+        return JSONResponse({"ok": False, "error": _why_not}, status_code=413)
     _who_token = identity.bind_connection(identity.of(request))
     try:
         resp = await call_next(request)
@@ -3278,6 +3288,9 @@ def _providers_view(cfg):
             configured = True
         else:
             configured = bool(m.get(p["key_field"]))
+        if not configured:
+            import departments
+            configured = departments.has_ai(p["id"])
         item = {
             "id": p["id"], "kind": p["kind"],
             # Owner 05/11/2026: OpenAI Compatible and Claude Compatible are two cards, each with several keys.
@@ -9804,6 +9817,29 @@ async def hub_mcp(request: Request):
     return await mcp_hub.handle_http(request)
 
 
+@app.post("/hub/inbox-copy")
+async def hub_inbox_copy(request: Request):
+    """Body {"brain": <folder>}: bring that brain's own copy of the customer inbox up to date and say where it is
+    (brain_inbox.py). Asked by scripts of a coworker or a background job. The answer is a path and nothing of the inbox:
+    the wall between brains decides who can open it. Same two locks as the hub: this machine, and the hub's token."""
+    if not _direct_local_request(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not secrets.compare_digest(request.headers.get("authorization") or "", f"Bearer {mcp_hub.hub_token()}"):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        folder = str((await request.json()).get("brain") or "")
+    except Exception:  # noqa: BLE001 - not JSON, or not an object
+        folder = ""
+    try:
+        if not folder or os.path.realpath(folder) not in await asyncio.to_thread(brain_inbox.brains):
+            return JSONResponse({"error": "no such brain"}, status_code=404)
+        path = await asyncio.to_thread(brain_inbox.refresh, folder)
+    except Exception as e:  # noqa: BLE001 - the script says why it stopped
+        print(f"[brain inbox] {type(e).__name__}: {e}", file=sys.stderr)
+        return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=500)
+    return {"ok": True, "copy": str(path)}
+
+
 @app.get("/connect/catalog")
 def connect_catalog():
     """Kho kết nối cho giao diện, kèm phần người dùng đã GỠ và kết nối đã mồ côi.
@@ -12061,7 +12097,13 @@ own_sub_brain.set_hooks(scaffold=_scaffold_own_sub_brain, changed=lambda: _brain
 
 
 def _brain_root(brain: str) -> str:
+    import departments
+    own = departments.route_root(brain)      # a person's request on a brain page: its own brains only
+    if own is not None:
+        return own
     if not brain or brain == "brain":
+        return str(_default_brain_dir())
+    if departments.hidden_from_owner(brain):      # a department's or a person's: the owner sees activity, not content
         return str(_default_brain_dir())
     # brain_scope.py: a folder outside the brain list is recorded. The owner's turn may still use it; the turn of another
     # account may not, and gets the default brain, as for a folder that is gone. Only the turn decides: a request with
@@ -12850,7 +12892,8 @@ def _list_brains_sync() -> dict:
         default_resolved = default
     out, open_ones = [], brain_wall.shared_folders()
     try:
-        for p in sorted(base.iterdir(), key=lambda x: x.name.lower()):
+        import departments
+        for p in departments.open_folders(sorted(base.iterdir(), key=lambda x: x.name.lower())):
             if not p.is_dir() or p.name.startswith("."):
                 continue
             try:
@@ -13050,6 +13093,9 @@ def _managed_brain_root(brain: str):
         base = Path(BRAINS_DIR).resolve()
     except OSError:
         return None
+    import departments
+    if departments.hidden_from_owner(str(root)):
+        return None
     return root if root != base and base in root.parents and root.is_dir() else None
 
 
@@ -13119,7 +13165,8 @@ async def delete_brain(name: str = Form(...), confirm: str = Form("")):
     if root == _default_brain_dir().resolve():
         return JSONResponse({"ok": False, "error": localefmt.chu("Không thể xoá Brain mặc định. Đặt brain khác làm mặc định trước.",
                                                                  "The default Brain cannot be deleted. Make another brain the default first.")}, status_code=400)
-    if not root.is_dir():
+    import departments
+    if not root.is_dir() or departments.hidden_from_owner(str(root)):
         return JSONResponse({"ok": False, "error": localefmt.chu("Brain không tồn tại", "Brain does not exist")}, status_code=404)
     # F1: a main brain that still has sub brains stays. Deleting it would leave them as main brains that no longer read
     # what they were made to read, without a word.
@@ -13283,7 +13330,8 @@ def _managed_brain_dir(brain: str):
         base = Path(BRAINS_DIR).resolve()
     except OSError:
         return None
-    if root == base or base not in root.parents or not root.is_dir():
+    import departments
+    if root == base or base not in root.parents or not root.is_dir() or departments.hidden_from_owner(str(root)):
         return None
     return root
 
@@ -14863,6 +14911,9 @@ def _files_ceiling(brain: str) -> Path:
     <đường dẫn tuyệt đối> = trần tuỳ ý (phải chứa brain). KHÔNG đặt: localhost → ổ đĩa (chủ máy
     tin cậy), bind public → khoá brain (fail-closed, tránh hở cả ổ đĩa qua web)."""
     broot = Path(_brain_root(brain)).resolve()
+    import departments
+    if departments.files_stay_in_brain():
+        return broot
     env = os.getenv("UNETI_FILES_ROOT", "").strip()
     ceil = None
     if env:
@@ -14916,6 +14967,10 @@ def _safe_path(brain: str, rel: str) -> Path:
     target = (root / rel).resolve()
     if target != root and root not in target.parents:
         raise ValueError(localefmt.chu("Đường dẫn ngoài phạm vi cho phép", "The path is outside the allowed area"))
+    import departments
+    why = departments.route_refusal(root, target)
+    if why:
+        raise ValueError(why)
     return target
 
 
@@ -14931,6 +14986,10 @@ def _safe_serve_path(brain: str, rel: str) -> Path:
     rel = (rel or "").strip().replace("\\", "/").lstrip("/")
     ceil_target = (root / rel).resolve()
     ceil_in = ceil_target == root or root in ceil_target.parents
+    import departments
+    why = departments.route_refusal(root, ceil_target)
+    if why:
+        raise ValueError(why)
     if ceil_in and ceil_target.exists():
         return ceil_target
     broot = Path(_brain_root(brain)).resolve()
@@ -15088,10 +15147,13 @@ async def files_search(brain: str = Query("brain"), q: str = Query(""), limit: i
         folded = _fold_accents(name)
         return qf in folded or (len(words) > 1 and all(w in folded for w in words))
 
+    import departments
+
     def _walk():
         out = []
         for dirpath, dirnames, filenames in os.walk(broot):
             dirnames[:] = [dn for dn in dirnames if not dn.startswith(".") and dn not in SKIP_DIRS]
+            departments.route_prune(broot, dirpath, dirnames, filenames)
             if (include_dirs or only_dirs) and mode in ("name", "all"):
                 for dn in sorted(dirnames):
                     if len(out) >= limit:
@@ -15157,6 +15219,8 @@ def _quet_md_hong(brain: str, chi_path: set = None):
     out = []
     for dirpath, dirnames, filenames in os.walk(broot):
         dirnames[:] = [dn for dn in dirnames if not dn.startswith(".") and dn not in SKIP_DIRS]
+        import departments
+        departments.route_prune(broot, dirpath, dirnames, filenames)
         for fn in sorted(filenames):
             if not fn.lower().endswith(".md") or len(out) >= _MD_HONG_MAX_HIT:
                 continue
@@ -15222,7 +15286,8 @@ def files_resolve(brain: str = Query("brain"), path: str = Query("")):
         p = (root / rel).resolve(strict=True)
     except (OSError, RuntimeError):
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=400)
-    if not p.is_file() or (p != broot and broot not in p.parents):
+    import departments
+    if not p.is_file() or (p != broot and broot not in p.parents) or departments.route_hides(broot, p):
         return JSONResponse({"ok": False, "error": "outside"}, status_code=400)
     kind = "image" if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".webp") else "file"
     return {"ok": True, "path": str(p), "name": p.name, "size": p.stat().st_size, "kind": kind}
@@ -15529,7 +15594,7 @@ def _zip_add(zf, p: Path, arcname: str, tick=None):
                 tick(len(buf))
 
 
-def _zip_scan(src: Path, zf=None, tick=None):
+def _zip_scan(src: Path, zf=None, tick=None, brain_root=None):
     """Duyệt src, đếm (số file, tổng byte); nếu zf khác None thì ghi luôn vào zip đó.
     Bỏ qua symlink để không đi vòng ra ngoài trần duyệt. Ném _ZipTooBig khi vượt trần.
     Chạy trong threadpool (I/O nặng) - KHÔNG gọi thẳng trên event loop.
@@ -15537,6 +15602,9 @@ def _zip_scan(src: Path, zf=None, tick=None):
     files = total = 0
     for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
         dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
+        if brain_root:
+            import departments
+            departments.route_prune(brain_root, dirpath, dirnames, filenames)
         if zf is not None:
             rel_dir = Path(dirpath).relative_to(src)
             arc_dir = src.name if str(rel_dir) == "." else (Path(src.name) / rel_dir).as_posix()
@@ -15566,7 +15634,7 @@ def _zip_scan(src: Path, zf=None, tick=None):
 _ZIP_DONE: dict = {}
 
 
-def _zip_dir_sync(src: Path, dst: str, token: str = ""):
+def _zip_dir_sync(src: Path, dst: str, token: str = "", brain_root=None):
     """Nén CẢ thư mục src vào file zip dst. Trả (số file, tổng byte thô). With a token, counts the bytes in _ZIP_DONE."""
     import zipfile
 
@@ -15575,10 +15643,10 @@ def _zip_dir_sync(src: Path, dst: str, token: str = ""):
 
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         if not token:
-            return _zip_scan(src, zf)
+            return _zip_scan(src, zf, None, brain_root)
         _ZIP_DONE[token] = 0
         try:
-            return _zip_scan(src, zf, tick)
+            return _zip_scan(src, zf, tick, brain_root)
         finally:
             _ZIP_DONE.pop(token, None)
 
@@ -15620,7 +15688,7 @@ async def zip_dir_response(brain: str, path: str, probe: bool = False, token: st
     name = (d.name or "brain") + ".zip"
     if probe:
         try:
-            files, total = await run_in_threadpool(_zip_scan, d, None)
+            files, total = await run_in_threadpool(_zip_scan, d, None, None, _brain_root(brain))
         except _ZipTooBig:
             return JSONResponse({"error": _zip_too_big_msg()}, status_code=413)
         except Exception as e:
@@ -15630,7 +15698,7 @@ async def zip_dir_response(brain: str, path: str, probe: bool = False, token: st
     fd, tmp = tempfile.mkstemp(prefix="uneti-zip-", suffix=".zip")
     os.close(fd)
     try:
-        await run_in_threadpool(_zip_dir_sync, d, tmp, token)
+        await run_in_threadpool(_zip_dir_sync, d, tmp, token, _brain_root(brain))
     except _ZipTooBig:
         _rm_quiet(tmp)
         return JSONResponse({"error": _zip_too_big_msg()}, status_code=413)
@@ -16366,7 +16434,8 @@ async def brain_file_compat(brain_name: str, path: str, dl: int = Query(0)):
         return JSONResponse({"error": localefmt.chu("Tên brain không hợp lệ", "Invalid brain name")}, status_code=400)
     base = Path(BRAINS_DIR).resolve()
     root = (base / safe_name).resolve()
-    if root.parent != base or not root.is_dir():
+    import departments
+    if root.parent != base or not root.is_dir() or departments.hidden_from_owner(str(root)):
         return JSONResponse({"error": localefmt.chu("Không tìm thấy brain", "Brain not found")}, status_code=404)
     return raw_file_response(str(root), path, dl=bool(dl))
 
@@ -16491,6 +16560,8 @@ def _mdindex_collect(broot: Path, prefixes):
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = [dn for dn in dirnames
                            if not dn.startswith(".") and dn not in _MDINDEX_SKIP_DIRS]
+            import departments
+            departments.route_prune(broot, dirpath, dirnames, filenames)
             for fn in filenames:
                 if not fn.lower().endswith(".md") or len(seen) >= _MDINDEX_CAP:
                     continue
@@ -21079,6 +21150,8 @@ def _viec_all_sync():
                             key=lambda x: x.name.lower())
     except Exception:
         brain_dirs = []
+    import departments
+    brain_dirs = departments.open_folders(brain_dirs)
     for p in brain_dirs:
         path = str(p)
         try:
@@ -22426,6 +22499,7 @@ async def _start_scheduler():
                 # không tự dựng một vòng riêng: nó chỉ là một lần quét thư mục, mà mỗi vòng
                 # nền thêm vào là thêm một thứ có thể chạy lệch nhau lúc gỡ lỗi.
                 try:
+                    await asyncio.to_thread(brain_inbox.prune)
                     n_rac = await asyncio.to_thread(purge.gc_trash)
                     if n_rac:
                         print(f"[purge gc] dọn {n_rac} thư mục quá {purge.TRASH_DAYS} ngày")
@@ -26158,8 +26232,11 @@ def _member_engine(user_id, settings, *, background=False, tag="account") -> tup
     with ai_accounts.acting_as(user_id):
         mcfg = (_member_background_cfg(user_id, settings, tag) if background
                 else _member_model_cfg(user_id, settings))
+        import departments
+        mcfg = departments.settle_model(user_id, mcfg)
         prov, kind, api_key, api_model = _chat_provider(mcfg)
-        why = _member_account_refusal(mcfg, prov) or member_chat.engine_refusal(prov, kind, api_key)
+        why = (_member_account_refusal(mcfg, prov) or member_chat.engine_refusal(prov, kind, api_key)
+               or departments.model_refusal(user_id, prov, api_model))
     if not why:
         import departments
         why = departments.turn_refusal(user_id)
@@ -44427,7 +44504,8 @@ async def account_sub_brain_release(user_id: str, brain: str = Form("")):
             if item["folder"] == str(brain or ""):
                 return own_sub_brain.release(item["path"])
         return False
-    if not await asyncio.to_thread(go):
+    import departments
+    if departments.hidden_from_owner(str(Path(BRAINS_DIR) / str(brain or ""))) or not await asyncio.to_thread(go):
         return JSONResponse({"ok": False, "error": localefmt.chu("Tài khoản này không có bộ não con đó.",
                                                                  "This account has no such sub brain.")},
                             status_code=404)

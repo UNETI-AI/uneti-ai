@@ -6,6 +6,18 @@ Lịch sử phiên bản UNETI AI. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.795.5] - 2026-12-25
+### Cải thiện
+- **Kho bộ cài Docker chỉ giữ 10 bản gần nhất.** Máy cài theo `latest` cập nhật như cũ. Ai cần đúng một bản cũ hơn thì lấy ở `ghcr.io/blogminhquy/javis-os:<số bản>`.
+
+## [0.795.4] - 2026-12-25
+### Sửa lỗi
+- **Cộng sự không còn mất quyền đọc cài đặt giữa chừng.** Từ bản 0.791.0, trên bản Docker và một số máy Linux, mỗi lần UNETI AI
+
+## [0.795.3] - 2026-12-25
+### Sửa lỗi
+- **Việc tự động chăm khách chạy lại.** Từ bản 0.791.0, việc định kỳ nào dùng script đọc hội thoại khách thì dừng với lỗi "unable to open database file". Giờ script đọc được hội thoại của bộ não mình như trước, không phải sửa gì. Hội thoại của bộ não khác vẫn kín.
+
 ## [0.795.2] - 2026-12-25
 ### Sửa lỗi
 - Người được cấp quyền dùng cộng sự, quy trình nay thấy mục **Cộng sự** ngay trong menu bên trái, không phải tìm trong trang Tài khoản nữa.

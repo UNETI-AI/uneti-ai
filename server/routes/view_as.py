@@ -47,6 +47,11 @@ def _refused(request: Request):
     if not identity.of(request).is_owner:
         return JSONResponse({"ok": False, "error": localefmt.chu("Chỉ chủ máy xem được.",
                                                                  "Only the owner can view this.")}, status_code=403)
+    import departments
+    if departments.private_person(request.path_params.get("user_id")):
+        return JSONResponse({"ok": False, "error": localefmt.chu(
+            "Cuộc trò chuyện của nhân viên là riêng tư. Quản trị chỉ xem mức hoạt động ở trang Phòng ban.",
+            "People's chats are private. The owner sees activity only, on the Departments page.")}, status_code=403)
     if web_security.started_elsewhere(request.headers.get("sec-fetch-site")):
         return JSONResponse({"ok": False, "error": localefmt.chu(
             "Mở trang xem từ chính UNETI AI, không từ link của trang khác.",

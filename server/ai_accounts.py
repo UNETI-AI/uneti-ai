@@ -347,7 +347,8 @@ def keep(m, provider, accs, user=None) -> list:
     who = acting() if user is None else (identity.clean_user_id(user) if user else "")
     if who in ("", OWNER) and not any_held(m):
         return list(accs)
-    return [a for a in accs if allowed(m, provider, a.get("id"), who)]
+    import departments
+    return departments.rank_ai(who, provider, [a for a in accs if allowed(m, provider, a.get("id"), who)])
 
 
 def member_turn() -> bool:

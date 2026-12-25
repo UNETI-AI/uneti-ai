@@ -1977,6 +1977,9 @@ class SessionStore:
                      f"AND s.pinned IS NOT 1 {self._NEWEST}", tuple(params))]
         states = (1,) if archived_only else ((0, 1) if include_archived else (0,))
         ungrouped = " AND (s.project_id IS NULL OR s.project_id = '')" if project == "none" else ""
+        import departments
+        if departments.private_chats_sql():
+            ungrouped += " AND " + departments.private_chats_sql()
         sql = (f"SELECT {self._LIST_COLS} FROM sessions s INDEXED BY idx_sessions_scope "
                f"WHERE s.brain = ? AND s.channel = ? AND s.archived = ? AND s.pinned IS NOT 1{ungrouped} {self._NEWEST}")
         return [(sql, (b, ch, a)) for b, ch in self._scopes(brain, channel, also_channels) for a in states]
@@ -2111,6 +2114,9 @@ class SessionStore:
                               tuple(params))
             return int(rows[0]["n"]) if rows else 0
         ungrouped = " AND (s.project_id IS NULL OR s.project_id = '')" if project == "none" else ""
+        import departments
+        if departments.private_chats_sql():
+            ungrouped += " AND " + departments.private_chats_sql()
         n = 0
         for b, ch in self._scopes(brain, channel, also_channels):
             rows = self._read("SELECT COUNT(*) FROM sessions s INDEXED BY idx_sessions_scope "
@@ -2126,6 +2132,10 @@ class SessionStore:
         if cond:
             where.append(cond)
             params += bparams
+        import departments
+        private = departments.private_chats_sql()
+        if private:
+            where.append(private)
         if archived_only:
             where.append("s.archived = 1")
         elif not include_archived:
@@ -2241,8 +2251,9 @@ class SessionStore:
         phiên đầu danh sách có thể là một cuộc ghim từ tháng trước ở brain khác hẳn.
         """
         rows = self._read(
-            "SELECT brain FROM sessions "
+            "SELECT brain FROM sessions s "
             "WHERE archived = 0 AND brain IS NOT NULL AND TRIM(brain) != '' "
+            "AND NOT EXISTS (SELECT 1 FROM session_users su WHERE su.session_id = s.id) "
             "ORDER BY updated_at DESC LIMIT 1")
         return (rows[0]["brain"] if rows else "") or ""
 
@@ -3309,7 +3320,8 @@ class SessionStore:
             return []
 
         _bcond, _bparams = loc_brain(brain)
-        brain_clause = (" AND " + _bcond) if _bcond else ""
+        import departments
+        brain_clause = "".join(" AND " + x for x in (_bcond, departments.private_chats_sql()) if x)
         ch = str(channel or "").strip()
         if ch:
             chs = [ch] + [c for c in (also_channels or []) if c and c != ch]

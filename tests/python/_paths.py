@@ -52,6 +52,7 @@ _os.environ["UNETI_NO_STT_MODEL_DISCOVERY"] = "1"
 _os.environ["UNETI_NO_REPLY_DELAY"] = "1"
 _os.environ["UNETI_DEPARTMENTS"] = "off"
 _os.environ["UNETI_FRESH"] = "0"
+_os.environ["UNETI_SKILL_SWEEP"] = "0"
 # No test sends the daily install count to the real counting server (install_ping.py, 2026-12-18): set to "", the
 # override means "no address", so a turn or a server start in a test sends nothing. test_install_ping points it at a
 # local stand-in.

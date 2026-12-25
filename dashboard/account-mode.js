@@ -42,6 +42,8 @@
     "GET /me/ai-accounts", "GET /plan-accounts/login-poll", "POST /plan-accounts/login-cancel",
     "POST /plan-accounts/login-code", "POST /plan-accounts/login-start",
     "GET /me/agents", "POST /me/agents/delete", "GET /me/channel-bots", "POST /me/channel-bots/{bot_id}",
+    // the brain pages, held to the person's own brains by the server (departments.route_root)
+    "GET /files/list", "GET /files/tree-prefs", "GET /files/search", "GET /files/resolve", "GET /files/md-hong", "GET /files/read", "GET /files/view", "GET /files/download", "GET /files/raw", "GET /files/zip", "GET /files/mdindex", "GET /graph", "GET /graph/counts", "GET /skills", "GET /skills/get", "GET /agents", "GET /workflows", "GET /vault/check", "POST /files/write", "POST /files/mkdir", "POST /files/delete", "POST /files/rename", "POST /files/upload", "POST /files/taskcheck", "POST /skills", "POST /skills/toggle", "POST /skills/delete", "POST /skills/group",
     // public, used by the page
     "GET /", "GET /auth/status", "POST /auth/logout", "GET /brand-logo", "GET /brand-icon", "GET /brand-theme.css",
     "GET /favicon.ico", "GET /pet-icon", "GET /health", "GET /domain/auto",

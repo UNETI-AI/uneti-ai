@@ -1071,7 +1071,7 @@ body.has-rail .hud { margin-left: var(--rail-w); width: calc(100% - var(--rail-w
 .is-member #engineBanner, .is-member #statusLine, .is-member #studioOpenBtn, .is-member #settingsBtn,
 .is-member #modelBar, .is-member #voiceBtn, .is-member #dictBtn, .is-member #unetiPet, .is-member .rf-star,
 .is-member .sn-wrap, .is-member .mb-chip, .is-member #effBtn, .is-member #limitBtn, .is-member #plusBtn,
-.is-member #plusMenu, .is-member #notiFilterBtn, .is-member #notiFilterMenu, .is-member #notificationPush { display: none !important; }
+.is-member .tab-kho, .is-member #skImport, .is-member #plusMenu, .is-member #notiFilterBtn, .is-member #notiFilterMenu, .is-member #notificationPush { display: none !important; }
 /* A member's history column is the compact one (no tab row): New chat leaves room for the corner fold button. */
 .chatpage-side.cside-gon .cside-new { margin-right: 42px; }
 /* The line shown in place of a page only the owner can use (console.js renderOwnerOnly). */

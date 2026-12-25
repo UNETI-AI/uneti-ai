@@ -243,7 +243,9 @@ def save_accounts(m: dict, provider: str, lst: list, key_field: str = "") -> Non
         ai_accounts.drop(m, provider, gone)     # its holder entry goes, and the plugin is told (2026-12-22)
     if key_field:
         # From the saved list itself: accounts() would fall back to the old field for an empty list.
-        first = next((a for a in clean if a["enabled"] and keys.get(a["id"])), None)
+        import ai_accounts as held      # the old field is read by the owner's own work: never a person's key in it
+        first = next((a for a in clean if a["enabled"] and keys.get(a["id"])
+                      and held.holder(m, provider, a["id"]) == held.OWNER), None)
         m[key_field] = keys[first["id"]] if first else ""
 
 

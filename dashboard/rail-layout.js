@@ -136,7 +136,7 @@
   // member chat (D3, WS /ws), Account is their own page (D6, D7). A plugin's item is already checked by the server for
   // this account (GET /ui/plugin-menu), so every "ext:" id stays. Teams is not here: the member routes of G1
   // (/me/teams) have no screen yet. Add a page here only once everything it calls is a member route.
-  var MEMBER_PAGES = ["chat", "account"];
+  var MEMBER_PAGES = ["chat", "account", "home", "files", "skills", "mcp", "models"];
   // Only once the server says so: C6 the member holds an inbox; "workspace" (Partners) it may use a partner or workflow.
   var MEMBER_OPTIONAL = ["conversations", "workspace"];
   var memberExtra = [];

@@ -47,13 +47,13 @@ check("a member's menu: Account, and each plugin item the server allowed, nothin
   const plugins = L.pluginItems([{ id: "ext:team", path: "/ext/team/", label: "Team", group: "viec" }]);
   const got = L.memberGroups(L.groupIds(GROUPS, plugins));
   const flat = got.reduce((a, g) => a.concat(g.ids), []);
-  assert.deepEqual(flat, ["ext:team", "account"]);
+  assert.deepEqual(flat, ["ext:team", "home", "files", "skills", "mcp", "models", "account"]);
   assert.deepEqual(got.map(g => g.id), GROUPS.map(g => g.id), "groups keep their place, some empty");
 });
 check("the member pages are Chat and Account; Teams waits for a member screen", () => {
-  assert.deepEqual(L.MEMBER_PAGES, ["chat", "account"]);
+  assert.deepEqual(L.MEMBER_PAGES, ["chat", "account", "home", "files", "skills", "mcp", "models"]);
   ["chat", "account", "ext:team"].forEach(id => assert.ok(L.memberPage(id), id));
-  ["home", "settings", "teams", "tasks", "files", "models", "ext:", "ext:../x", "", null].forEach(id => assert.ok(!L.memberPage(id), String(id)));
+  ["settings", "teams", "tasks", "terminal", "learn", "ext:", "ext:../x", "", null].forEach(id => assert.ok(!L.memberPage(id), String(id)));
 });
 check("the owner's menu is exactly the app's groups (no member filter on the owner)", () => {
   assert.deepEqual(L.groupIds(GROUPS, []), GROUPS.map(g => ({ id: g.id, ids: g.ids })));
@@ -137,9 +137,9 @@ check("console.js boot: a member sends no engine banner, version, settings or va
   const boot = consoleSrc.slice(consoleSrc.indexOf("  function boot() {"), consoleSrc.indexOf("window.UnetiConsoleKit = {"));
   assert.ok(consoleSrc.includes("if (!b || (window.UnetiAccount && window.UnetiAccount.member())) return;"), "the engine banner reads nothing for a member");
   assert.ok(boot.includes('if (!member) fetch("/version")'));
-  assert.ok(boot.includes("if (!member) renderVaultTree();"));
-  assert.ok(/graphEnabled = false;\s+recomputeGraph\(\);\s+runDeepLink\(\);\s+return;\s+\}\s+freshSettings\(\)/.test(boot)
-    && boot.indexOf("if (member) {") < boot.indexOf("graphEnabled = false;"), "no settings read: the member branch returns first");
+  assert.ok(boot.includes("\n    renderVaultTree();"), "the tree of its own brain (departments.route_root)");
+  assert.ok(/graphEnabled = true;\s+recomputeGraph\(\);\s+runDeepLink\(\);\s+return;\s+\}\s+freshSettings\(\)/.test(boot)
+    && boot.indexOf("if (member) {") < boot.indexOf("graphEnabled = true;"), "no settings read: the member branch returns first");
   assert.ok(boot.includes("if (nav.opened && mine.indexOf(nav.opened) < 0) nav.opened = mine[0] || \"\";"), "a group it has is open");
 });
 check("the polling modules skip their owner reads for a member; freshness asks its member routes", () => {

@@ -958,9 +958,10 @@ def _goc_lam_viec(workspace_root):
     """
     if not workspace_root:
         return []
+    import departments      # a brain the owner does not open is no working folder either
     if isinstance(workspace_root, (str, Path)):
-        return [workspace_root]
-    return [g for g in workspace_root if g]
+        workspace_root = [workspace_root]
+    return [g for g in workspace_root if g and not departments.hidden_path(g)]
 
 
 # Turns the owner's own background work binds (turn_context.make): no person on the other end, so a sub brain's job
@@ -3223,7 +3224,7 @@ def invalidate_cache():
     _ambient_cache["ts"] = 0.0   # ép nạp lại danh sách connector tài khoản ở lần discover kế
     try:
         keep = _single_socket_unchanged()
-        for c in mcp_store.list_connections():
+        for c in mcp_store.list_connections(everyone=True):
             if c["id"] in keep:
                 continue
             # A session still in its first package download is closed as soon as its handshake

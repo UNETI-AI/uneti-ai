@@ -569,9 +569,9 @@ check("5. control: the same client setup reaches an owner route as the owner", r
 for key in sorted(k for k, v in table.items() if v == access.MEMBER and k.startswith("GET ")):
     path = concrete(key.split(" ", 1)[1])
     for who, client, headers in (("session", staff, LOCAL), ("token", tokened, TOKEN)):
-        r = client.get(path, headers=headers, params={"name": "plan.md"} if path == "/upload/raw" else None)
+        r = client.get(path, headers=headers, params={"name": "plan.md", "path": "notes/mine.md", "slug": "x", "q": "payroll"})
         check(f"5. the account's own route {path} ({who}) shows nothing of the owner's", not leaks(r.text)
-              and r.status_code in (200, 400, 404), f"{r.status_code} {r.text[:160]}")
+              and r.status_code in (200, 400, 403, 404), f"{r.status_code} {r.text[:160]}")
 # Member history and bell (2026-12-17): the account lists and opens only its own chats and bell items.
 import inbox  # noqa: E402
 _st = main.get_store()
@@ -608,7 +608,7 @@ for path in ("/ext/uneti-gate/oauth/authorize", "/ext/uneti-gate/mcp", "/ext/any
     r = staff.post(path, headers=LOCAL, json={})
     check(f"5. a plugin page that is not public ({path}) refuses the account", r.status_code in (401, 403, 404)
           and not leaks(r.text), f"{r.status_code} {r.text[:120]}")
-for path in ("/ws/terminal", "/ws/browser", "/ws/graph", "/ws/voice-live"):
+for path in ("/ws/terminal", "/ws/browser", "/ws/graph?path=x", "/ws/voice-live"):
     refused = False
     try:
         with staff.websocket_connect(path, headers=LOCAL) as ws:
